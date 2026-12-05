@@ -58,11 +58,27 @@ const NK_DEF={"Heizung/Brennstoff":"direkt","Wasser/Abwasser":"personen","Mülla
 const FIX2KAT={"Wasser / Abwasser":"Wasser/Abwasser","Müllabfuhr":"Müllabfuhr","Reinigung / Hausmeister":"Hausmeister/Reinigung","Grundsteuer":"Grundsteuer","Versicherung":"Versicherung","Heizung / Brennstoff":"Heizung/Brennstoff","Stadtwerke (Strom/Gas)":"Strom (Allgemein)"};
 const nkRec=(oid,y)=>st.data.nkabr?.[`${oid}_${y}`]||{};
 function fixJahr(f,y){ const a=`${y}-01-01`, b=`${y}-12-31`; const s=f.seit&&f.seit>a?f.seit:a, e=f.bis&&f.bis<b?f.bis:b; if(s>e) return 0; const mon=(+e.slice(5,7))-(+s.slice(5,7))+1+12*((+e.slice(0,4))-(+s.slice(0,4))); return r2(fixMonat(f)*mon); }
+/* Eigenleistung des Vermieters (§ 1 Abs. 1 Satz 2 BetrKV): Fremdpreis ohne USt */
+const EIG_KAT=["Winterdienst/Straßenreinigung","Hausmeister/Reinigung","Gartenpflege"];
+const eigBetrag=e=>r2((+e.std||0)*(+e.satz||0));
+const eigSum=rec=>r2((rec.eigen||[]).reduce((s,e)=>s+eigBetrag(e),0));
+function eigWarn(oid,y,rec){
+  const W=[], eg=rec.eigen||[]; if(!eg.length) return W;
+  if(eg.some(e=>!String(e.nachweis||"").trim())) W.push("Eigenleistung: Bei mindestens einem Eintrag fehlt der Nachweis für den Fremdpreis (z. B. Angebot einer Firma). Ohne Nachweis kann der Mieter den Betrag anzweifeln.");
+  if(eg.some(e=>e.kat==="Winterdienst/Straßenreinigung")){
+    const wids=new Set(wsOf(oid).map(w=>w.id));
+    const kw=list("reinigung").filter(r=>r.objektId===oid&&String(r.monat||"").startsWith(String(y))&&/winter|schnee|streu|glätte|glatteis/i.test(r.bereich||""));
+    const mv=list("vertraege").filter(v=>v.tpl==="miet"&&v.status!=="Beendet"&&String(v.felder?.winter||"").startsWith("Mieter")&&wids.has(st.data.mieter?.[v.mieterId]?.wohnungId));
+    if(kw.length||mv.length) W.push(`Winterdienst: Du hast eigene Arbeit als Winterdienst erfasst, aber ${kw.length?"laut Kehrwoche räumen die Mieter selbst":"laut Mietvertrag räumen die Mieter selbst"}. Beides gleichzeitig geht nicht – entweder Mieter räumen (keine Kosten) oder du räumst und legst um.`);
+  }
+  return W;
+}
 function nkKosten(oid,y){
   const rec=nkRec(oid,y), as=list("ausgaben").filter(a=>a.objektId===oid&&String(a.datum||"").startsWith(String(y))&&a.umlage&&!isMK(a));
   const K={};
   const add=(kat,betrag,src,wid)=>{ const k=K[kat]=K[kat]||{kat,haus:0,direkt:{},quellen:[]}; if(wid) k.direkt[wid]=r2((k.direkt[wid]||0)+betrag); else k.haus=r2(k.haus+betrag); k.quellen.push(src); };
   as.forEach(a=>add(a.kategorie||"Sonstiges",+a.betrag||0,{t:`${fmtDate(a.datum)} ${a.haendler||a.beschreibung||a.kategorie}`,b:+a.betrag||0},a.wohnungId||""));
+  (rec.eigen||[]).forEach(e=>{ const b=eigBetrag(e); if(b>0) add(e.kat||"Hausmeister/Reinigung",b,{t:`${fmtDate(e.datum)} Eigenleistung Vermieter: ${e.taet||""} (${String(e.std).replace(".",",")} Std. × ${eur(+e.satz||0)} netto)`,b,eigen:1},""); });
   const ausKat=new Set(as.map(a=>a.kategorie));
   const fx=[];
   list("fixkosten").filter(f=>f.objektId===oid&&FIX2KAT[f.kategorie]).forEach(f=>{ const kat=FIX2KAT[f.kategorie], b=fixJahr(f,y); if(!b) return; const def=!ausKat.has(kat); const on=rec.fix?.[f.id]??def; fx.push({id:f.id,kat,b,on,t:`${f.kategorie}${f.anbieter?" – "+f.anbieter:""} (laufende Kosten)`}); if(on) add(kat,b,{t:`${f.kategorie}${f.anbieter?" – "+f.anbieter:""} (laufend)`,b}); });
@@ -98,7 +114,7 @@ function nkCalc(oid,y){
   const rows=P.map(p=>({p,anteile:[],summe:0}));
   const leer={summe:0,anteile:[]};
   const kats=Object.values(K).sort((a,b)=>KAT.indexOf(a.kat)-KAT.indexOf(b.kat));
-  const warn=[...CO.warn];
+  const warn=[...CO.warn,...eigWarn(oid,y,rec)];
   if(HKx&&(rec.keys?.["Heizung/Brennstoff"]||NK_DEF["Heizung/Brennstoff"])!=="direkt") warn.push("Heizkosten werden nicht nach Verbrauch verteilt – Mieter dürfen ihren Anteil dann um 15 % kürzen (§ 12 HeizKV). Besser: „Direkt je Wohnung“ mit den Werten vom Messdienst.");
   kats.forEach(k=>{
     const key=rec.keys?.[k.kat]||NK_DEF[k.kat]||"flaeche"; k.key=key;
@@ -149,12 +165,21 @@ function vNK(){
    ${R.kats.length?R.kats.map(k=>`<div class="nkrow"><div><b>${esc(k.kat)}</b><div class="small">${eur(k.haus+Object.values(k.direkt).reduce((a,b)=>a+b,0))} · ${k.quellen.length} Beleg${k.quellen.length>1?"e":""}</div></div>${keySel(k)}${k.key==="direkt"?`<button class="btn sm" data-act="nkDirekt" data-k="${esc(k.kat)}">Beträge je Wohnung</button>`:""}</div>`).join(""):`<div class="small">Keine umlagefähigen Kosten für ${esc(y)}. Belege mit „Umlagefähig auf Mieter“ erfassen oder laufende Kosten (Wasser, Müll, Versicherung …) anlegen.</div>`}
    ${R.fx.length?`<div class="small" style="margin-top:4px">Laufende Kosten (aus „Kredit & Kosten“) – Haken = in die Abrechnung übernehmen:</div>${R.fx.map(f=>`<label class="nkfx"><input type="checkbox" data-nkfix="${esc(f.id)}"${f.on?" checked":""}> <span>${esc(f.t)} · ${esc(f.kat)}</span><b class="num">${eur(f.b)}</b></label>`).join("")}`:""}
   </section>
+  ${eigCard(R)}
   ${R.co2.relevant?co2Card(R):""}
+  ${typeof hkvCard==="function"?hkvCard(oid):""}
   <section class="list"><div class="sec-title"><h2>Ergebnis je Mieter</h2><span>${R.rows.length}</span></div>
    ${R.rows.length?R.rows.map((r,i)=>{ const aus=R.rec.ausgleich?.[r.p.m.id+"_"+r.p.von]; return `<div class="item s-${r.erg>0?"warn":"ok"}"><div class="head"><div><b>${esc(r.p.m.name)}</b><div class="meta">${esc(r.p.w.lage||r.p.w.id)} · ${esc(fmtDate(r.p.von))}–${esc(fmtDate(r.p.bis))} (${r.p.tage} Tage)</div></div><div style="text-align:right"><b class="num">${r.erg>0?"Nachzahlung":"Guthaben"} ${eur(Math.abs(r.erg))}</b><div class="meta num">Kosten ${eur(r.summe)} − Vorauszahlung ${eur(r.vz)}</div></div></div>
      <div class="row"><button class="btn sm pri" data-act="nkPdf" data-i="${i}">Abrechnung (PDF)</button>${waBtn(r.p.m.telefon,nkWa(r,y),"WhatsApp")}<button class="btn sm" data-act="nkPost" data-i="${i}">Per Post</button>${aus?`<span class="pill ok">ausgeglichen ${esc(fmtDate(aus.datum))}</span>`:`<button class="btn sm ghost" data-act="nkAusgl" data-i="${i}">Als ausgeglichen markieren</button>`}</div></div>`; }).join(""):emptyBox("Keine Mieter mit Mietbeginn in diesem Jahr. Bitte beim Mieter den Mietbeginn eintragen.")}
   </section>
   <p class="small">Hinweise: Die Abrechnung muss dem Mieter spätestens 12 Monate nach Ende des Abrechnungsjahres zugehen (§ 556 Abs. 3 BGB) – für ${esc(y)} also bis ${esc(fmtDate(frist))}. Heiz- und Warmwasserkosten müssen zu 50–70 % nach Verbrauch verteilt werden (Heizkostenverordnung) – nutze dafür „Direkt je Wohnung“ mit den Werten aus der Abrechnung deines Messdienstes. Vorauszahlungen werden aus den erfassten Mieteingängen berechnet (NK-Anteil laut Wohnung). Ohne Gewähr, keine Rechtsberatung.</p>`;
+}
+function eigCard(R){
+  const eg=(R.rec.eigen||[]).map((e,i)=>({...e,i})).sort((a,b)=>String(a.datum).localeCompare(String(b.datum)));
+  return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><div class="spread"><h3>Eigene Arbeit (Eigenleistung)</h3><button class="btn sm pri" data-act="nkEigen">Eigenleistung erfassen</button></div>
+  <div class="small">Räumst du selbst Schnee, mähst den Rasen oder putzt das Treppenhaus? Dann darfst du deine Arbeit mit dem Preis einer Fachfirma umlegen – <b>ohne Mehrwertsteuer</b> (§ 1 Abs. 1 Satz 2 BetrKV). Streusalz, Müllsäcke usw. erfasst du normal als Beleg.</div>
+  ${eg.length?eg.map(e=>`<div class="nkrow"><div><b>${esc(fmtDate(e.datum))} · ${esc(e.taet||"")}</b><div class="small">${esc(e.kat)} · ${String(e.std).replace(".",",")} Std. × ${eur(+e.satz||0)} netto${e.nachweis?` · Nachweis: ${esc(e.nachweis)}`:` · <span style="color:var(--bad,#c33)">Nachweis fehlt</span>`}</div></div><b class="num">${eur(eigBetrag(e))}</b><button class="btn sm ghost" data-act="nkEigen" data-i="${e.i}">Ändern</button><button class="btn sm ghost danger" data-act="nkEigenDel" data-i="${e.i}">Löschen</button></div>`).join("")+`<div class="spread"><span class="small">Summe Eigenleistung ${esc(R.y)}</span><b class="num">${eur(eigSum(R.rec))}</b></div>`:`<div class="small">Noch nichts erfasst.</div>`}
+  <div class="small">So bleibt es sicher: 1) Im Mietvertrag müssen die Betriebskosten nach § 2 BetrKV vereinbart sein. 2) Hol dir einmal ein Angebot einer Firma (Stundensatz netto) und trag es als Nachweis ein. 3) Schreib jeden Einsatz mit Datum und Dauer auf. 4) Nur deine eigene Arbeit zählt – kostenlose Hilfe von Verwandten nicht. 5) Räumen die Mieter laut Kehrwoche selbst, darfst du keinen Winterdienst abrechnen.</div></section>`;
 }
 function co2Card(R){
   const C=R.co2, c=C.c||{};
@@ -186,6 +211,7 @@ function nkPdfBlob(oid,y,r){
   line(r.erg>0?"Nachzahlung":"Guthaben",eur(Math.abs(r.erg)),true); yy+=4;
   if(R.co2?.aktiv&&r.anteile.some(a=>a.kat==="Heizung/Brennstoff")){ d.setFontSize(9); line(`CO2-Kosten (CO2KostAufG): Ausstoß des Gebäudes ${R.co2.kgm2.toFixed(1).replace(".",",")} kg CO2/m² und Jahr, Stufe "${R.co2.stufe}". Aufteilung: Mieter ${Math.round(R.co2.pctM*100)} %, Vermieter ${Math.round(R.co2.pct*100)} %. CO2-Kosten gesamt ${eur(R.co2.kosten)}, davon trägt der Vermieter ${eur(R.co2.betragV)}; dieser Betrag ist in den Heizkosten oben bereits abgezogen.`); d.setFontSize(10); yy+=2; }
   else if(R.co2?.messdienst&&r.anteile.some(a=>a.kat==="Heizung/Brennstoff")){ d.setFontSize(9); line("Die Aufteilung der CO2-Kosten nach CO2KostAufG ist in der beigefügten Heizkostenabrechnung des Messdienstes ausgewiesen."); d.setFontSize(10); yy+=2; }
+  if((R.rec.eigen||[]).length&&r.anteile.some(a=>R.kats.find(k=>k.kat===a.kat)?.quellen.some(q=>q.eigen))){ d.setFontSize(9); line("Eigenleistungen des Vermieters (z. B. Winterdienst, Gartenpflege, Reinigung) sind nach § 1 Abs. 1 Satz 2 BetrKV mit dem Betrag angesetzt, den ein Fachbetrieb für die gleiche Leistung verlangen würde, ohne Umsatzsteuer. Stundennachweise und Vergleichsangebot können eingesehen werden."); d.setFontSize(10); yy+=2; }
   const bank=(typeof bankLine==="function"?bankLine():"").trim();
   d.text(d.splitTextToSize(r.erg>0?`Bitte überweisen Sie die Nachzahlung innerhalb von 30 Tagen nach Zugang dieser Abrechnung.${bank?" "+bank:""}`:`Das Guthaben überweise ich Ihnen bzw. verrechne es mit der nächsten Mietzahlung.`,170),20,yy); yy+=12;
   d.text(d.splitTextToSize("Sie können die Belege zu dieser Abrechnung nach Absprache gern einsehen. Einwendungen gegen die Abrechnung teilen Sie mir bitte spätestens bis zum Ablauf des zwölften Monats nach Zugang mit (§ 556 Abs. 3 BGB).",170),20,yy); yy+=16;
@@ -510,6 +536,19 @@ Object.assign(ACT,{
   nkDirekt:d=>{ const oid=st.nkO, y=String(st.year), id=`${oid}_${y}`, rec=nkRec(oid,y), dv=rec.direkt?.[d.k]||{}, ws=wsOf(oid);
     openSheet(`<div class="spread"><h2>${esc(d.k)} je Wohnung</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="small">Beträge aus der Einzelabrechnung (z. B. Heizkostenabrechnung von Ista, Techem, Brunata) bzw. nach Zählerständen.</div><div class="fields">${ws.map(w=>fld(`${w.lage||w.id}${mieterOf(w.id)?" – "+mieterOf(w.id).name:""}`,inp("nkd_"+w.id,dv[w.id],"number"))).join("")}</div><div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="nkd_ok">Speichern</button></div>`);
     $("#nkd_ok").onclick=async()=>{ const nv={}; ws.forEach(w=>{ const v=nval("nkd_"+w.id); if(v) nv[w.id]=v; }); const {id:_,...base}=rec; await dbSet("nkabr",id,{...base,objektId:oid,jahr:y,direkt:{...(rec.direkt||{}),[d.k]:nv}}); closeSheet(); toast("Gespeichert"); render(); }; },
+  nkEigen:d=>{ const oid=st.nkO, y=String(st.year), id=`${oid}_${y}`, rec=nkRec(oid,y), eg=rec.eigen||[], idx=d.i!=null&&d.i!==""?+d.i:-1, e=idx>=0?eg[idx]:{};
+    const last=[...eg].reverse().find(x=>x.kat===(e.kat||"Winterdienst/Straßenreinigung"))||{};
+    openSheet(`<div class="spread"><h2>${idx>=0?"Eigenleistung ändern":"Eigenleistung erfassen"}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+    <div class="small">Deine eigene Arbeit für das Haus ${esc(st.data.objekte[oid]?.name||oid)}. Angesetzt wird der Preis einer Fachfirma <b>ohne Mehrwertsteuer</b>.</div>
+    <div class="fields">${fld("Datum",inp("eg_d",e.datum||today(),"date"))}${fld("Kostenart",sel("eg_k",EIG_KAT,e.kat||"Winterdienst/Straßenreinigung"))}${fld("Tätigkeit",inp("eg_t",e.taet,"text","z. B. Gehweg geräumt und gestreut"),1)}${fld("Stunden",inp("eg_s",e.std,"number","z. B. 0,75"))}${fld("Stundensatz Firma € netto",inp("eg_p",e.satz??last.satz,"number","z. B. 35"))}${fld("Nachweis Fremdpreis",inp("eg_n",e.nachweis??last.nachweis,"text","z. B. Angebot Winterdienst Müller vom 01.11.2026"),1)}</div>
+    <div class="small" id="eg_sum"></div>
+    <div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="eg_ok">Speichern</button></div>`);
+    const upd=()=>{ const b=r2(nval("eg_s")*nval("eg_p")); $("#eg_sum").textContent=b?`Wird umgelegt: ${eur(b)} (ohne MwSt.)`:""; }; ["eg_s","eg_p"].forEach(x=>{ const el=$("#"+x); if(el) el.oninput=upd; }); upd();
+    $("#eg_ok").onclick=async()=>{ const n={datum:val("eg_d")||today(),kat:val("eg_k"),taet:val("eg_t").trim(),std:nval("eg_s"),satz:nval("eg_p"),nachweis:val("eg_n").trim()};
+      if(!n.std||!n.satz){ toast("Bitte Stunden und Stundensatz eintragen"); return; }
+      if(!String(n.datum).startsWith(y)){ toast(`Datum muss im Jahr ${y} liegen`); return; }
+      const ne=[...eg]; if(idx>=0) ne[idx]=n; else ne.push(n); const {id:_,...base}=rec; await dbSet("nkabr",id,{...base,objektId:oid,jahr:y,eigen:ne}); closeSheet(); toast("Gespeichert"); render(); }; },
+  nkEigenDel:async d=>{ const oid=st.nkO, y=String(st.year), id=`${oid}_${y}`, rec=nkRec(oid,y); if(!(await ask("Diesen Eintrag löschen?"))) return; const ne=(rec.eigen||[]).filter((_,i)=>i!==+d.i); const {id:_,...base}=rec; await dbSet("nkabr",id,{...base,objektId:oid,jahr:y,eigen:ne}); toast("Gelöscht"); render(); },
   nkPdf:async d=>{ const r=nkRow(d.i); if(!r) return; await saveFile(`Nebenkostenabrechnung_${st.year}_${String(r.p.m.name).replace(/\s+/g,"_")}.pdf`,nkPdfBlob(st.nkO,String(st.year),r)); nkMark().catch(()=>{}); },
   nkPost:d=>{ const r=nkRow(d.i); if(!r) return; nkMark().catch(()=>{}); postSheet({blob:nkPdfBlob(st.nkO,String(st.year),r),name:`Nebenkostenabrechnung_${st.year}_${String(r.p.m.name).replace(/\s+/g,"_")}.pdf`,titel:`Nebenkostenabrechnung ${st.year}`,mieterId:r.p.m.id}); },
   nkAusgl:async d=>{ const r=nkRow(d.i); if(!r) return; const id=`${st.nkO}_${st.year}`, rec=st.data.nkabr?.[id]||{}; const {id:_,...base}=rec; await dbSet("nkabr",id,{...base,objektId:st.nkO,jahr:String(st.year),ausgleich:{...(rec.ausgleich||{}),[r.p.m.id+"_"+r.p.von]:{datum:today(),betrag:r.erg}}}); toast(r.erg>0?"Nachzahlung als erhalten eingetragen":"Guthaben als ausgezahlt eingetragen"); render(); },
@@ -863,7 +902,7 @@ Object.assign(ACT,{
   wlEdit:d=>{ const m=st.data.mieter[d.id]; if(!m) return; const W=m.wlan||{};
     openSheet(`<div class="spread"><h2>WLAN – ${esc(m.name)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
     <div class="fields">${fld("Internet",sel("wle_art",[["separat","Eigene Leistung mit monatlicher Gebühr"],["inklusive","In der Miete enthalten"],["keins","Kein Internet über mich"]],W.art||"separat"),1)}${fld("Gebühr € pro Monat",inp("wle_g",W.gebuehr,"number"))}${fld("Bezahlung",sel("wle_z",[["mit Miete","Mit der Miete überwiesen"],["separat","Eigene Überweisung (von Hand abhaken)"]],W.zahlweise||"mit Miete"))}${fld("Gilt ab",inp("wle_s",W.seit||m.beginn||today(),"date"))}${wlSysOf(m)==="fritzrep"?fld("Netzname des Repeaters",inp("wle_n",W.ssid||wlSsidVorschlag(m),"text"),1):fld("VLAN",inp("wle_v",W.vlan||wlVlan(m),"number"))}</div>
-    <div class="note warn">Vor dem ersten Mieter mit Gebühr: 1) Erlaubt dein Internetvertrag die Weitergabe gegen Geld? 2) Meldepflicht bei der Bundesnetzagentur prüfen (Internet gegen Entgelt). Keine Rechtsberatung.</div><div class="small">Tipp: Für eine Sperre bei Nichtzahlung braucht es die schriftliche „Vereinbarung Internet/WLAN“ (unter Muster-Verträge → Zusatzverträge).</div>
+    <div class="note warn">Vor dem ersten Mieter mit Gebühr: 1) Erlaubt dein Internetvertrag die Weitergabe gegen Geld? 2) Meldepflicht bei der Bundesnetzagentur prüfen (Internet gegen Entgelt). 3) Vor der Unterschrift die „Vertragszusammenfassung Internet/WLAN“ übergeben (§ 54 Abs. 3 TKG) – ohne sie muss der Mieter die Gebühr erst zahlen, wenn er den Vertrag danach in Textform bestätigt hat. Keine Rechtsberatung.</div><div class="small">Tipp: Für eine Sperre bei Nichtzahlung braucht es die schriftliche „Vereinbarung Internet/WLAN“ (unter Muster-Verträge → Zusatzverträge).</div>
     <div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn" data-act="wlVtr" data-id="${esc(m.id)}">Vereinbarung erstellen</button><button class="btn pri" id="wle_ok">Speichern</button></div>`);
     $("#wle_ok").onclick=async()=>{ const art=val("wle_art"); const patch={art,gebuehr:nval("wle_g")||0,zahlweise:val("wle_z"),seit:val("wle_s"),vlan:(document.getElementById("wle_v")?nval("wle_v"):null)||W.vlan||wlVlan(m)}; if(document.getElementById("wle_n")){ patch.ssid=(val("wle_n")||wlSsidVorschlag(m)).slice(0,32); patch.mieterName=m.name; } if(art==="keins"){ patch.status=null; } else if(!W.key){ patch.key=wlKey(); patch.status="aktiv"; }
       const W2=await wlSet(m,patch,W.art?"Einstellungen geändert":"WLAN eingerichtet"); closeSheet(); if(!W.key&&W2.key){ m.wlan=W2; wlShowKey(m,"WLAN-Zugang eingerichtet"); } else { toast("Gespeichert"); render(); } }; },
@@ -884,7 +923,7 @@ Object.assign(ACT,{
     const W=await wlSet(m,{status:"aktiv",key:wlKey(),angedrohtAm:null,sperreAb:null,sperrKey:null},"Entsperrt – neues Passwort"); m.wlan=W; wlShowKey(m,"Entsperrt – neues Passwort"); },
   wlVtr:d=>{ const m=st.data.mieter[d.id]; if(!m) return; const w=wohn(m.wohnungId), o=w?st.data.objekte[w.objektId]:null, W=m.wlan||{}; closeSheet();
     openVertrag("wlan",{mieterId:m.id,felder:{...ctxDef({m,w,o}),mAdr:[o?.adresse,w?.lage].filter(Boolean).join(", "),objAdr:o?.adresse||"",lage:w?.lage||"",beginn:W.seit||today(),gebuehr:W.gebuehr||null,ssid:wlSsid(m)}}); },
-  wlBriefe:d=>{ const m=st.data.mieter[d.id]; if(!m) return; openSheet(`<div class="spread"><h2>Internet-Briefe – ${esc(m.name)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="small">Alle Felder sind schon ausgefüllt. Du prüfst, unterschreibst und schickst per Post, App oder WhatsApp.</div><div class="list">${["wlan","wlDroh","wlSperre","wlFrei","wlKuendV"].map(k=>`<button class="vrow" data-act="${k==="wlan"?"wlVtr":"wlBrief"}" data-k="${k}" data-id="${esc(m.id)}"><span class="vt"><b>${esc(VTPL[k].t)}</b><small class="vk">${esc(VTPL[k].d)}</small></span><span class="chev">›</span></button>`).join("")}</div>`); },
+  wlBriefe:d=>{ const m=st.data.mieter[d.id]; if(!m) return; openSheet(`<div class="spread"><h2>Internet-Briefe – ${esc(m.name)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="small">Alle Felder sind schon ausgefüllt. Du prüfst, unterschreibst und schickst per Post, App oder WhatsApp.</div><div class="list">${["wlInfo","wlan","wlDroh","wlSperre","wlFrei","wlKuendV"].filter(k=>VTPL[k]).map(k=>`<button class="vrow" data-act="${k==="wlan"?"wlVtr":"wlBrief"}" data-k="${k}" data-id="${esc(m.id)}"><span class="vt"><b>${esc(VTPL[k].t)}</b><small class="vk">${esc(VTPL[k].d)}</small></span><span class="chev">›</span></button>`).join("")}</div>`); },
   wlBrief:d=>{ const m=st.data.mieter[d.id]; if(!m||!VTPL[d.k]) return; closeSheet(); openVertrag(d.k,{mieterId:m.id,felder:wlBriefFelder(d.k,m)}); },
   wlGo:d=>{ closeSheet(); st.tab="haeuser"; st.mieter=null; st.objekt=d.o; st.osub="wlan"; render(); window.scrollTo(0,0); }
 });
@@ -971,7 +1010,70 @@ Ab diesem Tag ist der Internetzugang über das Haus-WLAN beendet und die monatli
 Bitte kümmern Sie sich rechtzeitig um einen eigenen Internetanschluss.
 
 Mit freundlichen Grüßen`};
-  try{ const g=VGRUPPEN.find(x=>x[0]==="Zusatzverträge"); if(g) g[1]=g[1].filter(k=>k!=="wlan"); if(!VGRUPPEN.some(x=>x[0]==="Internet / WLAN")){ const i=VGRUPPEN.findIndex(x=>x[0]==="Zusatzverträge"); VGRUPPEN.splice(i+1,0,["Internet / WLAN",["wlan","wlDroh","wlSperre","wlFrei","wlKuendV"]]); } }catch(e){}
+  try{ const g=VGRUPPEN.find(x=>x[0]==="Zusatzverträge"); if(g) g[1]=g[1].filter(k=>k!=="wlan"); if(!VGRUPPEN.some(x=>x[0]==="Internet / WLAN")){ const i=VGRUPPEN.findIndex(x=>x[0]==="Zusatzverträge"); VGRUPPEN.splice(i+1,0,["Internet / WLAN",["wlInfo","wlan","wlDroh","wlSperre","wlFrei","wlKuendV"]]); } }catch(e){}
+}
+
+/* =========================================================
+   Vertragszusammenfassung Internet (§ 54 TKG) + Anmietung Messgeräte (§ 4 Abs. 2 HeizkostenV) – 29.11.2026
+   ========================================================= */
+if(typeof VTPL==="object"&&!VTPL.wlInfo){
+  VTPL.wlInfo={t:"Vertragszusammenfassung Internet/WLAN",kurz:"Vor der Vereinbarung übergeben (§ 54 TKG)",einseitig:1,d:"Vor der „Vereinbarung Internet/WLAN“ übergeben (§ 54 Abs. 3 TKG): Preis, Geschwindigkeit, Laufzeit, Kündigung auf einen Blick.",f:[...CTX_F,
+   {k:"lage",l:"Wohnung / Lage",t:"text"},{k:"vKontakt",l:"Kontakt für Störungen (Telefon/E-Mail)",t:"text",full:1},{k:"art",l:"Internet",t:"select",o:["Eigene monatliche Gebühr","In der Miete enthalten"],def:"Eigene monatliche Gebühr"},
+   {k:"gebuehr",l:"Gebühr pro Monat € (inkl. MwSt.)",t:"number"},{k:"einmalig",l:"Einmalige Kosten € (falls ja)",t:"number"},{k:"beginn",l:"Beginn",t:"date"},{k:"ssid",l:"Netzname",t:"text"},
+   {k:"vmax",l:"Geschwindigkeit maximal (z. B. 100 Mbit/s)",t:"text"},{k:"vnorm",l:"Normalerweise verfügbar",t:"text"},{k:"vmin",l:"Minimal",t:"text"}],
+   text:v=>{ const ink=String(v.art||"").startsWith("In der Miete"); return `Vertragszusammenfassung Internet/WLAN (Wohnung ${VS(v.lage)})
+
+Diese Vertragszusammenfassung enthält die wichtigsten Punkte des Angebots, wie es das Telekommunikationsgesetz vorschreibt (§ 54 Abs. 3 TKG). Sie hilft beim Vergleich mit anderen Angeboten. Alle Einzelheiten stehen in der ${ink?"Mietvertrags-Regelung zum Internet":"Vereinbarung Internet/WLAN"}.
+
+1. Anbieter
+${VS(v.vName)}, ${VS(v.vAdr)}${v.vKontakt?`\nKontakt bei Störungen: ${v.vKontakt}`:""}
+
+2. Leistung
+Internetzugang über das WLAN des Hauses mit eigenem Netz „${VS(v.ssid)}“ und eigenem Passwort nur für Ihre Wohnung${v.beginn?`, ab ${VD(v.beginn)}`:""}. Kein Telefon- und kein Fernsehanschluss.
+
+3. Geschwindigkeit
+Maximal: ${VS(v.vmax)} · normalerweise verfügbar: ${VS(v.vnorm)} · minimal: ${VS(v.vmin)}.
+Der Anschluss des Hauses wird von mehreren Wohnungen gemeinsam genutzt; zu Stoßzeiten kann die Geschwindigkeit sinken.
+
+4. Preis
+${ink?"Der Internetzugang ist in der Miete enthalten. Es fällt kein gesondertes Entgelt an.":`${VE(v.gebuehr)} pro Monat inklusive Mehrwertsteuer, fällig mit der Miete.${v.einmalig?` Einmalige Kosten: ${VE(v.einmalig)}.`:" Keine einmaligen Kosten."}`}
+
+5. Laufzeit, Verlängerung und Kündigung
+${ink?"Der Internetzugang endet mit dem Mietverhältnis.":"Unbestimmte Laufzeit, keine Mindestlaufzeit. Kündigung von beiden Seiten mit einer Frist von einem Monat zum Monatsende in Textform (z. B. Brief, E-Mail). Die Vereinbarung endet spätestens mit dem Mietverhältnis."}
+
+6. Funktionen für Nutzer mit Behinderungen
+Keine besonderen Funktionen. Bei Bedarf sprechen Sie mich bitte an.
+
+7. Weitere wichtige Hinweise
+Der Internetzugang ist nicht Bestandteil der Mietsache. Sie können jederzeit einen eigenen Anschluss bei einem Anbieter Ihrer Wahl nutzen.${ink?"":" Bei Störungen wird die Internet-Gebühr anteilig erstattet. Bei einem Zahlungsrückstand von mindestens 100 EUR kann der Zugang nach schriftlicher Ankündigung mit zwei Wochen Frist gesperrt werden."}`; }};
+  VTPL.hkvMiete={t:"Ankündigung Anmietung von Messgeräten (Heizung/Warmwasser)",kurz:"§ 4 Abs. 2 HeizkostenV – 1 Monat Widerspruchsfrist",einseitig:1,d:"Pflichtmitteilung vor der Anmietung von Heizkostenverteilern und Warmwasserzählern (§ 4 Abs. 2 HeizkostenV). An jede Wohnung im Haus einzeln schicken – vor Vertragsschluss mit dem Messdienst.",f:[...CTX_F,
+   {k:"objAdr",l:"Anschrift des Hauses",t:"text",full:1},{k:"lage",l:"Wohnung / Etage",t:"text"},{k:"anlass",l:"Anlass",t:"select",o:["Austausch gegen fernablesbare Geräte","Erstausstattung"],def:"Austausch gegen fernablesbare Geräte"},
+   {k:"anbieter",l:"Messdienst (z. B. Techem, ista, Minol)",t:"text",req:1},{k:"angebotVom",l:"Angebot vom",t:"date"},
+   {k:"nHkv",l:"Anzahl Heizkostenverteiler in der Wohnung",t:"number"},{k:"pHkv",l:"€ brutto je Heizkostenverteiler und Jahr",t:"number"},
+   {k:"nWwz",l:"Anzahl Warmwasserzähler in der Wohnung",t:"number"},{k:"pWwz",l:"€ brutto je Warmwasserzähler und Jahr",t:"number"},
+   {k:"pZentral",l:"Anteil zentrale Technik (Funk-Sammler, Wärmezähler) € brutto je Wohnung und Jahr",t:"number",full:1},{k:"sonst",l:"Zusatz (optional)",t:"textarea",full:1}],
+   text:v=>{ const n=x=>Number(x)||0, sum=n(v.nHkv)*n(v.pHkv)+n(v.nWwz)*n(v.pWwz)+n(v.pZentral); const erst=String(v.anlass||"").startsWith("Erst");
+    return `Ankündigung der Anmietung von Geräten zur Verbrauchserfassung (§ 4 Abs. 2 HeizkostenV)
+Mietobjekt: ${VS(v.objAdr)}, Wohnung ${VS(v.lage)}
+
+Sehr geehrte/r ${VS(v.mName)},
+
+die Heizkostenverordnung verpflichtet mich, den Verbrauch von Heizung und Warmwasser in jeder Wohnung zu erfassen. ${erst?"Das Haus wird deshalb erstmals mit Erfassungsgeräten ausgestattet.":"Neu eingebaute Erfassungsgeräte müssen fernablesbar sein, vorhandene Geräte ohne Fernablesung sind bis zum 31.12.2026 nachzurüsten oder auszutauschen. Die bisherigen Geräte werden deshalb gegen funkfähige Geräte ausgetauscht."}
+
+Ich beabsichtige, die Geräte nicht zu kaufen, sondern bei ${VS(v.anbieter)} anzumieten. Die Mietkosten werden als Kosten der Verbrauchserfassung in der jährlichen Heiz- und Warmwasserkostenabrechnung umgelegt (§ 7 Abs. 2, § 8 Abs. 2 HeizkostenV). Nach dem Angebot${v.angebotVom?` vom ${VD(v.angebotVom)}`:""} entstehen voraussichtlich folgende Kosten (inklusive Mehrwertsteuer):
+${n(v.nHkv)?`– ${n(v.nHkv)} Funk-Heizkostenverteiler je ${VE(v.pHkv)} pro Gerät und Jahr\n`:""}${n(v.nWwz)?`– ${n(v.nWwz)} Funk-Warmwasserzähler je ${VE(v.pWwz)} pro Gerät und Jahr\n`:""}${n(v.pZentral)?`– Anteil zentrale Technik (Funk-Datensammler, Wärmemengenzähler): ${VE(v.pZentral)} pro Wohnung und Jahr\n`:""}
+Für Ihre Wohnung ergeben sich voraussichtlich rund ${VE(Math.round(sum*100)/100)} pro Jahr. Die genaue Verteilung erfolgt in der Heizkostenabrechnung.
+
+Ihr Widerspruchsrecht
+Sie können der Anmietung innerhalb eines Monats nach Zugang dieses Schreibens widersprechen. Eine bestimmte Form ist nicht vorgeschrieben; zu Beweiszwecken bitte ich um einen Widerspruch per Brief oder E-Mail. Widerspricht die Mehrheit der Nutzer des Hauses innerhalb dieser Frist, werde ich die Geräte nicht anmieten. Den Einbau der Erfassungsgeräte haben die Nutzer unabhängig davon zu dulden (§ 4 Abs. 2 Satz 1 HeizkostenV); die Geräte würden dann gekauft.
+
+Datenschutz
+Die Geräte übermitteln per Funk nur die Verbrauchswerte, die für die Abrechnung und die monatliche Verbrauchsinformation (§ 6a HeizkostenV) nötig sind, an den Messdienst.
+
+Den Termin für die Montage teile ich Ihnen rechtzeitig vorher mit.${v.sonst?`\n\n${v.sonst}`:""}
+
+Mit freundlichen Grüßen`; }};
+  try{ if(!VGRUPPEN.some(x=>x[0]==="Heizung & Messgeräte")){ const i=VGRUPPEN.findIndex(x=>x[0]==="Zusatzverträge"); VGRUPPEN.splice(i+1,0,["Heizung & Messgeräte",["hkvMiete"]]); } }catch(e){}
 }
 function wlBriefFelder(k,m){ const w=wohn(m.wohnungId), o=w?st.data.objekte[w.objektId]:null, W=m.wlan||{}, R=wlRueck(m);
   const b={...ctxDef({m,w,o}),mAdr:[o?.adresse,w?.lage].filter(Boolean).join(", "),lage:w?.lage||""};
@@ -979,6 +1081,7 @@ function wlBriefFelder(k,m){ const w=wohn(m.wohnungId), o=w?st.data.objekte[w.ob
   if(k==="wlDroh") Object.assign(b,{gebuehr:W.gebuehr||null,monate:R.monate.map(y=>fmtYm(y,"de")).join(", "),offen:R.betrag||null,frist:plus(14),sperreAb:plus(15)});
   if(k==="wlSperre") Object.assign(b,{angedroht:W.angedrohtAm||"",gesperrt:W.gesperrtAm||today(),offen:R.betrag||null});
   if(k==="wlFrei") Object.assign(b,{ab:today(),ssid:wlSsid(m),key:""});
+  if(k==="wlInfo"){ const c=st.cfg||{}; Object.assign(b,{art:W.art==="inklusive"?"In der Miete enthalten":"Eigene monatliche Gebühr",gebuehr:W.gebuehr||null,beginn:W.seit||m.beginn||today(),ssid:wlSsid(m),vKontakt:[c.telefon,c.email].filter(Boolean).join(" · ")}); }
   if(k==="wlKuendV"){ const n=new Date(); Object.assign(b,{vertragVom:W.seit||"",ende:dStr(new Date(n.getFullYear(),n.getMonth()+2,0,12))}); }
   return b; }
 function wlPortal(m){ const W=m.wlan; if(!W||!W.art||W.art==="keins") return null; const o=st.data.objekte[wohn(m.wohnungId)?.objektId]||{}; const R=wlRueck(m);
@@ -1113,7 +1216,103 @@ ACT.wlZeig=d=>{ const m=st.data.mieter[d.id]; if(m) wlShowKey(m,"WLAN-Zugang"); 
   const mo=new MutationObserver(place); mo.observe(document.body,{attributes:true,attributeFilter:["class"],childList:true}); document.addEventListener("DOMContentLoaded",place); setTimeout(place,500); setTimeout(place,2500); })();
 
 /* öffentlich für index.html */
-Object.assign(window,{vFin_sepa,vFin_export,vFin_wert,vVerlauf,ibanOk,sepaXml,vWlan,wlKey,wlVlan,wlSsid,wlSsidVorschlag,wlSysOf,wlBriefFelder,wlTile,wlPortal,wlAttention,belegZuordnung,belegTicketListe,vNK,vWartung,vBegehung,vMietanp,vAnlV,vRendite,kiSchaden,mieterExtra,extraAttention:(att)=>{ extraAttention(att); try{ extraAttention2(att); }catch(e){ console.warn(e); } try{ wlAttention(att); }catch(e){ console.warn(e); } },bwBox,postSheet,nkCalc,zahlTrend,mietCalc,anlvCalc,dsSheet,bkSheet,fristenSheet});
+/* =========================================================
+   Messgeräte-Ankündigung an alle Wohnungen (§ 4 Abs. 2 HeizkostenV)
+   Daten: objekte[oid].hkvAnk = {anlass,anbieter,angebotVom,pHkv,pWwz,pZentral,versandt,erledigt,w:{wid:{nHkv,nWwz,zugang,wid:bool,widDatum,mName}}}
+   ========================================================= */
+const HKV_FRIST="2026-12-31";
+function hkvState(oid){
+  const A=st.data.objekte[oid]?.hkvAnk; if(!A||!A.versandt) return null;
+  const ws=Object.entries(A.w||{}); const n=ws.length, mehr=Math.floor(n/2)+1;
+  const W=ws.filter(([,x])=>x.wid).length;
+  const ende=ws.map(([,x])=>addM(x.zugang||A.versandt,1)).sort().pop()||addM(A.versandt,1);
+  let s, c;
+  if(n&&W>=mehr){ s="nein"; c="bad"; }
+  else if(today()>ende){ s="ja"; c="ok"; }
+  else { s="laeuft"; c="warn"; }
+  return {A,n,mehr,W,ende,s,c,rest:Math.max(0,mehr-W)};
+}
+function hkvText(oid,wid,A,row){
+  const o=st.data.objekte[oid]||{}, w=wohn(wid), m=mieterOf(wid);
+  const v={...ctxDef({m,w,o}),mName:m?.name||row?.mName||"Nutzer der Wohnung",objAdr:o.adresse||"",lage:w?.lage||wid,anlass:A.anlass,anbieter:A.anbieter,angebotVom:A.angebotVom,nHkv:row?.nHkv,pHkv:A.pHkv,nWwz:row?.nWwz,pWwz:A.pWwz,pZentral:A.pZentral,sonst:A.sonst||""};
+  return {v,m,w,txt:VTPL.hkvMiete.text(v)};
+}
+function hkvPdf(oid,wids){
+  const A=st.data.objekte[oid]?.hkvAnk||{}; const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"}); pdfSafe(d); const c=st.cfg||{};
+  wids.forEach((wid,i)=>{
+    if(i) d.addPage();
+    const {m,txt}=hkvText(oid,wid,A,A.w?.[wid]);
+    jhLogo(d,170,14,18,20.6);
+    d.setFont("helvetica","normal"); d.setFontSize(8.5); d.setTextColor(90); d.text([c.name,c.adresse].filter(Boolean).join(" · ")||"",20,40);
+    d.setTextColor(0); d.setFontSize(11); d.text(m?addrLines(m):[A.w?.[wid]?.mName||"Nutzer der Wohnung",wohn(wid)?.lage||""],20,48);
+    d.text(`${c.ort||""}${c.ort?", ":""}${fmtDate(A.versandt||today())}`,190,80,{align:"right"});
+    const [titel,...rest]=txt.split("\n");
+    d.setFont("helvetica","bold"); d.text(d.splitTextToSize(titel,170),20,92); d.setFont("helvetica","normal"); d.setFontSize(10);
+    let y=104;
+    rest.forEach(p=>{ const b=/^(Mietobjekt|Ihr Widerspruchsrecht|Datenschutz)/.test(p); d.setFont("helvetica",b?"bold":"normal"); (p?d.splitTextToSize(p,170):[""]).forEach(l=>{ if(y>280){ d.addPage(); y=20; } d.text(l,20,y); y+=4.9; }); });
+    y+=10; if(y>280){ d.addPage(); y=24; } d.text(c.name||"",20,y);
+  });
+  return d.output("blob");
+}
+function hkvCard(oid){
+  const S=hkvState(oid), A=st.data.objekte[oid]?.hkvAnk;
+  const vor=today()<="2027-01-31";
+  if(!S) return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><div class="spread"><h3>Messgeräte mieten – Ankündigung</h3><button class="btn sm pri" data-act="hkvAll" data-o="${esc(oid)}">An alle Wohnungen</button></div>
+   <div class="small">Willst du Heizkostenverteiler und Warmwasserzähler <b>mieten</b> statt kaufen, musst du das vorher allen Mietern mit den Kosten ankündigen. Widerspricht die Mehrheit innerhalb eines Monats, darfst du nicht mieten (§ 4 Abs. 2 HeizkostenV).${vor?` Alle Geräte müssen bis ${fmtDate(HKV_FRIST)} fernablesbar sein – sonst dürfen Mieter 3 % der Heizkosten kürzen.`:""}</div>${A?.erledigt?`<div class="small">Als „schon erledigt“ markiert.</div>`:""}</section>`;
+  const rows=Object.entries(S.A.w||{}).map(([wid,x])=>{ const m=mieterOf(wid), fr=addM(x.zugang||S.A.versandt,1);
+    return `<div class="nkrow"><div><b>${esc(wohn(wid)?.lage||wid)} · ${esc(m?.name||x.mName||"")}</b><div class="small">Zugang ${esc(fmtDate(x.zugang||S.A.versandt))} · Frist bis ${esc(fmtDate(fr))}${x.wid?` · <b>Widerspruch ${esc(fmtDate(x.widDatum||""))}</b>`:""}</div></div>
+     <button class="btn sm${x.wid?" danger":""}" data-act="hkvWid" data-o="${esc(oid)}" data-w="${esc(wid)}">${x.wid?"Widerspruch zurücknehmen":"Widerspruch erhalten"}</button><button class="btn sm ghost" data-act="hkvZug" data-o="${esc(oid)}" data-w="${esc(wid)}">Zugang ändern</button><button class="btn sm ghost" data-act="hkvPost" data-o="${esc(oid)}" data-w="${esc(wid)}">Per Post</button></div>`; }).join("");
+  const msg=S.s==="nein"?`Die Mehrheit hat widersprochen (${S.W} von ${S.n}). Du darfst die Geräte nicht mieten. Kaufen ist erlaubt – die Kosten holst du dann nur über eine Modernisierungs-Mieterhöhung (§ 559 BGB), nicht über die Heizkostenabrechnung.`
+    :S.s==="ja"?`Frist abgelaufen, keine Mehrheit dagegen (${S.W} von ${S.n} Widersprüchen). Du darfst die Geräte bei ${S.A.anbieter||"dem Messdienst"} mieten und die Mietkosten in der Heizkostenabrechnung umlegen. Achte auf keine 10-Jahres-Laufzeit.`
+    :`Frist läuft bis ${fmtDate(S.ende)}. Bisher ${S.W} von ${S.n} Widersprüchen – Mehrheit wäre bei ${S.mehr}. Noch nicht mit dem Messdienst unterschreiben.`;
+  return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><div class="spread"><h3>Messgeräte-Ankündigung</h3><span class="pill ${S.c}">${S.s==="ja"?"Mieten erlaubt":S.s==="nein"?"Mehrheit dagegen":"Frist läuft"}</span></div>
+   <div class="note ${S.c==="ok"?"info":S.c}">${esc(msg)}</div>
+   <div class="small">Verschickt am ${esc(fmtDate(S.A.versandt))} · ${esc(S.A.anbieter||"")} · ${S.n} Wohnung${S.n>1?"en":""}</div>
+   ${rows}
+   <div class="row"><button class="btn sm" data-act="hkvPdfAll" data-o="${esc(oid)}">Alle Briefe (PDF)</button><button class="btn sm ghost" data-act="hkvAll" data-o="${esc(oid)}">Neu ankündigen</button></div>
+   <div class="small">Mündliche Widersprüche zählen auch – trag sie mit Datum ein. Wohnungen ohne Mieter (Leerstand) zählen hier nicht mit.</div></section>`;
+}
+function hkvAttention(att){
+  list("objekte").forEach(o=>{
+    const S=hkvState(o.id), nm=o.name||o.id;
+    if(S){
+      if(S.s==="laeuft"){ const dd=days(today(),S.ende); if(dd<=3) att.push({c:"warn",t:`Messgeräte: Widerspruchsfrist endet ${fmtDate(S.ende)}`,s:`${nm} · ${S.W} von ${S.n} Widersprüchen`,a:`<button class="btn sm" data-act="hkvGo" data-o="${esc(o.id)}">Ansehen</button>`}); }
+      else if(!S.A.ergebnisGesehen) att.push({c:S.s==="ja"?"ok":"bad",t:S.s==="ja"?`Messgeräte mieten erlaubt`:`Messgeräte: Mehrheit hat widersprochen`,s:`${nm} · ${S.W} von ${S.n} Widersprüchen`,a:`<button class="btn sm" data-act="hkvGo" data-o="${esc(o.id)}">Ansehen</button><button class="btn sm ghost" data-act="hkvSeen" data-o="${esc(o.id)}">Erledigt</button>`});
+    } else if(today()<HKV_FRIST&&!o.hkvAnk?.erledigt&&(list("ausgaben").some(a=>a.objektId===o.id&&a.kategorie==="Heizung/Brennstoff")||list("fixkosten").some(f=>f.objektId===o.id&&/Heizung/.test(f.kategorie||"")))&&wsOf(o.id).length>2){
+      att.push({c:"neutral",t:`Fernablesbare Messgeräte bis ${fmtDate(HKV_FRIST)}`,s:`${nm} · bei Anmietung erst allen Mietern ankündigen (1 Monat Widerspruchsfrist)`,a:`<button class="btn sm" data-act="hkvAll" data-o="${esc(o.id)}">Ankündigen</button><button class="btn sm ghost" data-act="hkvSkip" data-o="${esc(o.id)}">Schon erledigt</button>`});
+    }
+  });
+}
+async function hkvSave(oid,A){ await dbUpd("objekte",oid,{hkvAnk:A}); }
+Object.assign(ACT,{
+  hkvGo:d=>{ closeSheet(); st.nkO=d.o; st.tab="geld"; st.sub.geld="nk"; st.objekt=null; render(); window.scrollTo(0,0); },
+  hkvSeen:async d=>{ const A={...(st.data.objekte[d.o]?.hkvAnk||{}),ergebnisGesehen:today()}; await hkvSave(d.o,A); render(); },
+  hkvSkip:async d=>{ const A={...(st.data.objekte[d.o]?.hkvAnk||{}),erledigt:today()}; await hkvSave(d.o,A); toast("Ausgeblendet"); render(); },
+  hkvAll:d=>{ const oid=d.o, o=st.data.objekte[oid]||{}, A=o.hkvAnk||{}, ws=wsOf(oid).filter(w=>mieterOf(w.id));
+    if(!ws.length){ toast("In diesem Haus sind keine Mieter eingetragen"); return; }
+    openSheet(`<div class="spread"><h2>Messgeräte ankündigen</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+    <div class="small">Ein Brief je Wohnung in ${esc(o.name||oid)} – vor dem Vertrag mit dem Messdienst. Preise <b>brutto</b> (inkl. 19 % MwSt.) laut Angebot.</div>
+    <div class="fields">${fld("Anlass",sel("hk_a",["Austausch gegen fernablesbare Geräte","Erstausstattung"],A.anlass||"Austausch gegen fernablesbare Geräte"))}${fld("Messdienst",inp("hk_n",A.anbieter,"text","z. B. Techem, ista, Minol"))}${fld("Angebot vom",inp("hk_d",A.angebotVom,"date"))}
+    ${fld("€ brutto je Heizkostenverteiler/Jahr",inp("hk_ph",A.pHkv,"number"))}${fld("€ brutto je Warmwasserzähler/Jahr",inp("hk_pw",A.pWwz,"number"))}${fld("Anteil zentrale Technik € brutto je Wohnung/Jahr",inp("hk_pz",A.pZentral,"number"),1)}${fld("Versanddatum (= Zugang, wenn persönlich eingeworfen)",inp("hk_v",today(),"date"),1)}</div>
+    <div class="small" style="margin-top:6px"><b>Geräte je Wohnung</b></div>
+    <div class="fields">${ws.map(w=>{ const x=A.w?.[w.id]||{}; return fld(`${w.lage||w.id} – ${mieterOf(w.id).name}: Heizkörper / WW-Zähler`,`<div class="row" style="gap:6px">${inp("hk_h_"+w.id,x.nHkv,"number","HKV")}${inp("hk_w_"+w.id,x.nWwz,"number","WWZ")}</div>`,1); }).join("")}</div>
+    <div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="hk_ok">Briefe erstellen (PDF)</button></div>`);
+    $("#hk_ok").onclick=async()=>{ const v=val("hk_v")||today(); const N={anlass:val("hk_a"),anbieter:val("hk_n"),angebotVom:val("hk_d"),pHkv:nval("hk_ph"),pWwz:nval("hk_pw"),pZentral:nval("hk_pz"),versandt:v,w:{}};
+      if(!N.anbieter){ toast("Bitte den Messdienst eintragen"); return; }
+      if(!N.pHkv&&!N.pWwz&&!N.pZentral){ toast("Bitte mindestens einen Preis eintragen"); return; }
+      ws.forEach(w=>{ N.w[w.id]={nHkv:nval("hk_h_"+w.id),nWwz:nval("hk_w_"+w.id),zugang:v,wid:false,mName:mieterOf(w.id).name}; });
+      await hkvSave(oid,N); closeSheet();
+      try{ await saveFile(`Ankuendigung_Messgeraete_${String(o.name||oid).replace(/\s+/g,"_")}.pdf`,hkvPdf(oid,ws.map(w=>w.id))); }catch(e){ console.warn(e); toast("PDF konnte nicht erstellt werden"); }
+      toast(`${ws.length} Briefe erstellt – Frist bis ${fmtDate(addM(v,1))}`); ACT.hkvGo({o:oid}); }; },
+  hkvPdfAll:async d=>{ const A=st.data.objekte[d.o]?.hkvAnk; if(!A) return; await saveFile(`Ankuendigung_Messgeraete_${d.o}.pdf`,hkvPdf(d.o,Object.keys(A.w||{}))); },
+  hkvPost:d=>{ const A=st.data.objekte[d.o]?.hkvAnk; const m=mieterOf(d.w); postSheet({blob:hkvPdf(d.o,[d.w]),name:`Ankuendigung_Messgeraete_${String(m?.name||d.w).replace(/\s+/g,"_")}.pdf`,titel:"Ankündigung Anmietung Messgeräte",mieterId:m?.id}); },
+  hkvWid:async d=>{ const A=JSON.parse(JSON.stringify(st.data.objekte[d.o]?.hkvAnk||{})); const x=A.w?.[d.w]; if(!x) return; x.wid=!x.wid; x.widDatum=x.wid?today():""; A.ergebnisGesehen=""; await hkvSave(d.o,A); toast(x.wid?"Widerspruch eingetragen":"Widerspruch entfernt"); render(); },
+  hkvZug:d=>{ const A=JSON.parse(JSON.stringify(st.data.objekte[d.o]?.hkvAnk||{})); const x=A.w?.[d.w]; if(!x) return;
+    openSheet(`<div class="spread"><h2>Zugang ändern</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="small">Wann hat der Mieter den Brief bekommen? Bei Einwurf-Einschreiben: Datum laut Sendungsverfolgung. Ab diesem Tag läuft ein Monat.</div><div class="fields">${fld("Zugang am",inp("hz_d",x.zugang,"date"))}${fld("Widerspruch am (falls erhalten)",inp("hz_w",x.widDatum,"date"))}</div><div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="hz_ok">Speichern</button></div>`);
+    $("#hz_ok").onclick=async()=>{ x.zugang=val("hz_d")||x.zugang; const wd=val("hz_w"); if(wd){ x.wid=true; x.widDatum=wd; } A.ergebnisGesehen=""; await hkvSave(d.o,A); closeSheet(); toast("Gespeichert"); render(); }; }
+});
+
+Object.assign(window,{vFin_sepa,vFin_export,vFin_wert,vVerlauf,ibanOk,sepaXml,vWlan,wlKey,wlVlan,wlSsid,wlSsidVorschlag,wlSysOf,wlBriefFelder,wlTile,wlPortal,wlAttention,belegZuordnung,belegTicketListe,vNK,vWartung,vBegehung,vMietanp,vAnlV,vRendite,kiSchaden,mieterExtra,extraAttention:(att)=>{ extraAttention(att); try{ extraAttention2(att); }catch(e){ console.warn(e); } try{ wlAttention(att); }catch(e){ console.warn(e); } try{ hkvAttention(att); }catch(e){ console.warn(e); } },bwBox,postSheet,nkCalc,zahlTrend,mietCalc,anlvCalc,dsSheet,bkSheet,fristenSheet});
 })();
 
 /* =========================================================

@@ -502,8 +502,8 @@ nav.tabs .in,.sbar>*{backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-f
 <script>
 "use strict";
 /* ---------- Konstanten ---------- */
-const KAT = ["Heizung/Brennstoff","Wasser/Abwasser","Strom (Allgemein)","Müllabfuhr","Grundsteuer","Versicherung","Hausmeister/Reinigung","Gartenpflege","Schornsteinfeger/Wartung","Reparatur/Handwerker","Material/Baumarkt","Möbel/Ausstattung","Rechtsanwalt/Gericht","Sonstiges"];
-const UMLAGE_KAT = ["Heizung/Brennstoff","Wasser/Abwasser","Strom (Allgemein)","Müllabfuhr","Grundsteuer","Versicherung","Hausmeister/Reinigung","Gartenpflege","Schornsteinfeger/Wartung"];
+const KAT = ["Heizung/Brennstoff","Wasser/Abwasser","Strom (Allgemein)","Müllabfuhr","Grundsteuer","Versicherung","Hausmeister/Reinigung","Winterdienst/Straßenreinigung","Gartenpflege","Schornsteinfeger/Wartung","Reparatur/Handwerker","Material/Baumarkt","Möbel/Ausstattung","Rechtsanwalt/Gericht","Sonstiges"];
+const UMLAGE_KAT = ["Heizung/Brennstoff","Wasser/Abwasser","Strom (Allgemein)","Müllabfuhr","Grundsteuer","Versicherung","Hausmeister/Reinigung","Winterdienst/Straßenreinigung","Gartenpflege","Schornsteinfeger/Wartung"];
 const VERSTOSS = ["Biomüll in Restmüll","Falsches in Gelber Tonne","Papiertonne falsch befüllt","Glas falsch entsorgt","Sperrmüll abgestellt","Müll neben der Tonne","Kehrwoche nicht erledigt","Garten nicht gepflegt","Treppenhaus/Keller zugestellt","Ruhezeiten nicht eingehalten","Sonstiges"];
 const ZAEHLER = ["Strom","Wasser kalt","Wasser warm","Gas","Heizung (Heizkostenverteiler)","Wärmemenge"];
 const SCHADEN_ST = ["Gemeldet","Handwerker beauftragt","Erledigt"];
@@ -1052,7 +1052,7 @@ const VTPL={
   {k:"objAdr",l:"Anschrift der Wohnung",t:"text",full:1},{k:"lage",l:"Lage im Haus",t:"text"},{k:"zimmer",l:"Zimmer",t:"number"},{k:"flaeche",l:"Wohnfläche m²",t:"number"},{k:"nebenraeume",l:"Mitvermietet (Keller, Garten …)",t:"text"},
   {k:"beginn",l:"Mietbeginn",t:"date",req:1},{k:"kalt",l:"Kaltmiete €",t:"number",req:1},{k:"nk",l:"Vorauszahlung Betriebskosten €",t:"number"},{k:"heiz",l:"Vorauszahlung Heiz-/Warmwasserkosten €",t:"number"},{k:"extra",l:"Sonstiges € (z. B. Stellplatz)",t:"number"},
   {k:"kaution",l:"Kaution €",t:"number"},{k:"iban",l:"IBAN für die Miete",t:"text"},{k:"bank",l:"Bank",t:"text"},{k:"personen",l:"Personen im Haushalt",t:"number"},{k:"schluessel",l:"Schlüssel (Anzahl/Art)",t:"text",full:1},
-  {k:"tiere",l:"Tierhaltung",t:"select",o:["Kleintiere erlaubt, sonst nur nach Zustimmung","Hund/Katze erlaubt"]},{k:"internet",l:"Internet",t:"select",o:["Kein Internet über den Vermieter","Internet/WLAN nur über gesonderte Vereinbarung"],def:"Kein Internet über den Vermieter"},{k:"sonst",l:"Sonstige Vereinbarungen",t:"textarea",full:1}],
+  {k:"tiere",l:"Tierhaltung",t:"select",o:["Kleintiere erlaubt, sonst nur nach Zustimmung","Hund/Katze erlaubt"]},{k:"internet",l:"Internet",t:"select",o:["Kein Internet über den Vermieter","Internet/WLAN nur über gesonderte Vereinbarung"],def:"Kein Internet über den Vermieter"},{k:"winter",l:"Winterdienst (Schnee/Glätte)",t:"select",o:["Vermieter (selbst oder beauftragt) – Kosten über Betriebskosten","Mieter nach Plan (Hausordnung) – keine Kosten"],def:"Vermieter (selbst oder beauftragt) – Kosten über Betriebskosten"},{k:"sonst",l:"Sonstige Vereinbarungen",t:"textarea",full:1}],
   text:v=>`Zwischen ${VS(v.vName)}, ${VS(v.vAdr)} – nachfolgend „Vermieter“ – und ${VS(v.mName)}${v.mAdr?`, bisher wohnhaft ${v.mAdr}`:""} – nachfolgend „Mieter“ – wird folgender Mietvertrag über Wohnraum geschlossen:
 
 § 1 Mietsache
@@ -1067,6 +1067,7 @@ Die monatliche Miete beträgt:
 – Vorauszahlung Betriebskosten (§ 2 BetrKV, ohne Heizung): ${VE(v.nk)}
 – Vorauszahlung Heiz- und Warmwasserkosten: ${VE(v.heiz)}${v.extra?`\n– Sonstiges: ${VE(v.extra)}`:""}
 Gesamt monatlich: ${VE((Number(v.kalt)||0)+(Number(v.nk)||0)+(Number(v.heiz)||0)+(Number(v.extra)||0))}
+Der Mieter trägt die Betriebskosten im Sinne von § 2 Nr. 1 bis 16 der Betriebskostenverordnung (BetrKV) in der jeweils geltenden Fassung, insbesondere Grundsteuer, Wasser und Entwässerung, Heizung und Warmwasser, Straßenreinigung einschließlich Winterdienst, Müllbeseitigung, Gebäudereinigung, Gartenpflege, Allgemeinstrom, Schornsteinreinigung, Sach- und Haftpflichtversicherung sowie Hauswart. Sonstige Betriebskosten (§ 2 Nr. 17 BetrKV) trägt er nur, soweit sie unter „Sonstige Vereinbarungen“ einzeln benannt sind. Erbringt der Vermieter Sach- oder Arbeitsleistungen selbst (z. B. Winterdienst, Gartenpflege, Hausreinigung), darf er sie mit dem Betrag ansetzen, der für eine gleichwertige Leistung eines Dritten, insbesondere eines Unternehmers, angesetzt werden könnte; Umsatzsteuer wird dabei nicht angesetzt (§ 1 Abs. 1 Satz 2 BetrKV).
 Der Vermieter rechnet über die Vorauszahlungen jährlich ab; die Abrechnung ist dem Mieter spätestens zwölf Monate nach Ende des Abrechnungszeitraums mitzuteilen (§ 556 Abs. 3 BGB). Heiz- und Warmwasserkosten werden nach der Heizkostenverordnung verteilt, die übrigen Betriebskosten nach Wohnfläche, soweit nicht nach Verbrauch erfasst.
 
 § 4 Zahlung
@@ -1080,6 +1081,7 @@ Eine Untervermietung oder Gebrauchsüberlassung an Dritte ist nur mit Erlaubnis 
 
 § 7 Hausordnung und Reinigung
 Die Hausordnung ist Bestandteil dieses Vertrags. Der Mieter beteiligt sich nach dem Reinigungsplan an der Reinigung von Treppenhaus, Kellertreppe, Außentreppen und Vorgarten. Die Mülltrennung ist einzuhalten.
+${String(v.winter||"").startsWith("Mieter")?"Winterdienst: Das Räumen und Streuen von Gehweg, Zugängen und Hofflächen nach der örtlichen Satzung übernehmen die Mieter abwechselnd nach dem Plan des Vermieters (Hausordnung). Hierfür werden keine Kosten umgelegt.":"Winterdienst: Das Räumen und Streuen von Gehweg, Zugängen und Hofflächen nach der örtlichen Satzung übernimmt der Vermieter selbst oder durch einen Beauftragten. Die Kosten sind Betriebskosten (§ 2 Nr. 8 bzw. Nr. 14 BetrKV) und werden nach § 3 umgelegt."}
 
 § 8 Instandhaltung und Schäden
 Der Mieter hat die Mietsache pfleglich zu behandeln und Schäden unverzüglich anzuzeigen (§ 536c BGB). Für schuldhaft verursachte Schäden haftet er. Im Übrigen gelten für Instandhaltung und Schönheitsreparaturen die gesetzlichen Regelungen.

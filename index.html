@@ -417,6 +417,47 @@ html[data-theme="kontrast"] h1,html[data-theme="kontrast"] h2,html[data-theme="k
 .fn-row[aria-pressed="true"] .sw{background:var(--hi);border-color:var(--hi)}
 .fn-row[aria-pressed="true"] .sw::after{transform:translateX(20px);background:var(--hi-ink)}
 [dir="rtl"] .fn-row[aria-pressed="true"] .sw::after{transform:translateX(-20px)}
+
+/* ===== Feinschliff (05.12.2026): Bewegung nach Emil Kowalski, Klarheit nach "Impeccable" ===== */
+:root{--ease-out:cubic-bezier(.23,1,.32,1);--ease-drawer:cubic-bezier(.32,.72,0,1);--st-ok:#3fb27f;--st-warn:#e0a93b;--st-bad:#e5534b}
+/* 1) Kopf: Titel eine Zeile, Untertitel eine Zeile statt vier */
+.top-in h1{font-size:21px;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.top-in small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 2) Spürbares Antippen: kurz eindrücken, schnell zurück */
+.btn,.pill.pbtn,nav.tabs button,.fab,#vcFab,.vrow,.th-card{transition:transform .16s var(--ease-out),background-color .2s,border-color .2s}
+.btn:active,.pill.pbtn:active,nav.tabs button:active,.vrow:active,.th-card:active{transform:scale(.97)}
+.fab:active,#vcFab:active{transform:scale(.94)}
+/* 3) Fenster gleiten von unten herein wie eine echte App */
+.backdrop.open{animation:jhFade .2s var(--ease-out)}
+.backdrop.open .sheet{animation:jhUp .45s var(--ease-drawer)}
+@keyframes jhFade{from{background:rgba(0,0,0,0)}}
+@keyframes jhUp{from{transform:translateY(100%)}}
+@media(min-width:700px){.backdrop.open .sheet{animation:jhPop .22s var(--ease-out)}@keyframes jhPop{from{opacity:0;transform:scale(.96)}}}
+/* 4) Status auf einen Blick: grün / gelb / rot, nur als Akzent */
+.pill.ok{background:color-mix(in srgb,var(--st-ok) 16%,transparent);color:var(--st-ok)}
+.pill.warn{background:color-mix(in srgb,var(--st-warn) 16%,transparent);color:var(--st-warn)}
+.pill.bad{background:color-mix(in srgb,var(--st-bad) 16%,transparent);color:var(--st-bad)}
+.item.s-ok{box-shadow:inset 3px 0 0 var(--st-ok)}
+.item.s-warn{box-shadow:inset 3px 0 0 var(--st-warn)}
+.item.s-bad{box-shadow:inset 3px 0 0 var(--st-bad)}
+/* 5) Knöpfe beim Mieter: ordentliches Raster statt Wildwuchs */
+.row.acts{display:grid!important;grid-template-columns:1fr 1fr;gap:8px}
+.row.acts>.btn,.row.acts>a.btn{width:100%;min-width:0;justify-content:center;padding:10px 12px;font-size:13px}
+.row.acts>:first-child{grid-column:1/-1}
+/* 6b) Mikrofon und KI sitzen in der Suchleiste statt über dem Inhalt */
+.sin .fab,.sin #vcFab{position:static!important;inset:auto!important;width:34px!important;height:34px!important;flex:0 0 34px;box-shadow:none!important;background:var(--surface3)!important;color:var(--ink)!important;border-radius:50%;padding:0}
+.sin .fab svg,.sin #vcFab svg{width:17px!important;height:17px!important}
+.sin .fab.hide,.sin #vcFab.hide{display:none!important}
+.sin{padding-right:5px}
+/* 6) Schwebende Knöpfe kleiner, verdecken weniger */
+.fab,#vcFab{width:46px!important;height:46px!important;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.fab svg,#vcFab svg{width:20px;height:20px}
+/* 7) Suchleiste und Menü: Inhalt dahinter nicht mehr lesbar */
+nav.tabs .in,.sbar>*{backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2)}
+/* 8) Geldbeträge immer gleich breit, Zahlen springen nicht */
+.kpi .v,.hero .big,.hero .stats b,dd,.money{font-variant-numeric:tabular-nums}
+/* Bewegung aus, wenn im Handy "Bewegung reduzieren" an ist */
+@media (prefers-reduced-motion:reduce){.backdrop.open,.backdrop.open .sheet{animation:none}.btn:active,.fab:active,#vcFab:active,nav.tabs button:active,.vrow:active{transform:none}}
 </style>
 </head>
 <body>
@@ -434,7 +475,7 @@ html[data-theme="kontrast"] h1,html[data-theme="kontrast"] h2,html[data-theme="k
 
 <main id="main"><div class="empty">App wird geladen …</div></main>
 
-<div class="sbar hide" id="sbar"><div class="sres hide" id="sres"></div><div class="sin"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="sq" type="search" placeholder="Suchen: Mieter, Ticket, Rechnung, Funktion …" autocomplete="off" enterkeyhint="search"><button type="button" id="sx" class="hide" aria-label="Suche leeren">×</button></div></div>
+<div class="sbar hide" id="sbar"><div class="sres hide" id="sres"></div><div class="sin"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="sq" type="search" placeholder="Suchen: Mieter, Beleg, Funktion …" autocomplete="off" enterkeyhint="search"><button type="button" id="sx" class="hide" aria-label="Suche leeren">×</button></div></div>
 <nav class="tabs" aria-label="Bereiche"><div class="in">
   <button data-act="tab" data-tab="start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Start</button>
   <button data-act="tab" data-tab="haeuser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3"/></svg>Häuser</button>
@@ -3467,7 +3508,7 @@ function vMieter(mid){
   return `<button class="back" data-act="backMieter">‹ Zurück</button>
   <div class="card"><div class="spread"><div><h2>${esc(m.name)}</h2><div class="small">${esc(wohnFull(m.wohnungId))}</div></div><span class="pill ${scoreCls(sc.score)}">Stufe ${scoreLevel(sc.score)[0]}</span></div>
   <div class="score-wrap" style="margin-top:12px">${scoreRing(sc,124)}<div class="legend"><b style="font-family:var(--font-display);font-size:19px;font-weight:400">${esc(scoreLevel(sc.score)[1])}</b><span><i style="background:var(--hi)"></i>Mieter-Score ${sc.score}</span><span><i style="background:#6f6f6f"></i>Zahlung pünktlich ${sc.rate} %</span><span><i style="background:var(--muted)"></i>Hausordnung ${Math.round(Math.max(0,1-0.25*sc.v)*100)} %</span></div></div>
-  <div class="row" style="margin:12px 0">${waBtn(m.telefon,tmsg(m,"chat"),"WhatsApp")}<button class="btn sm" data-act="edit" data-col="mieter" data-id="${esc(m.id)}">Bearbeiten</button>${m.vertragAsset?`<a class="btn sm" href="${esc(assetUrl(m.vertragAsset))}" target="_blank" rel="noopener">Mietvertrag (PDF)</a>`:`<button class="btn sm" data-act="vertragFor" data-id="${esc(m.id)}">Vertrag fotografieren</button>`}<button class="btn sm" data-act="vtrFor" data-id="${esc(m.id)}">Neuer Vertrag</button><button class="btn sm" data-act="msgOpen" data-id="${esc(m.id)}">Nachrichten${(()=>{const n=list("nachrichten").filter(x=>x.mieterId===m.id&&x.von==="mieter"&&!x.gelesenAdmin).length;return n?` (${n})`:""})()}</button><button class="btn sm ${m.userId?"":"ghost"}" data-act="mZugang" data-id="${esc(m.id)}">${m.userId?"App-Zugang ✓":"App-Zugang einrichten"}</button><button class="btn sm ghost" data-act="mPreview" data-id="${esc(m.id)}">Mieter-Ansicht</button></div>
+  <div class="row acts" style="margin:12px 0">${waBtn(m.telefon,tmsg(m,"chat"),"WhatsApp")}<button class="btn sm" data-act="edit" data-col="mieter" data-id="${esc(m.id)}">Bearbeiten</button>${m.vertragAsset?`<a class="btn sm" href="${esc(assetUrl(m.vertragAsset))}" target="_blank" rel="noopener">Mietvertrag (PDF)</a>`:`<button class="btn sm" data-act="vertragFor" data-id="${esc(m.id)}">Vertrag fotografieren</button>`}<button class="btn sm" data-act="vtrFor" data-id="${esc(m.id)}">Neuer Vertrag</button><button class="btn sm" data-act="msgOpen" data-id="${esc(m.id)}">Nachrichten${(()=>{const n=list("nachrichten").filter(x=>x.mieterId===m.id&&x.von==="mieter"&&!x.gelesenAdmin).length;return n?` (${n})`:""})()}</button><button class="btn sm ${m.userId?"":"ghost"}" data-act="mZugang" data-id="${esc(m.id)}">${m.userId?"App-Zugang ✓":"App-Zugang einrichten"}</button><button class="btn sm ghost" data-act="mPreview" data-id="${esc(m.id)}">Mieter-Ansicht</button></div>
   ${list("vertraege").filter(v=>v.mieterId===m.id).length?`<div class="row" style="margin-bottom:10px">${list("vertraege").filter(v=>v.mieterId===m.id).map(v=>`<button class="btn sm ghost" data-act="vtrOpen" data-id="${esc(v.id)}">${esc(v.titel)} · ${esc(v.status)}</button>`).join("")}</div>`:""}
   <dl class="kv">
     <dt>Telefon</dt><dd>${esc(m.telefon||"–")}</dd><dt>E-Mail</dt><dd>${esc(m.email||"–")}</dd>

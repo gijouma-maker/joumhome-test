@@ -1107,6 +1107,11 @@ const _mxW=mieterExtra; mieterExtra=function(m){ let h=_mxW(m); try{ const W=m.w
    <div class="row"><button class="btn sm pri" data-act="wlEdit" data-id="${esc(m.id)}">${W.art?"WLAN-Einstellungen":"WLAN einrichten"}</button>${W.key&&W.status!=="gesperrt"?`<button class="btn sm" data-act="wlZeig" data-id="${esc(m.id)}">QR-Code / senden</button>`:""}${W.art?`<button class="btn sm" data-act="wlBriefe" data-id="${esc(m.id)}">Briefe</button>`:""}<button class="btn sm ghost" data-act="wlGo" data-o="${esc(oid||"")}">Alle im Haus</button></div></section>`; }catch(e){ console.warn(e); } return h; };
 ACT.wlZeig=d=>{ const m=st.data.mieter[d.id]; if(m) wlShowKey(m,"WLAN-Zugang"); };
 
+/* Mikrofon + KI in die Suchleiste holen, sobald die Suchleiste sichtbar ist */
+(function(){ function place(){ const sin=document.querySelector("#sbar .sin"); if(!sin) return; const on=document.body.classList.contains("hasS")&&!document.getElementById("sbar").classList.contains("hide");
+  ["vcFab","kiFab"].forEach(id=>{ const b=document.getElementById(id); if(!b) return; if(on&&b.parentNode!==sin) sin.appendChild(b); else if(!on&&b.parentNode===sin) document.body.appendChild(b); }); }
+  const mo=new MutationObserver(place); mo.observe(document.body,{attributes:true,attributeFilter:["class"],childList:true}); document.addEventListener("DOMContentLoaded",place); setTimeout(place,500); setTimeout(place,2500); })();
+
 /* öffentlich für index.html */
 Object.assign(window,{vFin_sepa,vFin_export,vFin_wert,vVerlauf,ibanOk,sepaXml,vWlan,wlKey,wlVlan,wlSsid,wlSsidVorschlag,wlSysOf,wlBriefFelder,wlTile,wlPortal,wlAttention,belegZuordnung,belegTicketListe,vNK,vWartung,vBegehung,vMietanp,vAnlV,vRendite,kiSchaden,mieterExtra,extraAttention:(att)=>{ extraAttention(att); try{ extraAttention2(att); }catch(e){ console.warn(e); } try{ wlAttention(att); }catch(e){ console.warn(e); } },bwBox,postSheet,nkCalc,zahlTrend,mietCalc,anlvCalc,dsSheet,bkSheet,fristenSheet});
 })();

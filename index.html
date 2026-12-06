@@ -458,6 +458,34 @@ nav.tabs .in,.sbar>*{backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-f
 .kpi .v,.hero .big,.hero .stats b,dd,.money{font-variant-numeric:tabular-nums}
 /* Bewegung aus, wenn im Handy "Bewegung reduzieren" an ist */
 @media (prefers-reduced-motion:reduce){.backdrop.open,.backdrop.open .sheet{animation:none}.btn:active,.fab:active,#vcFab:active,nav.tabs button:active,.vrow:active{transform:none}}
+
+/* ===== Design-Runde 2 (06.12.2026): Punkte 1, 2, 3, 6, 7 ===== */
+:root{--brand:#E3B341;--brand-ink:#1d1500}
+/* 1) Goldene Akzentfarbe für Hauptaktionen (im hellen Design "Papier" bleibt es wie vorher) */
+.btn.pri{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.row.acts>:first-child{border-color:var(--brand);color:var(--brand)}
+.quick button svg{color:var(--brand)}
+nav.tabs button[aria-current="page"],nav.tabs button[aria-current="page"] svg{color:var(--brand)}
+.kpi.bad .v{color:var(--st-bad)}
+.kpi.warn .v{color:var(--st-warn)}
+html[data-theme="papier"]{--brand:var(--accent);--brand-ink:var(--accent-ink)}
+html[data-theme="papier"] nav.tabs button[aria-current="page"],html[data-theme="papier"] nav.tabs button[aria-current="page"] svg{color:var(--ink)}
+/* 2) Ruhige Kopfzeile: nur der Titel, Funktionen als Symbol */
+.top-in small{display:none}
+.top-in h1{font-size:19px}
+.func-btn span{display:none}
+.func-btn{padding:0;width:40px;height:40px;justify-content:center}
+/* 3) GitHub-Hinweis ans Ende der Startseite */
+#ghLinks{order:99;opacity:.85}
+/* 6) Leere Bereiche freundlicher */
+.empty{border:0;background:var(--surface);padding:28px 16px;font-size:14px}
+.empty::before{content:"";display:block;width:44px;height:44px;margin:0 auto 10px;border-radius:50%;background:var(--surface2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233fb27f' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/22px no-repeat}
+/* 7) Graue Platzhalter beim Laden */
+.skel{display:flex;flex-direction:column;gap:12px}
+.skel i{display:block;border-radius:16px;background:linear-gradient(90deg,var(--surface) 25%,var(--surface2) 50%,var(--surface) 75%);background-size:200% 100%;animation:skel 1.2s linear infinite}
+.skel .sk-h{height:34px;width:60%}.skel .sk-c{height:120px}.skel .sk-r{height:64px}
+@keyframes skel{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel i{animation:none}}
 </style>
 </head>
 <body>
@@ -3742,7 +3770,7 @@ function render(){
   const TT=TN?MTITLES:TITLES; $("#title").textContent=tr(TT[st.tab][0]); $("#subtitle").textContent=tr(TN?"Mieter":ROLE_LABEL[st.role])+" · "+tr(TT[st.tab][1]);
   let h="";
   if(st.noDb) h=`<div class="note">Speichern ist in dieser Ansicht nicht möglich. Öffne die App in Claude und melde dich an.</div>`;
-  else if(!st.loaded) h=`<div class="empty"><span class="spin" style="display:inline-block;vertical-align:middle"></span> Daten werden geladen …${st.slow?"<br>Die Daten sind gerade nicht erreichbar. Prüfe die Internetverbindung.":""}</div>`;
+  else if(!st.loaded) h=`<div class="skel" aria-label="Daten werden geladen"><i class="sk-h"></i><i class="sk-c"></i><i class="sk-c"></i><i class="sk-r"></i><i class="sk-r"></i><i class="sk-r"></i></div><div class="small" style="text-align:center">Daten werden geladen …${st.slow?"<br>Die Daten sind gerade nicht erreichbar. Prüfe die Internetverbindung.":""}</div>`;
   else if(TN) h={start:vMStart,haeuser:vMNachr,tickets:vMTickets,gemein:vMGemein}[st.tab]();
   else h={start:vStart,haeuser:vHaeuser,geld:vGeld,tickets:vTickets,gemein:vGemein,hw:()=>hat("hw")?vHw():lockView("hw")}[st.tab]();
   const main=$("#main"); const y=window.scrollY; main.innerHTML=h; markLocks(main); window.scrollTo(0,y);

@@ -8,6 +8,14 @@ Der Server ist derselbe wie bei WN Entrümpelung. Beide Apps können auf **einem
 - **Einen V-Server** mit Ubuntu 24.04, z. B. netcup in Nürnberg. Für die eigene KI am besten **8 GB RAM oder mehr**. Läuft WN auf demselben Server, reicht derselbe Server.
 - **Eine Domain oder Subdomain** für JoumHome, z. B. `app.joumhome.de`, mit A-Record auf die IP des Servers.
 
+## Auf dem eigenen Windows-Laptop (kostenlos, ohne gemieteten Server)
+1. Windows-Taste → „PowerShell“ → Rechtsklick → **„Als Administrator ausführen“**.
+2. Diese Zeile einfügen und Enter drücken:
+   `irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/install-windows.ps1 | iex`
+3. Das Skript installiert Node, Git, Ollama und Tailscale. Es lädt die eigene KI (Qwen3-VL + DeepSeek-OCR), holt JoumHome und WN und richtet den Autostart ein. Außerdem stellt es den Laptop so ein, dass er am Strom nicht schläft.
+4. Wenn sich der Browser öffnet: bei Tailscale anmelden. Danach sind die Apps über eine feste `https://….ts.net`-Adresse von überall erreichbar.
+5. Neue Version holen: Doppelklick auf `C:\Joum\aktualisieren.cmd`.
+
 ## Installation
 1. Per SSH auf den Server: `ssh root@IP-DES-SERVERS`
 2. Diesen Befehl einfügen:

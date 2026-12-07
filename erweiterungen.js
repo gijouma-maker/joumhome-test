@@ -1225,6 +1225,30 @@ const JOUMLIVE_URL="https://claude.ai/artifact/FEnRxaG1t97bhsKL2G7uPX";
 function liveTile(){ if(st.role!=="master"||isTenant()) return "";
   return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><div class="spread"><h3>Haus live</h3><span class="pill">JoumLive</span></div><div class="small">Licht, Heizung und Szenen deines eigenen Hauses. Nur für dich sichtbar.</div><div class="row"><a class="btn sm pri" href="${JOUMLIVE_URL}" target="_blank" rel="noopener">JoumLive öffnen</a></div></section>`; }
 
+/* Eigene Marke: Logo, Name und Slogan des Vermieters statt JoumHome */
+st.logoDuDef=null;
+function markeOf(){ if(isTenant()){ const p=pm(); return p?.marke||(st.marke?.aktiv?st.marke:null); } return st.marke?.aktiv?st.marke:null; }
+async function markeLogoDu(id){ try{ const r=await fetch(assetUrl(id)); if(!r.ok) return null; const b=await r.blob(); const bmp=await createImageBitmap(b); const k=Math.min(1,600/Math.max(bmp.width,bmp.height)); const c=document.createElement("canvas"); c.width=Math.round(bmp.width*k); c.height=Math.round(bmp.height*k); const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,c.width,c.height); x.drawImage(bmp,0,0,c.width,c.height); return c.toDataURL("image/png"); }catch(e){ return null; } }
+function wmSet(svg,name,slogan){ if(!svg) return; const t=svg.querySelectorAll("text"); if(t.length<2) return; const n=String(name).toUpperCase(); t[0].textContent=n; const long=n.length>10; t[0].setAttribute("font-size",long?Math.max(18,Math.floor(380/(n.length*0.9))):40); t[0].setAttribute("letter-spacing",long?6:12); t[1].textContent=String(slogan||"").toUpperCase(); }
+async function applyMarke(){ try{ if(st.logoDuDef===null&&st.logoDu) st.logoDuDef=st.logoDu; const M=markeOf(); const img=document.querySelector(".brand-tile img"); const svg=document.querySelector(".top-in .jhWm");
+  if(M&&M.name){ st.brandName=M.name; st.brandSlogan=M.slogan||""; wmSet(svg,M.name,M.slogan); if(svg) svg.setAttribute("aria-label",M.name);
+    let du=null; if(M.logo){ if(img) img.src=assetUrl(M.logo); du=await markeLogoDu(M.logo); if(du) st.logoDu=du; }
+    try{ localStorage.setItem("jh_marke",JSON.stringify({name:M.name,slogan:M.slogan||"",du:du&&du.length<400000?du:""})); }catch(e){} }
+  else { st.brandName=null; st.brandSlogan=undefined; wmSet(svg,"JOUMHOME","SMART · SICHER · DIGITAL"); if(img) img.src="logo-mark-orig.png"; if(st.logoDuDef) st.logoDu=st.logoDuDef; try{ localStorage.removeItem("jh_marke"); }catch(e){} } }catch(e){ console.warn("Marke",e); } }
+setTimeout(function wait(){ if(st.loaded){ applyMarke(); } else setTimeout(wait,300); },300);
+function markeRow(){ if(!isAdmin()||isTenant()) return ""; const M=st.marke||{}; return `<div class="fn-lab">Eigene Marke</div><div class="fn-group"><button class="fn-row" data-act="markeOpen"><span class="tx"><b>Eigenes Logo & Name</b><small>${M.aktiv&&M.name?esc(M.name)+" – in App, Briefen und Verträgen":"Statt JoumHome dein Logo in Kopfzeile, Briefen und Verträgen"}</small></span><span aria-hidden="true">›</span></button></div>`; }
+ACT.markeOpen=()=>{ const M=st.marke||{}; let logo=M.logo||"";
+  openSheet(`<div class="spread"><h2>Eigene Marke</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+  <div class="small">Dein Logo und dein Name erscheinen dann statt JoumHome: im Startbild, in der Kopfzeile, auf allen Briefen und Verträgen – auch bei deinen Mietern in deren App.</div>
+  <div style="display:flex;gap:12px;align-items:center"><div id="mk_prev" style="width:72px;height:72px;border-radius:16px;background:#fff center/contain no-repeat;${logo?`background-image:url('${assetUrl(logo)}')`:""};flex:none;border:1px solid var(--line)"></div><label class="btn sm">Logo hochladen<input type="file" id="mk_file" accept="image/png,image/jpeg,image/webp" hidden></label></div>
+  <div class="fields">${fld("Name (z. B. Firma)",inp("mk_name",M.name,"text","z. B. Demir Immobilien"),1)}${fld("Slogan (optional)",inp("mk_slogan",M.slogan,"text","z. B. Wohnen mit Herz"),1)}</div>
+  <label class="nkfx"><input type="checkbox" id="mk_on"${M.aktiv?" checked":""}> <span>Eigene Marke verwenden</span></label>
+  <div class="small">Tipp: Logo am besten quadratisch, mit weißem oder durchsichtigem Hintergrund. Du bist damit unabhängig von JoumHome – ausschalten geht jederzeit.</div>
+  <div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="mk_ok">Speichern</button></div>`);
+  $("#mk_file").onchange=async e=>{ const f=e.target.files&&e.target.files[0]; if(!f) return; if(f.size>8e6){ toast("Bild ist zu groß (max. 8 MB)"); return; } try{ const r=await st.assets.upload(f); if(r?.id){ logo=r.id; $("#mk_prev").style.backgroundImage=`url('${assetUrl(logo)}')`; toast("Logo hochgeladen"); } }catch(x){ toast("Hochladen fehlgeschlagen"); } };
+  $("#mk_ok").onclick=async()=>{ const name=val("mk_name").trim(); const on=$("#mk_on").checked; if(on&&!name){ toast("Bitte einen Namen eintragen"); return; } const d={aktiv:on,name,slogan:val("mk_slogan").trim(),logo};
+    try{ await st.db.doc("config/marke").set(d); st.marke=d; closeSheet(); toast("Gespeichert"); await applyMarke(); if(typeof syncPortals==="function") syncPortals(); render(); }catch(x){ toast("Speichern fehlgeschlagen"); } }; };
+
 /* öffentlich für index.html */
 /* =========================================================
    Messgeräte-Ankündigung an alle Wohnungen (§ 4 Abs. 2 HeizkostenV)
@@ -1322,7 +1346,7 @@ Object.assign(ACT,{
     $("#hz_ok").onclick=async()=>{ x.zugang=val("hz_d")||x.zugang; const wd=val("hz_w"); if(wd){ x.wid=true; x.widDatum=wd; } A.ergebnisGesehen=""; await hkvSave(d.o,A); closeSheet(); toast("Gespeichert"); render(); }; }
 });
 
-Object.assign(window,{liveTile,vFin_sepa,vFin_export,vFin_wert,vVerlauf,ibanOk,sepaXml,vWlan,wlKey,wlVlan,wlSsid,wlSsidVorschlag,wlSysOf,wlBriefFelder,wlTile,wlPortal,wlAttention,belegZuordnung,belegTicketListe,vNK,vWartung,vBegehung,vMietanp,vAnlV,vRendite,kiSchaden,mieterExtra,extraAttention:(att)=>{ extraAttention(att); try{ extraAttention2(att); }catch(e){ console.warn(e); } try{ wlAttention(att); }catch(e){ console.warn(e); } try{ hkvAttention(att); }catch(e){ console.warn(e); } },bwBox,postSheet,nkCalc,zahlTrend,mietCalc,anlvCalc,dsSheet,bkSheet,fristenSheet});
+Object.assign(window,{applyMarke,markeRow,liveTile,vFin_sepa,vFin_export,vFin_wert,vVerlauf,ibanOk,sepaXml,vWlan,wlKey,wlVlan,wlSsid,wlSsidVorschlag,wlSysOf,wlBriefFelder,wlTile,wlPortal,wlAttention,belegZuordnung,belegTicketListe,vNK,vWartung,vBegehung,vMietanp,vAnlV,vRendite,kiSchaden,mieterExtra,extraAttention:(att)=>{ extraAttention(att); try{ extraAttention2(att); }catch(e){ console.warn(e); } try{ wlAttention(att); }catch(e){ console.warn(e); } try{ hkvAttention(att); }catch(e){ console.warn(e); } },bwBox,postSheet,nkCalc,zahlTrend,mietCalc,anlvCalc,dsSheet,bkSheet,fristenSheet});
 })();
 
 /* =========================================================

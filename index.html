@@ -516,6 +516,7 @@ html[data-theme="papier"] nav.tabs button[aria-current="page"],html[data-theme="
 </head>
 <body>
 <div id="jhSplash" aria-hidden="true"><div class="sp-top" id="spTop"></div><img src="logo-mark-orig.png" alt="" width="120" height="120"><svg viewBox="20 20 480 96"><line x1="20" y1="60" x2="86" y2="60" stroke="currentColor" stroke-width="1.4"/><line x1="434" y1="60" x2="500" y2="60" stroke="currentColor" stroke-width="1.4"/><text x="260" y="72" text-anchor="middle" font-family="JHMarcellus" font-size="40" letter-spacing="12" fill="currentColor">JOUMHOME</text><text x="260" y="102" text-anchor="middle" font-family="JHJost" font-weight="300" font-size="11" letter-spacing="7" fill="currentColor">SMART · SICHER · DIGITAL</text></svg><div class="sp-bot" id="spBot"></div></div>
+<script>try{(function(){var m=JSON.parse(localStorage.getItem("jh_marke")||"null");if(!m||!m.name)return;var sp=document.getElementById("jhSplash");var im=sp.querySelector("img");if(m.du)im.src=m.du;var tx=sp.querySelectorAll("svg text");tx[0].textContent=String(m.name).toUpperCase();if(m.name.length>10){tx[0].setAttribute("font-size",Math.max(18,Math.floor(380/(m.name.length*0.9))));tx[0].setAttribute("letter-spacing","6")}tx[1].textContent=String(m.slogan||"").toUpperCase();})()}catch(e){}</script>
 <script>(function(){var t0=Date.now(),n=0;function esc(x){return String(x||"").replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function fin(){var sp=document.getElementById("jhSplash");if(!sp)return;try{var S=(typeof st!=="undefined")?st:null;if(S&&S.loaded){var top="",bot="";if(typeof isTenant==="function"&&isTenant()){var p=typeof pm==="function"?pm():null;if(p){var w=p.wohnung||{};top="WILLKOMMEN ZUHAUSE"+((w.objekt||w.lage)?'<span>'+esc([w.objekt||w.adresse,w.lage].filter(Boolean).join(" · "))+'</span>':"");var vn=String(p.name||"").split(" ")[0];if(vn)bot="Hallo "+esc(vn);}}else{var nm=(S.cfg&&S.cfg.name)||"";var v=String(nm).split(" ")[0];if(v)bot="Hallo "+esc(v);}
 document.getElementById("spTop").innerHTML=top;document.getElementById("spBot").innerHTML=bot;if(top||bot)sp.classList.add("who");}}catch(e){}
@@ -557,8 +558,7 @@ var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45)
 <script src="i18n-en.js"></script>
 <script src="i18n-tenant.js"></script>
 <script src="i18n-hi.js"></script>
-<script src="sprache-web.js"></script>
-<script src="github-modus.js"></script>
+<script src="sprache-web.js"></script><script src="github-modus.js"></script>
 <script src="sprachsteuerung.js"></script>
 <script>
 "use strict";
@@ -640,6 +640,7 @@ function openFuncs(){
   openSheet(`<div class="spread"><h2>Funktionen</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="fn-lab">Design</div>
   <div class="th-grid">${cards}</div>
+  ${typeof markeRow==="function"?markeRow():""}
   <div class="fn-lab">Anzeige</div>
   <div class="fn-group">
     <button class="fn-row" data-act="toggleBig" aria-pressed="${!!st.big}"><span class="tx"><b>Größere Schrift</b><small>Alles etwas größer lesen</small></span><span class="sw" aria-hidden="true"></span></button>
@@ -1571,7 +1572,7 @@ function vertragVorschau(){
 }
 async function vertragPdf(titel,txt,ort,dat,v,svB,smB,who){
   const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"}); let y=22;
-  jhLogo(d,172,10,16,18.3);
+  jhLogo(d,170,14,18,20.6); if(d.__wmDone) y=42;
   d.setFont("helvetica","bold"); d.setFontSize(15); d.text(titel,20,y); y+=10;
   d.setFont("helvetica","normal"); d.setFontSize(10.5);
   for(const para of txt.split("\n")){
@@ -1584,7 +1585,7 @@ async function vertragPdf(titel,txt,ort,dat,v,svB,smB,who){
   d.setFont("helvetica","normal"); d.text(`${ort||"________"}, den ${fmtDate(dat)}`,20,y); y+=8;
   const toDu=b=>b?blobToDataUrl(b):null; const [a,b]=await Promise.all([toDu(svB),toDu(smB)]);
   (who==="M"?[[b,v.mName,titel==="Mieterselbstauskunft"?"Mietinteressent":"Mieter"]]:who==="V"?[[a,v.vName,titel==="Wohnungsgeberbestätigung"?"Wohnungsgeber":"Vermieter"]]:who==="VM"?[[a,v.vName,"Vermieter"],[b,v.mName,"Mieter"]]:VTPL[Object.keys(VTPL).find(k=>VTPL[k].t===titel)]?.nurMieter?[[b,v.mName,"Mieter"]]:VTPL[Object.keys(VTPL).find(k=>VTPL[k].t===titel)]?.einseitig?[[a,v.vName,titel==="Wohnungsgeberbestätigung"?"Wohnungsgeber":"Vermieter"]]:[[a,v.vName,"Vermieter"],[b,v.mName,"Mieter"]]).forEach(([du,name,rolle],i)=>{ const x=20+i*90; if(du){ try{ d.addImage(du,"PNG",x,y,70,25); }catch(e){} } d.line(x,y+27,x+70,y+27); d.setFontSize(9); d.text(`${name||""} (${rolle})`,x,y+32); });
-  d.setFontSize(8); d.setTextColor(120); d.__footNote=`Erstellt mit JoumHome · ${fmtDate(today())}${svB?" · digital unterschrieben":""}`;
+  d.setFontSize(8); d.setTextColor(120); d.__footNote=`${st.brandName?"Erstellt von "+st.brandName:"Erstellt mit JoumHome"} · ${fmtDate(today())}${svB?" · digital unterschrieben":""}`;
   return d.output("blob");
 }
 const VGRUPPEN=[["Vor dem Mietvertrag",["selbst"]],["Mietverhältnis",["miet","kuendM","aufheb"]],["Bescheinigungen",["mietbesch","wgb"]],["Zusatzverträge",["stell","verbrauch","rate"]],["Handwerker & Anwalt",["hwauftrag","dienst","anwalt"]],["Sonstiges",["vollm","dsgvo"]]];
@@ -1638,7 +1639,7 @@ function buildPortal(m){
     vermieter:{name:cf.name||"",adresse:cf.adresse||"",telefon:cf.telefon||"",email:cf.email||"",iban:cf.iban||"",bank:cf.bank||""},
     settings:{stumm:!!m.stumm,markt:m.markt!==false,feiern:m.feiern!==false},
     msgs:list("nachrichten").filter(n=>n.mieterId===m.id).sort((a,b)=>String(a.datum).localeCompare(String(b.datum))).slice(-100).map(n=>({id:n.id,von:n.von,text:n.text||"",betreff:n.betreff||"",wichtig:!!n.wichtig,datum:n.datum,foto:n.foto||""})),
-    tickets:tk,done,docs,anfragen:anf,kw,zaehler:zl,zuSign:typeof vtZuSign==="function"?vtZuSign(m):[],wlan:typeof wlPortal==="function"?wlPortal(m):null};
+    tickets:tk,done,docs,anfragen:anf,kw,zaehler:zl,zuSign:typeof vtZuSign==="function"?vtZuSign(m):[],wlan:typeof wlPortal==="function"?wlPortal(m):null,marke:st.marke?.aktiv?{name:st.marke.name||"",slogan:st.marke.slogan||"",logo:st.marke.logo||""}:null};
 }
 let portalT=null;
 function syncPortals(){ if(!isAdmin()||!st.loaded||st.noDb||!st.db) return; clearTimeout(portalT); portalT=setTimeout(syncPortalsNow,1500); }
@@ -3187,7 +3188,7 @@ function jhFooter(d){
     d.setTextColor(0); d.setDrawColor(0); }
   d.setPage(cur);
 }
-function jhLogo(d,x=172,y=10,w=16,h=18.3){ if(!st.logoDu) return; try{ const W=d.internal.pageSize.getWidth(); const big=y>=14, wm=big&&!d.__wmDone&&st.brM&&st.brJ; const lw=big?(wm?12:16):10.5, lh=big?(wm?13.7:18.3):12, ly=big?(wm?6:10):2.5; d.addImage(st.logoDu,"PNG",(W-lw)/2,ly,lw,lh); if(wm){ try{ d.__wmDone=true; const f=d.getFont(), fs=d.getFontSize(), tc=d.getTextColor(); if(!d.__brAdded){ d.addFileToVFS("JHM.ttf",st.brM); d.addFont("JHM.ttf","JHMarcellus","normal"); d.addFileToVFS("JHJ.ttf",st.brJ); d.addFont("JHJ.ttf","JHJost","normal"); d.__brAdded=true; } const put=(t,font,size,cs,yy)=>{ d.setFont(font,"normal"); d.setFontSize(size); const tw=d.getTextWidth(t)+cs*(t.length-1); d.text(t,(W-tw)/2,yy,{charSpace:cs}); }; d.setTextColor(17); put("JOUMHOME","JHMarcellus",15,2.4,26.5); d.setTextColor(70); put("SMART · SICHER · DIGITAL","JHJost",6.5,1.6,31); d.setFont(f.fontName,f.fontStyle); d.setFontSize(fs); d.setTextColor(tc); }catch(e){ console.warn("Schriftzug",e); } } (d.__logoPages=d.__logoPages||new Set()).add(d.getCurrentPageInfo().pageNumber); }catch(e){} }
+function jhLogo(d,x=172,y=10,w=16,h=18.3){ if(!st.logoDu) return; try{ const W=d.internal.pageSize.getWidth(); const big=y>=14, wm=big&&!d.__wmDone&&st.brM&&st.brJ; const lw=big?(wm?12:16):10.5, lh=big?(wm?13.7:18.3):12, ly=big?(wm?6:10):2.5; d.addImage(st.logoDu,"PNG",(W-lw)/2,ly,lw,lh); if(wm){ try{ d.__wmDone=true; const f=d.getFont(), fs=d.getFontSize(), tc=d.getTextColor(); if(!d.__brAdded){ d.addFileToVFS("JHM.ttf",st.brM); d.addFont("JHM.ttf","JHMarcellus","normal"); d.addFileToVFS("JHJ.ttf",st.brJ); d.addFont("JHJ.ttf","JHJost","normal"); d.__brAdded=true; } const put=(t,font,size,cs,yy)=>{ d.setFont(font,"normal"); d.setFontSize(size); const tw=d.getTextWidth(t)+cs*(t.length-1); d.text(t,(W-tw)/2,yy,{charSpace:cs}); }; const bn=String(st.brandName||"JOUMHOME").toUpperCase(), bs=String(st.brandSlogan??"SMART · SICHER · DIGITAL").toUpperCase(); let sz=15, cs=2.4; d.setFont("JHMarcellus","normal"); for(let k=0;k<12;k++){ d.setFontSize(sz); if(d.getTextWidth(bn)+cs*(bn.length-1)<=150) break; sz-=1; cs=Math.max(.6,cs-.2); } d.setTextColor(17); put(bn,"JHMarcellus",sz,cs,26.5); if(bs){ d.setTextColor(70); put(bs,"JHJost",6.5,1.6,31); } d.setFont(f.fontName,f.fontStyle); d.setFontSize(fs); d.setTextColor(tc); }catch(e){ console.warn("Schriftzug",e); } } (d.__logoPages=d.__logoPages||new Set()).add(d.getCurrentPageInfo().pageNumber); }catch(e){} }
 (function(){ const NS=window.jspdf, J=NS&&NS.jsPDF; if(!J||J.__jhLogoHook) return;
   const WIN=/[^\u0000-\u00FF\u20AC\u2013\u2014\u2018\u2019\u201A\u201C\u201D\u201E\u2020\u2021\u2022\u2026\u2030\u2039\u203A\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2122]/;
   function uniReady(d){ if(d.__uni!==undefined) return d.__uni; d.__uni=false; try{ if(st.uniF){ d.addFileToVFS("JHUni.ttf",st.uniF); d.addFont("JHUni.ttf","JHUni","normal"); if(st.uniFB){ d.addFileToVFS("JHUniB.ttf",st.uniFB); d.addFont("JHUniB.ttf","JHUni","bold"); } d.__uni=true; } }catch(e){ console.warn("Schrift",e); } return d.__uni; }
@@ -5287,7 +5288,7 @@ async function protPdf(id){
   if(y+45>280){ d.addPage(); y=20; }
   line("Unterschriften",12,true); const sy=y;
   for(const [i,w] of [["sigVermieter","Vermieter"],["sigMieter","Mieter"]].entries()){ const k=w[0]; const du=p[k]?await urlToDataUrl(assetUrl(p[k])):null; const x=20+i*90; if(du){ try{ d.addImage(du,"PNG",x,sy,70,25); }catch(e){} } d.line(x,sy+27,x+70,sy+27); d.setFontSize(9); d.text(w[1],x,sy+32); }
-  d.setFontSize(8); d.setTextColor(120); d.__footNote=`Erstellt mit JoumHome · ${fmtDate(today())}`;
+  d.setFontSize(8); d.setTextColor(120); d.__footNote=`${st.brandName?"Erstellt von "+st.brandName:"Erstellt mit JoumHome"} · ${fmtDate(today())}`;
   await saveFile(`${p.art.startsWith("Übergabe")?"Uebergabeprotokoll":"Ruecknahmeprotokoll"}_${(p.mieterName||"").replace(/\s+/g,"_")}_${p.datum}.pdf`,d.output("blob"));
 }
 function openPlan(){
@@ -5408,6 +5409,7 @@ fetch("logo-mark-dark.png").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDataUrl
   db.doc("config/bank").onSnapshot(s=>{ st.bank=s.exists?s.data():{}; later(); },()=>{});
   db.doc("config/vermieter").onSnapshot(s=>{ st.cfg=s.exists?s.data():{}; later(); },()=>{});
   if(isAdmin()) db.doc("config/belegregeln").onSnapshot(s=>{ st.bregeln=s.exists?s.data():{}; },()=>{});
+  db.doc("config/marke").onSnapshot(s=>{ st.marke=s.exists?s.data():null; if(typeof applyMarke==="function") applyMarke(); },()=>{});
   if(isAdmin()) db.doc("config/paket").onSnapshot(s=>{ st.paket=s.exists?s.data():{}; later(); },()=>{});
   if(st.role==="master") db.doc("config/backup").onSnapshot(s=>{ st.backup=s.exists?s.data():{}; },()=>{ st.backup={}; });
   if(isAdmin()) db.doc("config/vertragsvorgaben").onSnapshot(s=>{ st.vtVorg=s.exists?s.data():{}; setTimeout(()=>{ if(typeof vtRetry==="function"&&st.loaded) vtRetry(); },1500); },()=>{});

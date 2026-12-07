@@ -323,6 +323,10 @@ async function api(req, res, url) {
       if (n.rolle === "master" ? !darfMaster : (n.mandant || "") !== u.m) return json(res, 403, { fehler: "Keine Berechtigung." });
       if (p[1] === u.id && (d.aktiv === false || (d.rolle && d.rolle !== "owner"))) return json(res, 400, { fehler: "Den eigenen Inhaber-Zugang kann man nicht sperren." });
       if (d.name) db.prepare("UPDATE nutzer SET name=? WHERE id=?").run(String(d.name).trim(), p[1]);
+      if (d.login) { const lg = String(d.login).trim().toLowerCase();
+        if (!/^[a-z0-9._@-]{3,40}$/.test(lg)) return json(res, 400, { fehler: "Benutzername: 3–40 Zeichen, nur Buchstaben, Zahlen, Punkt, Strich." });
+        const da = Q.nLogin.get(lg); if (da && da.id !== p[1]) return json(res, 409, { fehler: "Diesen Benutzernamen gibt es schon." });
+        db.prepare("UPDATE nutzer SET login=? WHERE id=?").run(lg, p[1]); }
       if (d.rolle && ROLLEN.includes(d.rolle)) db.prepare("UPDATE nutzer SET rolle=? WHERE id=?").run(d.rolle, p[1]);
       if (d.pass) { if (String(d.pass).length < 8) return json(res, 400, { fehler: "Passwort: mindestens 8 Zeichen." }); db.prepare("UPDATE nutzer SET hash=? WHERE id=?").run(hashPw(d.pass), p[1]); Q.sDelUid.run(p[1]); }
       if (typeof d.aktiv === "boolean") { db.prepare("UPDATE nutzer SET aktiv=? WHERE id=?").run(d.aktiv ? 1 : 0, p[1]); if (!d.aktiv) Q.sDelUid.run(p[1]); }

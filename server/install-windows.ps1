@@ -97,28 +97,41 @@ foreach ($a in $Apps) {
     if ($Kopie) { $extra += "`$env:WN_SICHERUNG_KOPIE = '$(Join-Path $Kopie $a.Kurz)'" }
   }
   $start = Join-Path $Basis "$($a.Kurz)-start.ps1"
-  @($extra) + @(
+  $kurz = $a.Kurz; $port = $a.Port
+  @(
+    "# Startet $($a.Name) unsichtbar und genau einmal (alte Läufe werden vorher beendet)",
+    "Get-CimInstance Win32_Process -Filter `"Name='powershell.exe'`" | Where-Object { `$_.CommandLine -like '*$kurz-start.ps1*' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }",
+    "Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id `$_.OwningProcess -Force -ErrorAction SilentlyContinue }",
+    "Start-Sleep 2"
+  ) + @($extra) + @(
     "Set-Location '$ziel\server'",
     "while (`$true) {",
-    "  node --no-warnings server.js *>> '$Basis\$($a.Kurz).log'",
+    "  try { node --no-warnings server.js *>> '$Basis\$kurz.log' } catch {}",
     "  Start-Sleep 3",
     "}"
   ) | Set-Content -Encoding UTF8 $start
-  $aktion = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$start`""
+  # Unsichtbar starten (auch wenn Windows Terminal Standard ist): über ein kleines VBS
+  $vbs = Join-Path $Basis "$kurz-start.vbs"
+  "CreateObject(""WScript.Shell"").Run ""powershell.exe -NoProfile -ExecutionPolicy Bypass -File """"$start"""""", 0, False" | Set-Content -Encoding ASCII $vbs
+  $aktion = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$vbs`""
   $ausloeser = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-  $einst = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1)
-  Register-ScheduledTask -TaskName "Joum-$($a.Kurz)" -Action $aktion -Trigger $ausloeser -Settings $einst -Force | Out-Null
-  Stop-ScheduledTask -TaskName "Joum-$($a.Kurz)" -ErrorAction SilentlyContinue
-  Start-ScheduledTask -TaskName "Joum-$($a.Kurz)"
+  $einst = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+  Register-ScheduledTask -TaskName "Joum-$kurz" -Action $aktion -Trigger $ausloeser -Settings $einst -Force | Out-Null
+  Start-ScheduledTask -TaskName "Joum-$kurz"
 }
-# Update-Befehl: Doppelklick auf C:\Joum\aktualisieren.cmd
+# Update-Befehl: Doppelklick auf C:\Joum\aktualisieren.cmd (holt neue Version und startet alle Apps sauber neu)
 @(
   "@echo off",
-  "for %%a in (jh wn) do git -C C:\Joum\%%a pull --ff-only",
-  "schtasks /End /TN Joum-jh & schtasks /Run /TN Joum-jh",
-  "schtasks /End /TN Joum-wn & schtasks /Run /TN Joum-wn",
-  "schtasks /End /TN Joum-live & schtasks /Run /TN Joum-live",
-  "echo Fertig aktualisiert. & pause"
+  "echo Neue Version wird geholt ...",
+  "git -C C:\Joum\jh pull --ff-only",
+  "git -C C:\Joum\wn pull --ff-only",
+  "echo Apps werden neu gestartet ...",
+  "schtasks /Run /TN Joum-jh >nul",
+  "schtasks /Run /TN Joum-wn >nul",
+  "schtasks /Run /TN Joum-live >nul",
+  "echo.",
+  "echo Fertig aktualisiert. Dieses Fenster kann geschlossen werden.",
+  "pause"
 ) | Set-Content -Encoding ASCII (Join-Path $Basis "aktualisieren.cmd")
 
 Schritt "5/6 Energie: am Strom nicht schlafen, Deckel zu = nichts tun"

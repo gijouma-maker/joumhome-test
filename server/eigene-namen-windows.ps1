@@ -27,16 +27,19 @@ foreach ($n in $Namen) {
   # eigener Tailscale-Dienst nur für diese App (ohne zweite Netzwerkkarte)
   $start = Join-Path $Basis "ts-$h-start.ps1"
   @(
+    "Get-CimInstance Win32_Process -Filter `"Name='powershell.exe'`" | Where-Object { `$_.CommandLine -like '*ts-$h-start.ps1*' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }",
+    "Get-CimInstance Win32_Process -Filter `"Name='tailscaled.exe'`" | Where-Object { `$_.CommandLine -like '*joum-ts-$h*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }",
     "while (`$true) {",
     "  & '$TS\tailscaled.exe' --tun=userspace-networking --statedir='$dir' --socket='$pipe' --port=0 *>> '$Basis\ts-$h.log'",
     "  Start-Sleep 5",
     "}"
   ) | Set-Content -Encoding UTF8 $start
-  $aktion = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$start`""
+  $vbs = Join-Path $Basis "ts-$h-start.vbs"
+  "CreateObject(""WScript.Shell"").Run ""powershell.exe -NoProfile -ExecutionPolicy Bypass -File """"$start"""""", 0, False" | Set-Content -Encoding ASCII $vbs
+  $aktion = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$vbs`""
   $ausloeser = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
   $einst = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
   Register-ScheduledTask -TaskName "Joum-ts-$h" -Action $aktion -Trigger $ausloeser -Settings $einst -Force | Out-Null
-  Stop-ScheduledTask -TaskName "Joum-ts-$h" -ErrorAction SilentlyContinue
   Start-ScheduledTask -TaskName "Joum-ts-$h"
   Start-Sleep 6
 

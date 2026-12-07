@@ -235,6 +235,7 @@
       else sprich(T0.t + " vorbereitet. Bitte noch " + fehltV.join(", ") + " eintragen.");
       return true;
     }
+    if (a.aktion === "ausgabe" && !a.__neu && (a.betrag == null || a.betrag === "") && a.text){ var vh = vbSuche(a.text); if (vh.length){ closeSheet(); vbZeigen(a.text, vh); return true; } }
     var col = null;
     if (a.aktion === "verstoss"){ col = "verstoesse"; openForm(col, null, clean({ wohnungId: a.wohnungId, art: a.art || "Sonstiges", prio: a.prio, notiz: a.text, quelle: "Selbst festgestellt" })); }
     else if (a.aktion === "schaden"){ col = "schaeden"; openForm(col, null, clean({ wohnungId: a.wohnungId, beschreibung: a.text, prio: a.prio })); }
@@ -296,6 +297,112 @@
   }
 
   var busy = false;
+
+  /* ---------- 3) Quittung per Sprache finden (Finanzamt, Garantie) ---------- */
+  var VB_STOP = ("ich habe hab hat haben wir gekauft kauf kaufen gekaufte gekauften angeschafft besorgt eingebaut einbauen lassen zeig zeige zeigen such suche suchen finde finden raussuchen heraussuchen wo ist sind war die der das den dem des ein eine einen einem einer eines "
+    + "fuer von vom im in am an auf bei mit und oder zu zum zur quittung quittungen rechnung rechnungen beleg belege bon kassenbon kaufbeleg garantie garantiefall gewaehrleistung finanzamt steuer steuererklaerung reklamation reklamieren "
+    + "objekt objekte haus wohnung wohnungen strasse str weg platz allee obergeschoss dachgeschoss erdgeschoss untergeschoss etage stock og dg eg ug keller links rechts mitte erste ersten erster zweite zweiten zweiter dritte dritten dritter "
+    + "bitte mal mir mich mein meine meinen meinem neue neuen neu alte alten raus heraus brauche brauch letzte letzten letztes jahr monat woche heute gestern dort da hier wegen fall gerade schon noch auch nur dann was welche welcher wann wie").split(" ");
+  function norm(s){ return low(s).replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue"); }
+  function vbIntent(orig){
+    var t = low(orig);
+    if (/(zeig|such|find|wo (ist|sind|war)|raus|brauch|garantie|gewährleistung|gewaehrleistung|reklam|finanzamt)/.test(t) && /(quittung|rechnung|beleg|bon\b|kassenbon|garantie|gewährleistung|gewaehrleistung|reklam)/.test(t)) return "suche";
+    return null;
+  }
+  function vbSuche(orig){
+    var t = low(orig), W = findeWohnung(t), stop = {};
+    VB_STOP.forEach(function(w){ stop[w] = 1; });
+    list("objekte").forEach(function(o){ norm((o.name || "") + " " + (o.adresse || "")).split(/[^a-z0-9]+/).forEach(function(w){ if (w) stop[w] = 1; }); });
+    list("mieter").forEach(function(m){ norm(m.name || "").split(/[^a-z0-9]+/).forEach(function(w){ if (w) stop[w] = 1; }); });
+    var jahr = (t.match(/\b(20\d\d)\b/) || [])[1];
+    var toks = norm(orig).split(/[^a-z0-9]+/).filter(function(w){ return w.length >= 3 && !stop[w] && !/^\d+$/.test(w) && !/^(\d+og|\d+)$/.test(w); });
+    var stems = toks.map(function(w){ return w.length >= 6 ? w.slice(0, w.length - 2) : w.length >= 5 ? w.slice(0, w.length - 1) : w; });
+    var hits = [];
+    list("ausgaben").forEach(function(a){
+      if (jahr && String(a.datum || "").slice(0, 4) !== jahr) return;
+      var pos = (a.positionen || []).map(function(p){ return p.text || ""; });
+      var hayA = norm(pos.join(" | ") + " | " + (a.beschreibung || "")), hayB = norm((a.haendler || "") + " " + (a.notiz || "") + " " + (a.kategorie || ""));
+      var s = 0, treffer = "";
+      stems.forEach(function(st0){
+        var re = new RegExp((st0.length < 4 ? "\\b" : "") + st0.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        if (re.test(hayA)){ s += 10; if (!treffer){ treffer = pos.find(function(p){ return re.test(norm(p)); }) || a.beschreibung || ""; } }
+        else if (re.test(hayB)) s += 6;
+      });
+      if (stems.length && !s) return;
+      if (W.wohnungId && a.wohnungId === W.wohnungId) s += 4; else if (W.wohnungId && a.wohnungId && a.wohnungId !== W.wohnungId) s -= 3;
+      if (W.objektId && a.objektId === W.objektId) s += 4; else if (W.objektId && a.objektId && a.objektId !== W.objektId) s -= 4;
+      if (!stems.length && !(W.wohnungId && a.wohnungId === W.wohnungId) && !(W.objektId && a.objektId === W.objektId)) return;
+      hits.push({ a: a, s: s, treffer: treffer });
+    });
+    if (W.objektId){ var hO = hits.filter(function(h){ return !h.a.objektId || h.a.objektId === W.objektId; }); if (hO.length) hits = hO; }
+    if (W.wohnungId){ var hW = hits.filter(function(h){ return !h.a.wohnungId || h.a.wohnungId === W.wohnungId; }); if (hW.length) hits = hW; }
+    hits.sort(function(x, y){ return y.s - x.s || String(y.a.datum || "").localeCompare(String(x.a.datum || "")); });
+    return hits.slice(0, 5);
+  }
+  function plusMon(d, n){ var x = new Date(d + "T12:00:00"); x.setMonth(x.getMonth() + n); return x.toISOString().slice(0, 10); }
+  var VB_LAST = "";
+  function vbKarte(h){
+    var a = h.a, url = a.belegAsset ? assetUrl(a.belegAsset) : "", heute = today();
+    var gw = a.datum ? plusMon(a.datum, 24) : null, gwOk = gw && gw >= heute;
+    var auf = a.datum ? (Number(a.datum.slice(0, 4)) + 10) + "-12-31" : null;
+    var ort = a.wohnungId ? wohnFull(a.wohnungId) : (a.objektId ? objName(a.objektId) + " · ganzes Haus" : "");
+    return '<div class="card" style="padding:12px;margin:10px 0"><div style="display:flex;gap:12px;align-items:flex-start">'
+      + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener" style="flex:none"><img src="' + esc(url) + '" alt="Quittung" style="width:70px;height:92px;object-fit:cover;border-radius:10px;background:#fff;border:1px solid var(--line)"></a>'
+             : '<div class="small" style="flex:none;width:70px;height:92px;border-radius:10px;border:1px dashed var(--line);display:grid;place-items:center;text-align:center">kein Foto</div>')
+      + '<div style="flex:1;min-width:0"><div class="spread"><b>' + esc(a.haendler || a.kategorie || "Ausgabe") + '</b><b class="num">' + esc(eur(a.betrag)) + '</b></div>'
+      + '<div class="small">' + esc(a.datum ? fmtDate(a.datum) : "ohne Datum") + (ort ? " · " + esc(ort) : "") + '</div>'
+      + (h.treffer ? '<div class="small" style="margin-top:4px">„' + esc(String(h.treffer).slice(0, 70)) + '“</div>' : "")
+      + (gw ? '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><span class="pill ' + (gwOk ? "ok" : "neutral") + '">Gewährleistung ' + (gwOk ? "bis " : "endete ") + esc(fmtDate(gw)) + '</span><span class="pill neutral">Aufbewahren bis ' + esc(fmtDate(auf)) + '</span></div>' : "")
+      + '</div></div><div class="row acts" style="margin-top:10px">'
+      + (url ? '<a class="btn sm" href="' + esc(url) + '" target="_blank" rel="noopener">Quittung öffnen</a><button class="btn sm" data-act="vbTeilen" data-id="' + esc(a.id) + '">Teilen</button>' : "")
+      + '<button class="btn sm" data-act="vbGarantie" data-id="' + esc(a.id) + '">Garantiefall</button>'
+      + '<button class="btn sm ghost" data-act="edit" data-col="ausgaben" data-id="' + esc(a.id) + '">Ausgabe öffnen</button></div></div>';
+  }
+  function vbZeigen(orig, hits){
+    VB_LAST = orig;
+    openSheet('<div class="spread"><h2>' + (hits.length ? (hits.length === 1 ? "Passende Quittung" : hits.length + " passende Quittungen") : "Keine Quittung gefunden") + '</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>'
+      + '<div class="small">Gesucht: „' + esc(orig) + '“</div>'
+      + (hits.length ? hits.map(vbKarte).join("") + '<div class="small" style="margin-top:6px">Gewährleistung beim Händler: 2 Jahre ab Kauf. Hat ein Handwerker es fest eingebaut, gilt meist 5 Jahre (Werkvertrag). Belege für die Steuer 10 Jahre aufheben.</div>'
+        : '<div class="note info" style="margin-top:10px">Ich habe keinen passenden Beleg gefunden. Sag z. B. „Zeig die Quittung für die Dusche im Dachgeschoss“ oder scanne den Kassenbon neu ein.</div>')
+      + '<div class="row end" style="margin-top:12px"><button class="btn" data-act="vbNeu">Doch neue Ausgabe erfassen</button></div>');
+    sprich(hits.length ? (hits.length === 1 ? "Quittung gefunden." : hits.length + " passende Quittungen gefunden.") : "Keine passende Quittung gefunden.");
+  }
+  var vbNeu = function(){ var t = low(VB_LAST); closeSheet(); ausfuehren(Object.assign({ aktion: "ausgabe", betrag: betrag(t), kategorie: kategorie(t), haendler: haendler(VB_LAST), text: cap(VB_LAST), __neu: true }, findeWohnung(t))); };
+  async function vbBlob(a){ var r = await fetch(assetUrl(a.belegAsset)); if (!r.ok) throw new Error("fetch"); return r.blob(); }
+  function vbName(a){ return ("Quittung_" + (a.datum || "") + "_" + (a.haendler || a.kategorie || "Beleg")).replace(/[^\wäöüÄÖÜß.\-]+/g, "_"); }
+  var vbTeilen = async function(d){
+    var a = st.data.ausgaben && st.data.ausgaben[d.id]; if (!a || !a.belegAsset) return;
+    try { var b = await vbBlob(a); var ext = /pdf/.test(b.type) ? ".pdf" : /png/.test(b.type) ? ".png" : ".jpg"; var f = new File([b], vbName(a) + ext, { type: b.type || "image/jpeg" });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: "Quittung" }).catch(function(){}); }
+      else await saveFile(f.name, b);
+    } catch(e){ toast("Quittung konnte nicht geladen werden"); }
+  };
+  var vbGarantie = function(d){
+    var a = st.data.ausgaben && st.data.ausgaben[d.id]; if (!a) return;
+    var art = (a.positionen && a.positionen[0] && a.positionen[0].text) || a.beschreibung || "";
+    openSheet('<div class="spread"><h2>Garantiefall</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>'
+      + '<div class="small">Brief an den Händler mit deinem Briefkopf. Die Quittung wird als zweite Seite angehängt.</div>'
+      + '<div class="fields"><div class="field full"><label>Händler / Empfänger</label><input id="vg_an" type="text" value="' + esc(a.haendler || "") + '" placeholder="z. B. Hornbach Berlin"></div>'
+      + '<div class="field full"><label>Artikel</label><input id="vg_art" type="text" value="' + esc(art) + '" placeholder="z. B. Duschkabine 90×90"></div>'
+      + '<div class="field full"><label>Was ist kaputt?</label><textarea id="vg_mangel" rows="3" placeholder="z. B. Die Tür schließt nicht mehr, Dichtung undicht."></textarea></div></div>'
+      + '<div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="vg_ok">Brief erstellen</button></div>');
+    document.getElementById("vg_ok").onclick = async function(){
+      var an = document.getElementById("vg_an").value.trim(), ar = document.getElementById("vg_art").value.trim(), mg = document.getElementById("vg_mangel").value.trim();
+      if (!mg){ toast("Bitte kurz beschreiben, was kaputt ist"); return; }
+      var du = null; if (a.belegAsset){ try { var b = await vbBlob(a); if (/^image\//.test(b.type)) du = await new Promise(function(res){ var fr = new FileReader(); fr.onload = function(){ res(fr.result); }; fr.readAsDataURL(b); }); } catch(e){} }
+      var f14 = new Date(); f14.setDate(f14.getDate() + 14);
+      var body = "Sehr geehrte Damen und Herren,\n\nam " + (a.datum ? fmtDate(a.datum) : "…") + " habe ich bei Ihnen folgenden Artikel gekauft: " + (ar || "siehe Kaufbeleg") + " (Gesamtbetrag laut Beleg " + eur(a.betrag) + ").\n\n"
+        + "Leider ist die Ware mangelhaft: " + mg + "\n\nIch mache hiermit meine gesetzlichen Gewährleistungsrechte (§ 437 BGB) geltend und bitte um Nacherfüllung – Reparatur oder Lieferung einer mangelfreien Sache – bis zum " + fmtDate(f14.toISOString().slice(0, 10)) + ".\n\n"
+        + "Eine Kopie des Kaufbelegs liegt bei.\n\nMit freundlichen Grüßen\n\n" + ((st.cfg && st.cfg.name) || "");
+      try {
+        var pdf = letter({ toLines: [an || "Händler"], betreff: "Gewährleistungsanspruch – Kauf vom " + (a.datum ? fmtDate(a.datum) : "…") + (ar ? " – " + ar : ""), body: body,
+          after: function(doc){ if (!du) return; doc.addPage(); doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(0); doc.text("Anlage: Kaufbeleg", 20, 20);
+            try { var pr = doc.getImageProperties(du); var w = 170, h = w * pr.height / pr.width; if (h > 250){ h = 250; w = h * pr.width / pr.height; } doc.addImage(du, /png/.test(du.slice(0, 30)) ? "PNG" : "JPEG", 20, 28, w, h); } catch(e){} } });
+        closeSheet(); await saveFile("Garantiefall_" + vbName(a) + ".pdf", pdf); toast("Brief erstellt");
+      } catch(e){ console.error(e); toast("Brief konnte nicht erstellt werden"); }
+    };
+  };
+  window.__vbSuche = vbSuche;
   async function los(){
     var t = document.getElementById("vcTxt"); if (!t || busy) return;
     var text = t.value.trim(); if (!text){ toast("Bitte etwas sagen oder eintippen"); return; }
@@ -303,6 +410,7 @@
     busy = true; var out = document.getElementById("vcOut"), btn = document.getElementById("vcGoBtn");
     if (btn){ btn.disabled = true; btn.textContent = "Verstehe …"; }
     try {
+      if (!isTenant() && vbIntent(text)){ clearInterval(watch); vbZeigen(text, vbSuche(text)); busy = false; return; }
       var a = await perKi(text);
       if (!a || a.aktion === "unklar") { var r = regeln(text); if (r.aktion !== "unklar" || !a) a = r; }
       clearInterval(watch);
@@ -337,6 +445,7 @@
     Object.assign(ACT, {
       vcOpen: function(){ oeffnen(); },
       vcGo: function(){ return los(); },
+      vbNeu: vbNeu, vbTeilen: vbTeilen, vbGarantie: vbGarantie,
       vcMic: function(){ warAktiv = false; micStart("vcTxt"); },
       vcEx: function(d){ var t = document.getElementById("vcTxt"); if (t){ t.value = d.q; los(); } },
       vcKi: function(){ var t = document.getElementById("vcTxt"); var q = t ? t.value : ""; closeSheet(); openChat(); var c = document.getElementById("chatTxt"); if (c){ c.value = q; sendChat(); } }

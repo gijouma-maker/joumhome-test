@@ -3316,7 +3316,7 @@ Bei Wasser: kalt meist blau, warm meist rot markiert.`,[blob]);
 }
 
 /* Briefe */
-function letter({toLines,betreff,body}){
+function letter({toLines,betreff,body,after}){
   const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"}); const c=st.cfg||{};
   jhLogo(d,170,14,18,20.6);
   d.setFont("helvetica","normal"); d.setFontSize(8.5); d.setTextColor(90);
@@ -3326,6 +3326,7 @@ function letter({toLines,betreff,body}){
   d.setFont("helvetica","bold"); d.text(d.splitTextToSize(betreff,170),20,92); d.setFont("helvetica","normal");
   const lines=d.splitTextToSize(body,170); d.text(lines,20,104,{lineHeightFactor:1.4});
   const contact=[c.telefon,c.email].filter(Boolean).join(" · "); d.setFontSize(8.5); d.setTextColor(90); if(contact) void contact;
+  if(typeof after==="function") after(d);
   return d.output("blob");
 }
 function addrLines(m){ const w=wohn(m?.wohnungId); const o=w?st.data.objekte[w.objektId]:null; return [m?.name||"", ...(o?.adresse?String(o.adresse).split(",").map(s=>s.trim()):[]), w?.lage?`Wohnung: ${w.lage}`:""].filter(Boolean); }
@@ -5419,5 +5420,6 @@ fetch("logo-mark-dark.png").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDataUrl
 </script>
 <script src="qr.js"></script>
 <script src="erweiterungen.js"></script>
+<script src="joum-apps.js"></script>
 </body>
 </html>

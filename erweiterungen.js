@@ -1222,8 +1222,15 @@ ACT.wlZeig=d=>{ const m=st.data.mieter[d.id]; if(m) wlShowKey(m,"WLAN-Zugang"); 
   mo=new MutationObserver(()=>{ mo.disconnect(); try{ put(); }finally{ watch(); } });
   setTimeout(()=>{ watch(); put(); },200); })();
 const JOUMLIVE_URL="https://claude.ai/artifact/FEnRxaG1t97bhsKL2G7uPX";
-function liveTile(){ if(st.role!=="master"||isTenant()) return "";
-  return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><div class="spread"><h3>Haus live</h3><span class="pill">JoumLive</span></div><div class="small">Licht, Heizung und Szenen deines eigenen Hauses. Nur für dich sichtbar.</div><div class="row"><a class="btn sm pri" href="${JOUMLIVE_URL}" target="_blank" rel="noopener">JoumLive öffnen</a></div></section>`; }
+function jUrl(app,route){ try{ if(window.JOUM) return JOUM.link(app,route||""); }catch(e){} return app==="live"?JOUMLIVE_URL:app==="j4d"?"https://claude.ai/artifact/8XsMT9KPBAGnS5jWSXn4HT":"#"; }
+function liveTile(){ if(!isAdmin()||isTenant()) return ""; const master=st.role==="master";
+  const app=(k,n,t,d)=>`<a class="jp-a" style="flex:1;margin:0;min-width:0" data-jpgo="${k}" href="${esc(jUrl(k))}" target="_blank" rel="noopener"><div class="jp-n"><b>${n} ↗</b><small>${t}</small></div></a>`;
+  return `<section class="card jp" style="display:flex;flex-direction:column;gap:10px"><div class="spread"><h3>Deine Joum-Apps</h3><span class="pill">verbunden</span></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">${master?app("live","JoumLive","Licht, Heizung, Szenen – nur für dich"):""}${app("j4d","Joum 4D Build","Renovieren, 3D, Einkauf, Handwerker")}</div>
+  <div class="small">Name, Adresse, Räume und Einkäufe gehen beim Wechsel automatisch mit.</div></section>`; }
+/* Gemeinsame Daten: Name und Adresse aus JoumHome an die anderen Joum-Apps geben */
+setTimeout(function jSync(){ if(!window.JOUM||!st.loaded){ setTimeout(jSync,800); return; } if(isTenant()) return; try{ const P=JOUM.get(), c=st.cfg||{}, patch={};
+  if(!P.name&&c.name) patch.name=String(c.name).split(" ")[0]; if(!P.adresse){ const o=list("objekte")[0]; const a=c.adresse||o?.adresse; if(a) patch.adresse=a; } if(Object.keys(patch).length) JOUM.set(patch,"home"); }catch(e){} },1200);
 
 /* Eigene Marke: Logo, Name und Slogan des Vermieters statt JoumHome */
 st.logoDuDef=null;

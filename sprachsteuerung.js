@@ -356,7 +356,8 @@
       + '</div></div><div class="row acts" style="margin-top:10px">'
       + (url ? '<a class="btn sm" href="' + esc(url) + '" target="_blank" rel="noopener">Quittung öffnen</a><button class="btn sm" data-act="vbTeilen" data-id="' + esc(a.id) + '">Teilen</button>' : "")
       + '<button class="btn sm" data-act="vbGarantie" data-id="' + esc(a.id) + '">Garantiefall</button>'
-      + '<button class="btn sm ghost" data-act="edit" data-col="ausgaben" data-id="' + esc(a.id) + '">Ausgabe öffnen</button></div></div>';
+      + '<button class="btn sm ghost" data-act="edit" data-col="ausgaben" data-id="' + esc(a.id) + '">Ausgabe öffnen</button>'
+      + (window.JOUM ? '<button class="btn sm ghost" data-act="vbJ4d" data-id="' + esc(a.id) + '" data-t="' + esc(h.treffer || "") + '">Ersatz in Joum 4D planen</button>' : "") + '</div></div>';
   }
   function vbZeigen(orig, hits){
     VB_LAST = orig;
@@ -402,6 +403,26 @@
       } catch(e){ console.error(e); toast("Brief konnte nicht erstellt werden"); }
     };
   };
+  var vbJ4d = function(d){
+    var a = st.data.ausgaben && st.data.ausgaben[d.id]; if (!a || !window.JOUM) return;
+    var n = d.t || (a.positionen && a.positionen[0] && a.positionen[0].text) || a.beschreibung || "Ersatz";
+    var ort = a.wohnungId ? wohnFull(a.wohnungId) : (a.objektId ? objName(a.objektId) : "");
+    JOUM.einkauf([{ n: n, hinweis: ort + (a.haendler ? " · alt von " + a.haendler : "") }], "JoumHome");
+    appZeigen("j4d", "„" + n + "“ ist in der Einkaufsliste von Joum 4D. Dort kannst du den Ersatz planen und einen Handwerker finden.");
+  };
+  var APPS = { live: ["JoumLive", "Licht, Heizung und Szenen"], j4d: ["Joum 4D Build", "Renovieren, 3D, Einkauf, Handwerker"] };
+  function appZeigen(k, text){
+    var href = window.JOUM ? JOUM.link(k, k === "j4d" ? "projekte" : "") : "#";
+    openSheet('<div class="spread"><h2>' + APPS[k][0] + '</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>'
+      + '<div class="small">' + esc(text || APPS[k][1]) + '</div>'
+      + '<div class="row end" style="margin-top:12px"><a class="btn pri" data-jpgo="' + k + '" href="' + esc(href) + '" target="_blank" rel="noopener">' + APPS[k][0] + ' öffnen ↗</a></div>');
+    sprich(APPS[k][0] + " bereit – tippe auf Öffnen.");
+  }
+  function appIntent(t){
+    if (/(j[oau]+m|jum|tschum|dschum|joom)\s*-?\s*(4|vier|four)\s*-?\s*d|4\s*-?\s*d\s*build|vier\s*d\b/.test(t)) return "j4d";
+    if (/(j[oau]+m|jum|tschum|dschum|joom)\s*-?\s*(live|leif|laif|life)|haus live|smart ?home|licht (an|aus)|szene/.test(t)) return st.role === "master" ? "live" : null;
+    return null;
+  }
   window.__vbSuche = vbSuche;
   async function los(){
     var t = document.getElementById("vcTxt"); if (!t || busy) return;
@@ -410,6 +431,7 @@
     busy = true; var out = document.getElementById("vcOut"), btn = document.getElementById("vcGoBtn");
     if (btn){ btn.disabled = true; btn.textContent = "Verstehe …"; }
     try {
+      var jk = !isTenant() && appIntent(low(text)); if (jk){ clearInterval(watch); appZeigen(jk); busy = false; return; }
       if (!isTenant() && vbIntent(text)){ clearInterval(watch); vbZeigen(text, vbSuche(text)); busy = false; return; }
       var a = await perKi(text);
       if (!a || a.aktion === "unklar") { var r = regeln(text); if (r.aktion !== "unklar" || !a) a = r; }
@@ -445,7 +467,7 @@
     Object.assign(ACT, {
       vcOpen: function(){ oeffnen(); },
       vcGo: function(){ return los(); },
-      vbNeu: vbNeu, vbTeilen: vbTeilen, vbGarantie: vbGarantie,
+      vbNeu: vbNeu, vbTeilen: vbTeilen, vbGarantie: vbGarantie, vbJ4d: vbJ4d,
       vcMic: function(){ warAktiv = false; micStart("vcTxt"); },
       vcEx: function(d){ var t = document.getElementById("vcTxt"); if (t){ t.value = d.q; los(); } },
       vcKi: function(){ var t = document.getElementById("vcTxt"); var q = t ? t.value : ""; closeSheet(); openChat(); var c = document.getElementById("chatTxt"); if (c){ c.value = q; sendChat(); } }

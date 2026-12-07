@@ -402,8 +402,46 @@ async function api(req, res, url) {
     try { return json(res, 200, { text: await kiAnfrage(u, d) }); }
     catch (e) { return json(res, e.status || 500, { fehler: e.message, code: e.code || "fehler" }); }
   }
+  /* Joum 4D Build: Raum-Ideen und Grundriss-Erkennung mit derselben eigenen KI */
+  if (p[0] === "j4d" && req.method === "POST" && (p[1] === "raum-ideen" || p[1] === "grundriss")) {
+    try {
+      if (p[1] === "raum-ideen") {
+        const d = await bodyJson(req, 1e5);
+        const zahl = (x, std) => Math.max(50, Math.min(2000, Math.round(+x || std)));
+        const B = zahl(d.breite, 300), T = zahl(d.tiefe, 300), H = zahl(d.hoehe, 250);
+        const prompt = `Du bist Innenarchitekt in Deutschland. Raum: ${String(d.raum || "wohnen").slice(0, 30)}, Breite ${B} cm, Tiefe ${T} cm, Höhe ${H} cm.` +
+          (d.fenster ? ` Fenster: ${JSON.stringify(d.fenster).slice(0, 200)}.` : "") + ` Stil: ${String(d.stil || "modern").slice(0, 30)}` + (d.stil2 ? ` gemischt mit ${String(d.stil2).slice(0, 30)} (${String(d.mix || "70")} %)` : "") + "." +
+          (d.wuensche ? ` Wünsche: ${JSON.stringify(d.wuensche).slice(0, 400)}.` : "") +
+          ` Mach 3 verschiedene, umsetzbare Einrichtungs-Ideen. Antworte NUR mit JSON: {"ideen":[{"titel":"kurz","text":"1 Satz","plan":[{"n":"Name des Möbels auf Deutsch","g":"Möbel|Licht|Technik|Lager|Deko|Sanitär","w":Breite_cm,"d":Tiefe_cm,"h":Höhe_cm,"x":links_cm,"y":oben_cm,"rot":0}]}]}.` +
+          ` x+w darf höchstens ${B}, y+d höchstens ${T} sein. Höchstens 8 Teile je Idee. Keine Sanitärobjekte außer im Bad/WC.`;
+        const t = await kiAnfrage(u, { prompt, json: true });
+        const j = leseKiJson(t) || {};
+        const ideen = (Array.isArray(j.ideen) ? j.ideen : []).slice(0, 4).map(i => ({
+          titel: String(i.titel || "Idee").slice(0, 60), text: String(i.text || "").slice(0, 200),
+          plan: (Array.isArray(i.plan) ? i.plan : []).slice(0, 10).map(o => {
+            const w = Math.max(5, Math.min(B, Math.round(+o.w || 60))), dd = Math.max(5, Math.min(T, Math.round(+o.d || 60)));
+            return { n: String(o.n || "Möbel").slice(0, 60), g: String(o.g || "Möbel").slice(0, 20), w, d: dd, h: Math.max(1, Math.min(H, Math.round(+o.h || 80))),
+              x: Math.max(0, Math.min(B - w, Math.round(+o.x || 0))), y: Math.max(0, Math.min(T - dd, Math.round(+o.y || 0))), rot: [0, 90, 180, 270].includes(+o.rot) ? +o.rot : 0 };
+          }) }));
+        return json(res, 200, { ideen });
+      }
+      const bild = await body(req, 12e6);
+      const groesse = jpegGroesse(bild);
+      const prompt = "Das Bild zeigt einen Grundriss (Plan, Foto oder Handskizze). Finde alle Wände als gerade Linien. Antworte NUR mit JSON: " +
+        '{"linien":[[x1,y1,x2,y2]],"oeff":[],"breite_cm":Gesamtbreite_in_cm_oder_null}. Koordinaten von 0 bis 1000 relativ zur Bildbreite und Bildhöhe. Höchstens 60 Linien.';
+      const t = await kiAnfrage(u, { prompt, json: true, bilder: [{ media_type: "image/jpeg", data: bild.toString("base64") }] });
+      const j = leseKiJson(t) || {}, W = groesse?.w || 1000, Hh = groesse?.h || 1000;
+      const linien = (Array.isArray(j.linien) ? j.linien : []).slice(0, 80).filter(l => Array.isArray(l) && l.length === 4 && l.every(v => isFinite(+v)))
+        .map(l => [l[0] * W / 1000, l[1] * Hh / 1000, l[2] * W / 1000, l[3] * Hh / 1000].map(v => Math.round(v)));
+      let cmPx = null; if (+j.breite_cm > 0 && linien.length) { const xs = linien.flatMap(l => [l[0], l[2]]); const pxB = Math.max(...xs) - Math.min(...xs); if (pxB > 20) cmPx = +j.breite_cm / pxB; }
+      return json(res, 200, { linien, oeff: [], cmPx });
+    } catch (e) { return json(res, e.status || 500, { fehler: e.message, code: e.code || "fehler" }); }
+  }
   return json(res, 404, { fehler: "Unbekannte Adresse" });
 }
+function leseKiJson(t) { t = String(t || "").replace(/```(?:json)?/g, "").trim(); try { return JSON.parse(t); } catch (e) {} const a = t.indexOf("{"), b = t.lastIndexOf("}"); if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) {} } return null; }
+function jpegGroesse(b) { // Breite/Höhe aus dem JPEG-Kopf lesen (SOF-Marker)
+  try { let i = 2; while (i < b.length) { if (b[i] !== 0xFF) return null; const m = b[i + 1], l = b.readUInt16BE(i + 2); if (m >= 0xC0 && m <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(m)) return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) }; i += 2 + l; } } catch (e) {} return null; }
 
 /* ---------- Server ---------- */
 const OEFFENTLICH_VERBOTEN = /(^|\/)(\.|server\/|data\/|node_modules\/)/;

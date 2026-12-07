@@ -51,9 +51,14 @@ Unter **„Zugänge verwalten“** (Leiste ganz oben) legen Sie die Zugänge an:
 ## Im Alltag
 - **Neue Version:** Auf dem Server `jh-update` eingeben.
 - **Datensicherung (mehrfach):**
-  - Die Datenbank wird **3× täglich automatisch gesichert** (6, 14 und 22 Uhr), außerdem bei jedem Neustart und vor jeder Datenübernahme. Die Sicherungen werden **30 Tage** aufbewahrt, in `/opt/jh/server/data/sicherung/`.
-  - Gelöschte Fotos und PDFs landen erst im Papierkorb `sicherung/geloescht/` und werden nach 30 Tagen endgültig gelöscht.
+  - Die Datenbank wird **3× täglich automatisch gesichert** (6, 14 und 22 Uhr), außerdem bei jedem Neustart und vor jeder Datenübernahme. Alle Sicherungen bleiben **30 Tage**, danach bleibt **eine Sicherung pro Tag für immer**. Belege, Fotos und Verträge werden **nie** automatisch gelöscht. Sicherungen liegen, in `/opt/jh/server/data/sicherung/`.
+  - Gelöschte Fotos und PDFs landen im Papierkorb `sicherung/geloescht/` und bleiben dort **für immer** (außer man setzt `WN_PAPIERKORB_TAGE`).
   - Unter **„Zugänge verwalten → Datensicherung“** kann man jederzeit von Hand sichern und die neueste Sicherung herunterladen. Diese Datei ab und zu auf dem PC oder einem USB-Stick ablegen.
   - **Wichtig, eine zweite Kopie außerhalb des Servers:** Beim Hoster zusätzlich Speicherplatz buchen (z. B. eine Storage-Box), einbinden und in `.env` `WN_SICHERUNG_KOPIE=/mnt/backup` eintragen. Dann werden alle Sicherungen und Fotos automatisch dorthin kopiert. Zusätzlich die Snapshot- bzw. Backup-Funktion des Hosters einschalten. So sind die Daten auch sicher, wenn der Server ausfällt.
   - Uhrzeiten und Aufbewahrung lassen sich in `.env` ändern (`WN_SICHERUNG_ZEITEN=6,14,22`, `WN_SICHERUNG_TAGE=30`).
 - **Spracheingabe und Vorlesen** laufen über den Browser (Chrome, Edge, iPhone-Safari).
+
+## JoumLive auf demselben Laptop
+- Läuft mit eigenem Zugang und eigenen Daten (Ordner `live/`, Daten in `C:\Joum\live-daten`). Die Windows-Einrichtung macht das automatisch, Adresse `https://….ts.net:10000/`.
+- Der erste Zugang ist der **Master**. Danach unter „Zugänge“ jeden aus der Familie mit der Rolle **Familie** anlegen, mit eigenem Passwort.
+- Räume, Lampen und Heizung gelten für den ganzen Haushalt. Ändert einer etwas, sehen es die anderen beim nächsten Öffnen.

@@ -7,7 +7,8 @@ $ErrorActionPreference = "Stop"
 $Basis = "C:\Joum"
 $Apps = @(
   @{ Kurz = "jh"; Name = "JoumHome";        Repo = "https://github.com/gijouma-maker/joumhome-test.git";    Port = 8081; Https = 443;  Pfad = "/" },
-  @{ Kurz = "wn"; Name = "WN Entruempelung"; Repo = "https://github.com/gijouma-maker/wn-entruempelung.git"; Port = 8080; Https = 8443; Pfad = "/team/" }
+  @{ Kurz = "wn"; Name = "WN Entruempelung"; Repo = "https://github.com/gijouma-maker/wn-entruempelung.git"; Port = 8080; Https = 8443; Pfad = "/team/" },
+  @{ Kurz = "live"; Name = "JoumLive";      Repo = "";  Port = 8082; Https = 10000; Pfad = "/"; Code_ = "jh" } # nutzt den JoumHome-Ordner, eigene Daten
 )
 
 function Schritt($t) { Write-Host ""; Write-Host "== $t ==" -ForegroundColor Cyan }
@@ -54,6 +55,12 @@ if ($lw -match "^[A-Z]$") {
 Schritt "3/6 Apps von GitHub holen"
 New-Item -ItemType Directory -Force -Path $Basis | Out-Null
 foreach ($a in $Apps) {
+  if (-not $a.Repo) {
+    $codeDatei = Join-Path $Basis "$($a.Kurz)-code.txt"
+    if (-not (Test-Path $codeDatei)) { -join ((48..57) + (65..90) | Get-Random -Count 8 | ForEach-Object { [char]$_ }) | Set-Content -Encoding ASCII $codeDatei }
+    $a.Code = (Get-Content $codeDatei | Select-Object -First 1).Trim()
+    continue
+  }
   $ziel = Join-Path $Basis $a.Kurz
   if (Test-Path (Join-Path $ziel ".git")) { git -C $ziel pull --ff-only } else { git clone --depth 1 $a.Repo $ziel }
   $env_ = Join-Path $ziel "server\.env"
@@ -79,8 +86,18 @@ foreach ($a in $Apps) {
 Schritt "4/6 Autostart einrichten (Apps starten bei jeder Anmeldung von selbst und nach Absturz neu)"
 foreach ($a in $Apps) {
   $ziel = Join-Path $Basis $a.Kurz
+  $extra = @()
+  if (-not $a.Repo) { # JoumLive: Programm aus dem JoumHome-Ordner, eigene Datenbank, eigene Zugänge
+    $ziel = Join-Path $Basis $a.Code_
+    $extra = @(
+      "`$env:WN_APP = 'app-live.json'", "`$env:WN_WEB = '..\live'", "`$env:WN_DATEN = '$Basis\live-daten'",
+      "`$env:WN_KI = 'aus'", "`$env:PORT = '$($a.Port)'", "`$env:WN_SETUP_CODE = '$($a.Code)'",
+      "`$env:WN_SICHERUNG_ZEITEN = '$((0..23) -join ",")'"
+    )
+    if ($Kopie) { $extra += "`$env:WN_SICHERUNG_KOPIE = '$(Join-Path $Kopie $a.Kurz)'" }
+  }
   $start = Join-Path $Basis "$($a.Kurz)-start.ps1"
-  @(
+  @($extra) + @(
     "Set-Location '$ziel\server'",
     "while (`$true) {",
     "  node --no-warnings server.js *>> '$Basis\$($a.Kurz).log'",
@@ -100,6 +117,7 @@ foreach ($a in $Apps) {
   "for %%a in (jh wn) do git -C C:\Joum\%%a pull --ff-only",
   "schtasks /End /TN Joum-jh & schtasks /Run /TN Joum-jh",
   "schtasks /End /TN Joum-wn & schtasks /Run /TN Joum-wn",
+  "schtasks /End /TN Joum-live & schtasks /Run /TN Joum-live",
   "echo Fertig aktualisiert. & pause"
 ) | Set-Content -Encoding ASCII (Join-Path $Basis "aktualisieren.cmd")
 
@@ -129,8 +147,9 @@ foreach ($a in $Apps) {
   Write-Host ("                   Einrichtungs-Code: {0}" -f $a.Code)
 }
 Write-Host " Beim ersten Öffnen jeder App den Chef-/Vermieter-Zugang anlegen."
-Write-Host " Danach unter 'Zugänge' den Master-Zugang anlegen (JoumHome)."
-Write-Host " Daten (Belege, Fotos, Datenbank) liegen NUR hier: $Basis\jh\server\data und $Basis\wn\server\data"
+Write-Host " JoumHome: danach unter 'Zugänge' den Master-Zugang anlegen."
+Write-Host " JoumLive: der erste Zugang ist der Master; danach unter 'Zugänge' dich und deine Frau als 'Familie' anlegen."
+Write-Host " Daten (Belege, Fotos, Datenbank) liegen NUR hier: $Basis\jh\server\data, $Basis\wn\server\data, $Basis\live-daten"
 if ($Kopie) { Write-Host " Stündliche Sicherung zusätzlich auf: $Kopie" } else { Write-Host " Externe Festplatte später: Skript noch einmal starten und Laufwerk angeben." }
 Write-Host " Neue Version holen:  Doppelklick auf C:\Joum\aktualisieren.cmd"
 Write-Host " Fragt Tailscale oben nach einer Freigabe für Funnel: den Link öffnen, bestätigen, Skript noch einmal starten."

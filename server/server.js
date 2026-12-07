@@ -13,7 +13,7 @@ const { DatabaseSync } = require("node:sqlite");
 
 /* ---------- Einstellungen ---------- */
 const HIER = __dirname;
-const WEB = path.resolve(HIER, "..");
+const WEB = path.resolve(HIER, process.env.WN_WEB || ".."); // Ordner der App (z. B. ../live für JoumLive)
 (function ladeEnv() {
   const f = path.join(HIER, ".env");
   if (!fs.existsSync(f)) return;
@@ -37,7 +37,7 @@ const CFG = {
   setupCode: process.env.WN_SETUP_CODE || "",
   https: process.env.WN_HTTPS !== "0",
 };
-const APP = JSON.parse(fs.readFileSync(path.join(HIER, "app.json"), "utf8"));
+const APP = JSON.parse(fs.readFileSync(path.join(HIER, process.env.WN_APP || "app.json"), "utf8"));
 APP.start = APP.start || "/";            // Adresse der App nach dem Anmelden
 APP.geschuetzt = APP.geschuetzt || [APP.start + "index.html"]; // Seiten nur mit Anmeldung
 APP.rollen = APP.rollen || { owner: "Chef", admin: "Mitarbeiter", interact: "Nutzer" };
@@ -555,13 +555,16 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-/* ---------- Sicherung: mehrmals täglich (Standard 6, 14 und 22 Uhr), 30 Tage aufbewahrt ----------
-   Datenbank → data/sicherung/app-JJJJ-MM-TT-HHMM.db  ·  gelöschte Fotos → data/sicherung/geloescht/ (30 Tage)
+/* ---------- Sicherung: mehrmals täglich (Standard 6, 14 und 22 Uhr) ----------
+   Belege, Fotos, Verträge (data/dateien) werden NIE automatisch gelöscht.
+   Datenbank → data/sicherung/app-JJJJ-MM-TT-HHMM.db: alle Sicherungen WN_SICHERUNG_TAGE (30) Tage, danach bleibt
+   die erste Sicherung jedes Tages für immer. Gelöschte Fotos → data/sicherung/geloescht/ (für immer, außer WN_PAPIERKORB_TAGE)
    Zusätzlich auf Wunsch eine Kopie außerhalb (WN_SICHERUNG_KOPIE=/mnt/backup), z. B. Storage-Box des Hosters */
 const SICH = path.join(CFG.daten, "sicherung"), PAPIERKORB = path.join(SICH, "geloescht");
 fs.mkdirSync(PAPIERKORB, { recursive: true });
 const SICH_ZEITEN = String(process.env.WN_SICHERUNG_ZEITEN || "6,14,22").split(",").map(x => +x).filter(x => x >= 0 && x < 24);
 const SICH_TAGE = +process.env.WN_SICHERUNG_TAGE || 30;
+const PK_TAGE = +process.env.WN_PAPIERKORB_TAGE || 0; // 0 = gelöschte Dateien für immer aufheben
 const SICH_KOPIE = process.env.WN_SICHERUNG_KOPIE || "";
 const ortszeit = () => { const d = new Date(new Date().toLocaleString("en-US", { timeZone: process.env.TZ || "Europe/Berlin" })); const z = n => String(n).padStart(2, "0"); return { tag: `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`, std: d.getHours(), hhmm: z(d.getHours()) + z(d.getMinutes()) }; };
 let letzteSicherung = null;
@@ -575,15 +578,24 @@ function sichern(grund = "") {
     return ziel;
   } catch (e) { console.error("Sicherung:", e.message); return null; }
 }
+function aufraeumenOrdner(ordner) { // ältere Sicherungen ausdünnen: pro Tag bleibt die erste für immer
+  if (!fs.existsSync(ordner)) return;
+  const grenze = Date.now() - SICH_TAGE * 864e5, tage = new Set();
+  for (const f of fs.readdirSync(ordner).filter(f => /^app-\d{4}-\d{2}-\d{2}-.*\.db$/.test(f)).sort()) {
+    const tag = f.slice(4, 14);
+    if (!tage.has(tag)) { tage.add(tag); continue; }
+    if (fs.statSync(path.join(ordner, f)).mtimeMs < grenze) fs.unlinkSync(path.join(ordner, f));
+  }
+}
 function aufraeumen() {
-  const grenze = Date.now() - SICH_TAGE * 864e5;
-  for (const f of fs.readdirSync(SICH)) if (/^app-.*\.db$/.test(f) && fs.statSync(path.join(SICH, f)).mtimeMs < grenze) fs.unlinkSync(path.join(SICH, f));
-  for (const f of fs.readdirSync(PAPIERKORB)) if (fs.statSync(path.join(PAPIERKORB, f)).mtimeMs < grenze) fs.unlinkSync(path.join(PAPIERKORB, f));
+  aufraeumenOrdner(SICH);
+  if (SICH_KOPIE) { try { aufraeumenOrdner(path.join(SICH_KOPIE, "sicherung")); } catch (e) {} }
+  if (PK_TAGE > 0) { const g = Date.now() - PK_TAGE * 864e5; for (const f of fs.readdirSync(PAPIERKORB)) if (fs.statSync(path.join(PAPIERKORB, f)).mtimeMs < g) fs.unlinkSync(path.join(PAPIERKORB, f)); }
 }
 function kopieAussen() { // Datenbank-Sicherungen und alle Fotos zusätzlich an einen zweiten Ort spiegeln
   if (!SICH_KOPIE) return;
   try {
-    for (const [von, nach] of [[SICH, path.join(SICH_KOPIE, "sicherung")], [path.join(CFG.daten, "dateien"), path.join(SICH_KOPIE, "dateien")]]) {
+    for (const [von, nach] of [[SICH, path.join(SICH_KOPIE, "sicherung")], [path.join(CFG.daten, "dateien"), path.join(SICH_KOPIE, "dateien")], [PAPIERKORB, path.join(SICH_KOPIE, "geloescht")]]) {
       fs.mkdirSync(nach, { recursive: true });
       for (const f of fs.readdirSync(von)) { const a = path.join(von, f), b = path.join(nach, f); if (fs.statSync(a).isFile() && !fs.existsSync(b)) fs.copyFileSync(a, b); }
     }

@@ -283,7 +283,7 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { master: !!u.master, mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { ohneKi: !!APP.ohneKi, master: !!u.master, mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   if (p[0] === "suche" && req.method === "POST") { // Personen suchen (zum Verbinden in der App)
     if (!istTeam(u)) return json(res, 403, { fehler: "Keine Berechtigung." });
     const q = String((await bodyJson(req, 1e5)).q || "").trim().toLowerCase();

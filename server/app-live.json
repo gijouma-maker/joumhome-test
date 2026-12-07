@@ -1,15 +1,33 @@
 {
  "name": "JoumLive",
  "start": "/",
- "geschuetzt": ["/index.html"],
+ "geschuetzt": [
+  "/index.html"
+ ],
  "logo": "/icon-192.png",
  "datenbank": "app.db",
- "rollen": { "owner": "Master", "admin": "Familie", "interact": "Gast" },
- "zugangsRollen": ["admin", "owner"],
+ "rollen": {
+  "owner": "Master",
+  "admin": "Familie",
+  "interact": "Gast"
+ },
+ "zugangsRollen": [
+  "admin",
+  "owner"
+ ],
  "personen": [],
  "eigeneDokumente": [],
  "rechte": [
-  { "path": "", "read": "owner", "write": "owner" },
-  { "path": "haushalt", "read": "admin", "write": "admin" }
- ]
+  {
+   "path": "",
+   "read": "owner",
+   "write": "owner"
+  },
+  {
+   "path": "haushalt",
+   "read": "admin",
+   "write": "admin"
+  }
+ ],
+ "ohneKi": true
 }

@@ -28,6 +28,8 @@ Unter **„Zugänge verwalten“** (Leiste ganz oben) legen Sie die Zugänge an:
 
 ## Eigene KI
 - Die KI ist **Qwen3-VL** über **Ollama** und läuft auf dem Server. Fotos verlassen den Server nicht.
+- **DeepSeek-OCR für Kassenbons (Open Source, kostenlos):** Bei der Installation mit „j“ einschalten oder später in `.env` `WN_OCR_MODELL=deepseek-ocr` eintragen und `ollama pull deepseek-ocr` ausführen. Dann liest DeepSeek-OCR zuerst den Text vom Beleg, und Qwen3-VL ordnet Betrag, Datum und Händler zu. Es läuft lokal; es wird **nicht** die DeepSeek-API in China benutzt.
+- **Joum 4D Build** kann auf demselben Server laufen und nutzt dieselbe KI (`/api/j4d/raum-ideen`, `/api/j4d/grundriss`).
 - Ohne Grafikkarte dauert ein Beleg etwa 1–2 Minuten (Schätzung). Mit einem Büro-PC mit Grafikkarte geht es in Sekunden. Dann in `/opt/jh/server/.env` `WN_OLLAMA_URL` auf den PC setzen, verbunden z. B. über Tailscale. WN und JoumHome können denselben PC nutzen.
 - Auf Wunsch geht auch Claude über einen API-Schlüssel: `WN_KI=anthropic` und `ANTHROPIC_API_KEY=…` in `.env` eintragen. Das kostet pro Anfrage.
 

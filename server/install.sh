@@ -25,6 +25,13 @@ RAM_GB=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 / 1024 ))
 if   [ "$RAM_GB" -ge 15 ]; then MODELL=qwen3-vl:8b
 elif [ "$RAM_GB" -ge 7 ];  then MODELL=qwen3-vl:4b
 else MODELL=qwen3-vl:2b; fi
+OCR=""
+if [ "$KIART" = "lokal" ]; then
+  echo "Kassenbons und Belege zusätzlich mit DeepSeek-OCR lesen? (Open Source, kostenlos, läuft hier auf dem Server, ca. 6,7 GB, ab 16 GB RAM empfohlen)"
+  if [ "$RAM_GB" -ge 15 ]; then STD=j; else STD=n; fi
+  read -rp "DeepSeek-OCR einschalten? [j/n, Standard $STD]: " OCRWAHL </dev/tty; OCRWAHL=${OCRWAHL:-$STD}
+  if [ "$OCRWAHL" = "j" ] || [ "$OCRWAHL" = "J" ]; then OCR=deepseek-ocr; fi
+fi
 
 echo "== Pakete installieren =="
 apt-get update -y
@@ -45,6 +52,7 @@ if [ "$KIART" = "lokal" ]; then
   systemctl enable --now ollama
   sleep 3
   ollama pull "$MODELL"
+  [ -n "$OCR" ] && ollama pull "$OCR"
 fi
 
 echo "== App holen =="
@@ -56,6 +64,7 @@ if [ ! -f "$ZIEL/server/.env" ]; then
   cat > "$ZIEL/server/.env" <<EOF
 WN_KI=$KIART
 WN_OLLAMA_MODELL=${MODELL}
+WN_OCR_MODELL=${OCR}
 ANTHROPIC_API_KEY=$KEY
 WN_KI_MODELL=claude-sonnet-5-5
 WN_KI_LIMIT_TAG=400

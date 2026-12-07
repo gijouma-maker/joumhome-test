@@ -29,6 +29,7 @@ const CFG = {
   kiArt: (process.env.WN_KI || (process.env.ANTHROPIC_API_KEY ? "anthropic" : "lokal")).toLowerCase(), // lokal | anthropic | aus
   ollamaUrl: process.env.WN_OLLAMA_URL || "http://127.0.0.1:11434",
   ollamaModell: process.env.WN_OLLAMA_MODELL || "qwen3-vl:4b",
+  ocrModell: process.env.WN_OCR_MODELL || "",   // z. B. deepseek-ocr: liest Kassenbons/Belege zuerst als Text (Open Source, kostenlos)
   kiKey: process.env.ANTHROPIC_API_KEY || "",
   kiModell: process.env.WN_KI_MODELL || "claude-sonnet-5-5",
   kiUrl: process.env.WN_KI_URL || "https://api.anthropic.com/v1/messages",
@@ -175,7 +176,27 @@ function verlauf({ prompt, nachrichten, json: alsJson }) {
   if (alsJson) m.at(-1).content += "\n\nAntworte ausschließlich mit gültigem JSON, ohne Erklärung und ohne Codeblock.";
   return m;
 }
+async function ollamaOcr(b64) { // DeepSeek-OCR: Bild → reiner Text
+  const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: CFG.ocrModell, stream: false, keep_alive: "30m", options: { temperature: 0 }, messages: [{ role: "user", content: "Free OCR.", images: [b64] }] }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error("OCR (" + CFG.ocrModell + "): " + (j.error || r.status)), { status: 502, code: "ki_fehler" });
+  return String(j.message?.content || "").trim();
+}
 async function ollama({ prompt, nachrichten, bilder, json: alsJson }) {
+  if (CFG.ocrModell && bilder?.length) { // Schritt 1: DeepSeek-OCR liest den Text, Schritt 2: Hauptmodell ordnet ihn ein
+    const texte = [];
+    for (const b of bilder.slice(0, 4)) if (b?.data) { try { texte.push(await ollamaOcr(b.data)); } catch (e) { console.error(e.message); } }
+    if (texte.some(Boolean)) {
+      const zusatz = "\n\nText, der auf dem Foto steht (per OCR gelesen, kann kleine Lesefehler haben):\n---\n" + texte.join("\n---\n").slice(0, 12000) + "\n---";
+      const mitBild = /vl|vision|llava|gemma3/i.test(CFG.ollamaModell);
+      if (Array.isArray(nachrichten) && nachrichten.length) { nachrichten = nachrichten.slice(); const l = nachrichten.at(-1); nachrichten[nachrichten.length - 1] = { ...l, content: (typeof l.content === "string" ? l.content : JSON.stringify(l.content)) + zusatz }; }
+      else prompt = String(prompt || "") + zusatz;
+      if (!mitBild) bilder = [];
+    }
+  }
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6 * 60e3);
   try {
     const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", {
@@ -514,6 +535,6 @@ setInterval(() => { const t = ortszeit(); const slot = t.tag + "-" + t.std; if (
 setTimeout(() => sichern("start"), 5e3);
 
 server.listen(CFG.port, CFG.host, () => {
-  console.log(`${APP.name}-Server läuft auf http://${CFG.host}:${CFG.port}  ·  KI: ${CFG.kiArt === "lokal" ? "eigene KI (" + CFG.ollamaModell + " über " + CFG.ollamaUrl + ")" : kiAn() ? "Anthropic (" + CFG.kiModell + ")" : "AUS"}`);
+  console.log(`${APP.name}-Server läuft auf http://${CFG.host}:${CFG.port}  ·  KI: ${CFG.kiArt === "lokal" ? "eigene KI (" + CFG.ollamaModell + (CFG.ocrModell ? " + " + CFG.ocrModell + " für Belege" : "") + " über " + CFG.ollamaUrl + ")" : kiAn() ? "Anthropic (" + CFG.kiModell + ")" : "AUS"}`);
   if (!Q.nCount.get().n) console.log("Noch kein Zugang – bitte /anmelden öffnen und den Zugang für " + APP.rollen.owner + " anlegen" + (CFG.setupCode ? " (Einrichtungs-Code aus .env)." : "."));
 });

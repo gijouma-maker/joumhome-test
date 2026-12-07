@@ -12,6 +12,9 @@ $Apps = @(
 
 function Schritt($t) { Write-Host ""; Write-Host "== $t ==" -ForegroundColor Cyan }
 function Hat($c) { [bool](Get-Command $c -ErrorAction SilentlyContinue) }
+function SetzeEnv($datei, $key, $wert) {
+  $z = @(Get-Content $datei | Where-Object { $_ -notlike "$key=*" }); $z += "$key=$wert"; $z | Set-Content -Encoding ASCII $datei
+}
 function PfadNeu { $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User") }
 function Installiere($id, $cmd) {
   if (Hat $cmd) { Write-Host "$cmd ist schon da." ; return }
@@ -38,6 +41,16 @@ try { ollama list | Out-Null } catch { Start-Process ollama -ArgumentList "serve
 ollama pull qwen3-vl:8b
 ollama pull deepseek-ocr
 
+Schritt "Externe Festplatte / USB-Stick für die Sicherung"
+Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq "Removable" -or ($_.DriveLetter -and $_.DriveLetter -ne "C" -and $_.DriveType -eq "Fixed") } |
+  ForEach-Object { Write-Host (" {0}:  {1}  ({2:N0} GB frei)" -f $_.DriveLetter, $_.FileSystemLabel, ($_.SizeRemaining / 1GB)) }
+$lw = (Read-Host "Laufwerksbuchstabe der externen Festplatte (z. B. E) – leer lassen, wenn keine").Trim().TrimEnd(":").ToUpper()
+$Kopie = ""
+if ($lw -match "^[A-Z]$") {
+  if (Test-Path "${lw}:\") { $Kopie = "${lw}:\Joum-Sicherung"; New-Item -ItemType Directory -Force -Path $Kopie | Out-Null; Write-Host "Sicherungen gehen zusätzlich auf $Kopie" }
+  else { Write-Host "Laufwerk ${lw}: nicht gefunden – Sicherung erstmal nur auf dem Laptop." -ForegroundColor Yellow }
+}
+
 Schritt "3/6 Apps von GitHub holen"
 New-Item -ItemType Directory -Force -Path $Basis | Out-Null
 foreach ($a in $Apps) {
@@ -58,6 +71,9 @@ foreach ($a in $Apps) {
   } else {
     $a.Code = ((Get-Content $env_ | Where-Object { $_ -like "WN_SETUP_CODE=*" }) -replace "WN_SETUP_CODE=", "")
   }
+  # Sicherung: jede Stunde, 30 Tage, zusätzlich gespiegelt auf die externe Festplatte
+  SetzeEnv $env_ "WN_SICHERUNG_ZEITEN" ((0..23) -join ",")
+  if ($Kopie) { SetzeEnv $env_ "WN_SICHERUNG_KOPIE" (Join-Path $Kopie $a.Kurz) }
 }
 
 Schritt "4/6 Autostart einrichten (Apps starten bei jeder Anmeldung von selbst und nach Absturz neu)"
@@ -114,6 +130,8 @@ foreach ($a in $Apps) {
 }
 Write-Host " Beim ersten Öffnen jeder App den Chef-/Vermieter-Zugang anlegen."
 Write-Host " Danach unter 'Zugänge' den Master-Zugang anlegen (JoumHome)."
+Write-Host " Daten (Belege, Fotos, Datenbank) liegen NUR hier: $Basis\jh\server\data und $Basis\wn\server\data"
+if ($Kopie) { Write-Host " Stündliche Sicherung zusätzlich auf: $Kopie" } else { Write-Host " Externe Festplatte später: Skript noch einmal starten und Laufwerk angeben." }
 Write-Host " Neue Version holen:  Doppelklick auf C:\Joum\aktualisieren.cmd"
 Write-Host " Fragt Tailscale oben nach einer Freigabe für Funnel: den Link öffnen, bestätigen, Skript noch einmal starten."
 Write-Host "==============================================================" -ForegroundColor Green

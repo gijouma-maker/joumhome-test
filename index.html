@@ -5336,14 +5336,14 @@ function openSettings(){
    <div id="rlist" class="list"></div></section>
   ${st.tts?`<section class="card" style="display:flex;flex-direction:column;gap:10px"><h3>Stimme der Sprachhilfe</h3><div class="small">Aktuell: ${esc((VOICES.find(v=>v[0]===st.voice)||VOICES[0])[1])}</div><button class="btn" data-act="voice" style="align-self:flex-start">Stimme wählen</button></section>`:""}
   <section class="card" style="display:flex;flex-direction:column;gap:10px"><h3>Daten-Backup</h3><div class="small">Lädt alle Daten (Häuser, Mieter, Zahlungen, Tickets, Verträge, Nachrichten, Inventar …) als eine Datei herunter. Fotos und PDFs bleiben in der App, die Datei enthält ihre Verweise.</div><button class="btn" id="bkBtn" style="align-self:flex-start">Backup herunterladen</button></section>
-  ${window.JH?`<section class="card" style="display:flex;flex-direction:column;gap:10px"><h3>Umzug importieren</h3><div class="small">Die Umzug-Datei (ZIP) aus der Claude-Version hier hochladen. Sehr große Dateien per SFTP als <b>jh-daten/import.zip</b> ablegen und dann ohne Datei auf „Importieren“ tippen. Mieter, Handwerker und Mitarbeiter lädst du danach neu ein.</div><input type="file" id="imFile" accept=".zip,application/zip"><button class="btn" id="imBtn" style="align-self:flex-start">Importieren</button><div class="small" id="imSt"></div></section>`
+  ${(window.JH||window.__wnServer)?`<section class="card" style="display:flex;flex-direction:column;gap:10px"><h3>Umzug importieren</h3><div class="small">Die Umzug-Datei (ZIP) aus der Claude-Version hier hochladen. Sehr große Dateien per SFTP als <b>jh-daten/import.zip</b> ablegen und dann ohne Datei auf „Importieren“ tippen. Mieter, Handwerker und Mitarbeiter lädst du danach neu ein.</div><input type="file" id="imFile" accept=".zip,application/zip"><button class="btn" id="imBtn" style="align-self:flex-start">Importieren</button><div class="small" id="imSt"></div></section>`
    :`<section class="card" style="display:flex;flex-direction:column;gap:10px"><h3>Umzug auf eigenen Server</h3><div class="small">Erstellt eine ZIP-Datei mit allen Daten <b>und</b> Fotos, Belegen und PDFs – für die JoumHome-Version auf deinem eigenen Server (z. B. Hetzner).</div><button class="btn" id="umBtn" style="align-self:flex-start">Umzug-Datei erstellen</button><div class="small" id="umSt"></div></section>`}
   <div class="note info">${window.JH?"Deine Daten liegen auf deinem eigenen Server. Nur du und Personen, die du einlädst, sehen sie – jeder nur seinen Teil. Belege, Verträge und Gehaltsnachweise liest die KI nur auf Knopfdruck aus.":"Die App speichert alles in deinem Claude-Konto. Nur du (und Personen, die du ausdrücklich als Bearbeiter einlädst) sehen die Daten. Belege, Verträge und Zähler liest Claude auf Knopfdruck aus; dafür fragt die App beim ersten Mal um Erlaubnis."}</div>
   ${window.JH?`<button class="btn ghost" data-act="jhLogout" style="align-self:flex-start">Abmelden</button>`:""}
   <div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="cfgSave">Speichern</button></div>`);
   renderRollen();
   $("#bkBtn").onclick=async()=>{ const out={app:"JoumHome",version:1,exportiert:new Date().toISOString(),config:{vermieter:st.cfg||{},bank:st.bank||{}},daten:{}}; for(const c of COLS) out.daten[c]=Object.values(st.data[c]||{}); const blob=new Blob([JSON.stringify(out,null,1)],{type:"application/json"}); if(st.dl) await saveFile(`JoumHome-Backup_${today()}.json`,blob); else window.open(URL.createObjectURL(blob),"_blank"); toast("Backup erstellt"); };
-  { const ub=$("#umBtn"); if(ub) ub.onclick=()=>umzugExport(); const ib=$("#imBtn"); if(ib) ib.onclick=async()=>{ const f=$("#imFile").files[0]; if(f&&f.size>100*1024*1024&&!await ask("Die Datei ist sehr groß. Upload trotzdem versuchen? (Sonst per SFTP als jh-daten/import.zip ablegen)","Hochladen")) return; ib.disabled=true; $("#imSt").textContent="Importiere … das kann einige Minuten dauern."; try{ const r=await JH.importieren(f||null); $("#imSt").textContent=`Fertig: ${r.eintraege} Einträge und ${r.dateien} Dateien übernommen.`; toast("Umzug importiert"); }catch(e){ $("#imSt").textContent=e.message||"Import fehlgeschlagen"; } ib.disabled=false; }; }
+  { const ub=$("#umBtn"); if(ub) ub.onclick=()=>umzugExport(); const ib=$("#imBtn"); if(ib) ib.onclick=async()=>{ const f=$("#imFile").files[0]; if(f&&f.size>100*1024*1024&&!await ask("Die Datei ist sehr groß. Upload trotzdem versuchen? (Sonst per SFTP als jh-daten/import.zip ablegen)","Hochladen")) return; ib.disabled=true; $("#imSt").textContent="Importiere … das kann einige Minuten dauern."; try{ const r=window.JH?await JH.importieren(f||null):await umzugImportServer(f,t=>{ $("#imSt").textContent=t; }); $("#imSt").textContent=`Fertig: ${r.eintraege} Einträge und ${r.dateien} Dateien übernommen.`; toast("Umzug importiert"); }catch(e){ $("#imSt").textContent=e.message||"Import fehlgeschlagen"; } ib.disabled=false; }; }
   $("#bankAllow").onchange=async e=>{ const on=e.target.checked; if(on&&!await ask("Bankabgleich erlauben? Admins können dann Kontoauszüge einlesen und Mietzahlungen übernehmen.","Erlauben")){ e.target.checked=false; return; } try{ await st.db.doc("config/bank").set(on?{erlaubt:true,seit:new Date().toISOString(),von:st.myId||""}:{erlaubt:false,widerrufen:new Date().toISOString()}); toast(on?"Bankabgleich erlaubt":"Bankabgleich gesperrt"); }catch(err){ toast("Speichern fehlgeschlagen"); } };
   const rq=$("#rq"); if(rq&&st.user){ rq.onfocus=rq.oninput=async()=>{ const hits=await st.user.search(rq.value); $("#rhits").innerHTML=hits.filter(h=>!h.isMe).map(h=>`<div class="mrow"><span>${esc(h.name)}</span><button class="btn sm" data-radd="${esc(h.id)}">Als Mitarbeiter</button></div>`).join(""); $("#rhits").querySelectorAll("[data-radd]").forEach(b=>b.onclick=async()=>{ await st.db.collection("rollen").doc(b.dataset.radd).set({rolle:"Mitarbeiter",objekte:[]}); $("#rhits").innerHTML=""; rq.value=""; setTimeout(renderRollen,300); toast("Hinzugefügt"); }); }; }
   $("#cfgSave").onclick=async()=>{ const d={}; CFG_F.forEach(f=>d[f.k]=readField(f)||""); try{ await st.db.doc("config/vermieter").set(d); closeSheet(); toast("Gespeichert"); }catch(e){ toast("Speichern fehlgeschlagen"); } };
@@ -5357,15 +5357,42 @@ async function umzugExport(){
     if(!window.JSZip) await new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); });
     const zip=new JSZip(), daten={}; for(const c of COLS) daten[c]=Object.values(st.data[c]||{});
     const config={vermieter:st.cfg||{},bank:st.bank||{},einkommen:st.eink||{}};
+    const configDocs=await new Promise(res=>{ let fertig=false, un=null; const ende=v=>{ if(!fertig){ fertig=true; try{ un&&un(); }catch(e){} res(v); } };
+      try{ un=st.db.collection("config").onSnapshot(sn=>ende(Object.fromEntries(sn.docs.map(d=>[d.id,d.data()]))),()=>ende({})); }catch(e){ ende({}); } setTimeout(()=>ende({}),8000); });
     const ids=new Set(); const ok=v=>v.length>=6&&v.length<=150&&!/^(data:|https?:|blob:)/.test(v)&&!/\s/.test(v);
     const walk=(v,k)=>{ if(typeof v==="string"){ if(/asset|foto|bild|beleg|pdf|dok|video|datei|cover|scan/i.test(k||"")&&ok(v)) ids.add(v); } else if(Array.isArray(v)) v.forEach(x=>walk(x,k)); else if(v&&typeof v==="object") Object.entries(v).forEach(([kk,x])=>walk(x,kk)); };
-    walk(daten); walk(config);
+    walk(daten); walk(config); walk(configDocs);
     const meta={}; let n=0, gut=0;
     for(const id of ids){ n++; set(`Fotos und Dateien ${n} von ${ids.size} …`); try{ const r=await fetch(assetUrl(id)); if(!r.ok) continue; const ct=r.headers.get("content-type")||""; if(ct.includes("text/html")) continue; const b=await r.blob(); zip.file("dateien/"+encodeURIComponent(id),b); meta[id]=b.type||ct; gut++; }catch(e){} }
-    zip.file("daten.json",JSON.stringify({app:"JoumHome",version:2,exportiert:new Date().toISOString(),daten,config,dateien:meta}));
+    zip.file("daten.json",JSON.stringify({app:"JoumHome",version:3,exportiert:new Date().toISOString(),daten,config,configDocs,dateien:meta}));
     set("ZIP wird gepackt …"); const blob=await zip.generateAsync({type:"blob"});
     await saveFile(`JoumHome-Umzug_${today()}.zip`,blob); set(`Fertig: ${Object.values(daten).reduce((s,x)=>s+x.length,0)} Einträge, ${gut} Dateien, ${(blob.size/1048576).toFixed(1)} MB.`); toast("Umzug-Datei erstellt");
   }catch(e){ console.error(e); set("Fehlgeschlagen – bitte erneut versuchen."); }
+}
+
+/* ---------- Umzug auf dem eigenen Joum-Server einspielen (Lenovo/Hetzner) ---------- */
+async function umzugImportServer(f,set){
+  if(!f) throw new Error("Bitte zuerst die Umzug-Datei (ZIP) auswählen.");
+  set("ZIP-Werkzeug wird geladen …");
+  if(!window.JSZip) await new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); });
+  const zip=await JSZip.loadAsync(f); const dj=zip.file("daten.json"); if(!dj) throw new Error("Das ist keine JoumHome-Umzug-Datei.");
+  const u=JSON.parse(await dj.async("string")); const meta=u.dateien||{}; const map={}; let n=0, gut=0; const ids=Object.keys(meta);
+  for(const id of ids){ n++; set(`Fotos und Dateien ${n} von ${ids.length} …`);
+    const z=zip.file("dateien/"+encodeURIComponent(id)); if(!z) continue;
+    try{ const b=await z.async("blob"); const ok=/^[A-Za-z0-9_\-]{1,120}$/.test(id);
+      const r=await fetch("/api/datei"+(ok?"?id="+encodeURIComponent(id):""),{method:"POST",credentials:"same-origin",headers:{"x-wn":"1","Content-Type":meta[id]||b.type||"application/octet-stream"},body:b});
+      const j=await r.json().catch(()=>({})); if(r.ok&&j.id){ if(j.id!==id) map[id]=j.id; gut++; } }catch(e){ console.warn(e); } }
+  let txt=JSON.stringify({daten:u.daten||{},configDocs:u.configDocs||{},config:u.config||{}});
+  for(const [alt,neu] of Object.entries(map)) txt=txt.split(JSON.stringify(alt).slice(1,-1)).join(neu);
+  const d=JSON.parse(txt); const daten={};
+  for(const [c,arr] of Object.entries(d.daten)){ daten[c]={}; for(const o of (arr||[])){ if(!o||!o.id) continue; const {id,...rest}=o; daten[c][id]=rest; } }
+  const cfg=Object.keys(d.configDocs||{}).length?d.configDocs:{vermieter:d.config.vermieter||{},bank:d.config.bank||{},einkommen:d.config.einkommen||{}};
+  daten.config=Object.fromEntries(Object.entries(cfg).filter(([k,v])=>v&&typeof v==="object"&&Object.keys(v).length));
+  set("Daten werden gespeichert …");
+  const r=await fetch("/api/import",{method:"POST",credentials:"same-origin",headers:{"x-wn":"1","Content-Type":"application/json"},body:JSON.stringify({format:"wn-export",daten})});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.fehler||"Import fehlgeschlagen");
+  setTimeout(()=>location.reload(),2500);
+  return {eintraege:j.docs, dateien:gut};
 }
 
 /* ---------- Start ---------- */

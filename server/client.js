@@ -3,6 +3,7 @@
    der Server-Datenbank, dem Foto-Speicher, der KI des Servers und dem Mikrofon. Auf GitHub Pages fehlt die Datei → nichts passiert. */
 (function () {
   if (window.claude && window.claude.use) return;
+  window.__wnServer = true; // App läuft auf dem eigenen Server (z. B. für „Umzug importieren“)
   var H = { "Content-Type": "application/json", "x-wn": "1" };
   function zurAnmeldung() { location.href = "/anmelden"; }
   async function api(pfad, opt) {

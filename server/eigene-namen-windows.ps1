@@ -1,0 +1,69 @@
+# Eigene Adresse für jede App (kostenlos, Tailscale Funnel)
+# Jede App bekommt einen eigenen "Tailscale-Rechner" mit eigenem Namen:
+#   https://home.<tailnet>.ts.net  ·  https://wn.<tailnet>.ts.net  ·  https://live.<tailnet>.ts.net
+# Voraussetzung: install-windows.ps1 ist schon gelaufen (Apps laufen auf 8081/8080/8082).
+# Start: PowerShell als Administrator →
+#   irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/eigene-namen-windows.ps1 | iex
+
+$ErrorActionPreference = "Stop"
+$Basis = "C:\Joum"
+$TS = "C:\Program Files\Tailscale"
+$Namen = @(
+  @{ Host = "home"; Port = 8081; Pfad = "/";      App = "JoumHome" },
+  @{ Host = "wn";   Port = 8080; Pfad = "/team/"; App = "WN Entruempelung" },
+  @{ Host = "live"; Port = 8082; Pfad = "/";      App = "JoumLive" }
+)
+if (-not (Test-Path "$TS\tailscaled.exe")) { throw "Tailscale nicht gefunden. Bitte zuerst install-windows.ps1 ausführen." }
+
+# Die alten Freigaben am Laptop selbst (Ports 443/8443/10000) abschalten – jetzt hat jede App ihren eigenen Namen
+try { & "$TS\tailscale.exe" funnel reset | Out-Null } catch {}
+
+foreach ($n in $Namen) {
+  $h = $n.Host
+  $dir = Join-Path $Basis "ts\$h"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $pipe = "\\.\pipe\joum-ts-$h"
+  Write-Host ""; Write-Host "== $($n.App) bekommt den Namen '$h' ==" -ForegroundColor Cyan
+
+  # eigener Tailscale-Dienst nur für diese App (ohne zweite Netzwerkkarte)
+  $start = Join-Path $Basis "ts-$h-start.ps1"
+  @(
+    "while (`$true) {",
+    "  & '$TS\tailscaled.exe' --tun=userspace-networking --statedir='$dir' --socket='$pipe' --port=0 *>> '$Basis\ts-$h.log'",
+    "  Start-Sleep 5",
+    "}"
+  ) | Set-Content -Encoding UTF8 $start
+  $aktion = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$start`""
+  $ausloeser = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  $einst = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+  Register-ScheduledTask -TaskName "Joum-ts-$h" -Action $aktion -Trigger $ausloeser -Settings $einst -Force | Out-Null
+  Stop-ScheduledTask -TaskName "Joum-ts-$h" -ErrorAction SilentlyContinue
+  Start-ScheduledTask -TaskName "Joum-ts-$h"
+  Start-Sleep 6
+
+  # anmelden (beim ersten Mal öffnet sich der Browser: mit joum.apps@gmail.com bestätigen)
+  $st = ""; try { $st = (& "$TS\tailscale.exe" --socket="$pipe" status --json | ConvertFrom-Json).BackendState } catch {}
+  if ($st -ne "Running") {
+    Write-Host "Gleich öffnet sich der Browser: '$h' mit joum.apps@gmail.com verbinden (Connect)."
+    $j = Start-Job -ScriptBlock { param($ts, $p, $hn) & "$ts\tailscale.exe" --socket="$p" up --hostname=$hn --unattended 2>&1 } -ArgumentList $TS, $pipe, $h
+    $url = $null
+    for ($i = 0; $i -lt 60 -and -not $url; $i++) {
+      Start-Sleep 1
+      $txt = (Receive-Job $j -Keep | Out-String)
+      if ($txt -match "(https://login\.tailscale\.com/\S+)") { $url = $Matches[1] }
+    }
+    if ($url) { Start-Process $url; Write-Host "Link: $url" }
+    Wait-Job $j -Timeout 300 | Out-Null
+    Receive-Job $j | Out-Host
+  }
+  & "$TS\tailscale.exe" --socket="$pipe" funnel --bg $n.Port | Out-Host
+}
+
+Start-Sleep 3
+$tailnet = ""
+try { $tailnet = ((& "$TS\tailscale.exe" status --json | ConvertFrom-Json).MagicDNSSuffix).TrimEnd(".") } catch {}
+Write-Host ""
+Write-Host "==============================================================" -ForegroundColor Green
+Write-Host " Fertig! Jede App hat jetzt ihre eigene Adresse:" -ForegroundColor Green
+foreach ($n in $Namen) { Write-Host (" {0,-17} https://{1}.{2}{3}" -f $n.App, $n.Host, $tailnet, $n.Pfad) }
+Write-Host " Später Joum 4D dazu: einfach eine weitere Zeile in dieses Skript (Name '4d')."
+Write-Host "==============================================================" -ForegroundColor Green

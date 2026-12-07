@@ -13,6 +13,17 @@ button{padding:11px 14px;border:0;border-radius:10px;background:#2563EB;color:#f
 </style></head><body><main>
 <a href="/" id="zur">← zurück zur App</a>
 <h1>Zugänge</h1>
+<div id="master" hidden>
+  <div class="k"><h2>Master · alle Vermieter</h2><div class="s" id="mak"></div><div id="ml">…</div>
+    <button class="g" id="mx" hidden>Master-Übersicht (keinen Vermieter ansehen)</button></div>
+  <div class="k"><h2>Neuer Vermieter (eigene, getrennte Daten)</h2>
+    <label>Name des Vermieters / der Firma</label><input id="mn" placeholder="z. B. Demir Immobilien">
+    <label>Name der Person</label><input id="mpn" placeholder="z. B. Ahmet Demir">
+    <label>Benutzername</label><input id="mlg" autocapitalize="none" placeholder="z. B. ahmet">
+    <label>Start-Passwort (mind. 8 Zeichen)</label><input id="mpw">
+    <button id="mb">Vermieter anlegen</button><div class="m" id="mm"></div>
+    <div class="s">Der neue Vermieter meldet sich mit diesem Benutzernamen an und sieht nur seine eigenen Häuser, Mieter und Belege. Seine Mieter und Mitarbeiter legt er selbst unter „Zugänge“ an.</div></div>
+</div>
 <div id="chef" hidden>
   <div class="k"><h2>Neuer Zugang</h2>
     <label>Name</label><input id="nn" placeholder="z. B. Ali Yılmaz">
@@ -47,10 +58,15 @@ const msg=(id,t,ok)=>{const e=document.getElementById(id);e.className="m "+(ok?"
 let ich;
 async function frei(){const l=await api("ohnezugang");const s=document.getElementById("nu");s.innerHTML='<option value="">– neue Person –</option>'+l.map(p=>`<option value="${esc(p.id)}" data-r="${esc(p.rolle)}">${esc(p.name)}${p.art?" · "+esc(p.art):""}</option>`).join("");document.getElementById("uw").hidden=!l.length}
 async function sich(){const s=await api("sicherung");document.getElementById("si").innerHTML=`Automatisch ${s.zeiten.length}× täglich (${s.zeiten.map(z=>z+" Uhr").join(", ")}), ${s.tage} Tage aufbewahrt · ${s.anzahl} Sicherungen vorhanden${s.kopie?" · zusätzliche Kopie außerhalb: an":" · zusätzliche Kopie außerhalb: <b>aus</b>"}<br>Neueste: ${esc(s.neueste[0]||"–")}`}
-async function liste(){frei();sich();const l=await api("nutzer");document.getElementById("li").innerHTML=l.map(u=>`<div class="z ${u.aktiv?"":"aus"}"><div><b>${esc(u.name)}</b> <span class="s">${esc(u.login)} · ${esc((ich.rollen||{})[u.rolle]||u.rolle)}${u.aktiv?"":" · gesperrt"}</span></div>
+async function master(){const l=await api("mandanten");document.getElementById("mak").innerHTML=ich.gewaehlt?`Du siehst gerade: <b>${esc(ich.mandantName)}</b>`:"Du bist in der Master-Übersicht. Wähle einen Vermieter, um seine App zu sehen.";mx.hidden=!ich.gewaehlt;
+ document.getElementById("ml").innerHTML=l.map(m=>`<div class="z"><div><b>${esc(m.name)}</b><div class="s">${esc(m.inhaber.join(", ")||"noch kein Inhaber")} · ${m.zugaenge} Zugänge · ${m.eintraege} Einträge</div></div><div><button class="g" data-mr="${esc(m.id)}" data-mnm="${esc(m.name)}">Umbenennen</button> <button data-mw="${esc(m.id)}">Ansehen</button></div></div>`).join("")}
+async function liste(){frei();if(!ich.mandanten||ich.master||ich.mandant==="")sich();else document.querySelector("#si").closest(".k").hidden=true;const l=await api("nutzer");document.getElementById("li").innerHTML=l.map(u=>`<div class="z ${u.aktiv?"":"aus"}"><div><b>${esc(u.name)}</b> <span class="s">${esc(u.login)} · ${u.rolle==="master"?"Master":esc((ich.rollen||{})[u.rolle]||u.rolle)}${u.aktiv?"":" · gesperrt"}</span></div>
  ${u.id===ich.id?'<span class="s">Sie</span>':`<div><button class="g" data-pw="${u.id}">Passwort</button> <button class="g" data-ak="${u.id}" data-v="${u.aktiv?0:1}">${u.aktiv?"Sperren":"Freigeben"}</button></div>`}</div>`).join("")}
 nu.onchange=()=>{const o=nu.selectedOptions[0];if(o&&o.dataset.r)nr.value=o.dataset.r;if(o&&o.value&&!nn.value)nn.value=o.textContent.split(" · ")[0]};
-(async()=>{ich=await api("ich");document.title="Zugänge · "+ich.app;zur.href=ich.start||"/";nr.innerHTML=(ich.zugangsRollen||[]).map(r=>`<option value="${r}">${esc((ich.rollen||{})[r]||r)}</option>`).join("");if(!ich.importKarte)wnImp.hidden=true;if(ich.rolle==="owner"){document.getElementById("chef").hidden=false;liste()}})();
+(async()=>{ich=await api("ich");document.title="Zugänge · "+ich.app;zur.href=ich.start||"/";nr.innerHTML=(ich.zugangsRollen||[]).map(r=>`<option value="${r}">${esc((ich.rollen||{})[r]||r)}</option>`).join("");if(!ich.importKarte)wnImp.hidden=true;if(ich.mandanten&&(ich.master||ich.mandant==="")&&ich.rolle!=="interact")nr.insertAdjacentHTML("beforeend",'<option value="master">Master (sieht alle Vermieter, eigenes Passwort)</option>');
+ if(ich.master){document.getElementById("master").hidden=false;master()}
+ if(ich.rolle==="owner"){document.getElementById("chef").hidden=false;liste();if(ich.master&&ich.gewaehlt)document.querySelector("#chef h2").textContent="Neuer Zugang für "+ich.mandantName}
+ if(ich.rolle==="master")zur.hidden=true})();
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
   try{
     if(b.id==="nb"){await api("nutzer",{method:"POST",body:JSON.stringify({name:nn.value,login:nl.value,pass:np.value,rolle:nr.value,uebernehmen:nu.value||undefined})});msg("nm","Zugang angelegt: "+nl.value.trim().toLowerCase(),1);nn.value=nl.value=np.value="";liste()}
@@ -59,8 +75,12 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
     if(b.id==="ib"){const f=document.getElementById("if").files[0];if(!f)throw new Error("Bitte zuerst die Export-Datei auswählen.");if(!confirm("Daten jetzt übernehmen?"))return;msg("im","Wird übernommen … (kann bei vielen Fotos etwas dauern)",1);
       const r=await fetch("/api/import",{method:"POST",headers:{"Content-Type":"application/json","x-wn":"1"},body:f});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.fehler||"Fehler");
       msg("im",`Übernommen: ${j.docs} Einträge, ${j.dateien} Dateien. Jetzt für jeden Mitarbeiter oben einen Zugang anlegen und „Daten übernehmen von“ wählen.`,1);liste()}
+    if(b.dataset.mw!==undefined){const j=await api("mandant-wahl",{method:"POST",body:JSON.stringify({id:b.dataset.mw})});location.href=j.start||"/"}
+    if(b.id==="mx"){await api("mandant-wahl",{method:"POST",body:JSON.stringify({id:null})});location.reload()}
+    if(b.dataset.mr!==undefined){const n=prompt("Neuer Name:",b.dataset.mnm);if(n){await api("mandanten/"+(b.dataset.mr||"haupt"),{method:"PATCH",body:JSON.stringify({name:n})});master()}}
+    if(b.id==="mb"){await api("mandanten",{method:"POST",body:JSON.stringify({name:mn.value,person:mpn.value,login:mlg.value,pass:mpw.value})});msg("mm","Vermieter angelegt: "+mlg.value.trim().toLowerCase(),1);mn.value=mpn.value=mlg.value=mpw.value="";master()}
     if(b.id==="sj"){const j=await api("sicherung",{method:"POST"});msg("sm","Gesichert: "+j.datei,1);sich()}
     if(b.id==="sd"){location.href="/api/sicherung/herunterladen"}
     if(b.id==="pb"){await api("passwort",{method:"POST",body:JSON.stringify({alt:pa.value,neu:pn.value})});msg("pm","Passwort geändert",1);pa.value=pn.value=""}
-  }catch(x){if(x)(b.id==="pb"?msg("pm",x.message):b.id==="nb"?msg("nm",x.message):b.id==="ib"?msg("im",x.message):b.id==="sj"?msg("sm",x.message):alert(x.message))}});
+  }catch(x){if(x)(b.id==="pb"?msg("pm",x.message):b.id==="nb"?msg("nm",x.message):b.id==="mb"?msg("mm",x.message):b.id==="ib"?msg("im",x.message):b.id==="sj"?msg("sm",x.message):alert(x.message))}});
 </script></body></html>

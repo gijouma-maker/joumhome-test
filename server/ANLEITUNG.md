@@ -15,6 +15,13 @@ Der Server ist derselbe wie bei WN Entrümpelung. Beide Apps können auf **einem
 3. Domain eingeben und bei der KI **1 = eigene KI** wählen. Ist die eigene KI schon da (z. B. von WN), wird sie mitbenutzt.
 4. `https://IHRE-DOMAIN` öffnen und den **Vermieter-Zugang** anlegen.
 
+## Mehrere Vermieter (Mandanten) und Master
+- Jeder Vermieter hat **eigene, getrennte Daten**: Häuser, Mieter, Belege und Fotos. Der erste Vermieter (der Einrichter) behält die bisherigen Daten.
+- **Master** ist ein eigener Zugang mit eigenem Benutzernamen und Passwort. Unter „Zugänge“ wählt der Haupt-Vermieter dafür die Rolle **Master**.
+- Der Master sieht die Liste aller Vermieter, legt neue an (Name, Benutzername, Start-Passwort) und kann mit **„Ansehen“** in jeden hineinschauen. In der Leiste oben steht dann „Master · sieht: …“.
+- Als normaler Vermieter sieht man nur die eigenen Daten. Mieter, Handwerker und Verwaltung legt jeder Vermieter selbst an.
+- Datensicherungen dürfen nur der Haupt-Vermieter und der Master herunterladen.
+
 ## Zugänge
 Unter **„Zugänge verwalten“** (Leiste ganz oben) legen Sie die Zugänge an:
 - **Verwaltung:** Mitarbeiter, die alles bearbeiten dürfen.

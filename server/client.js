@@ -130,6 +130,7 @@
   var ich = null;
   var bereit = (async function () {
     try { ich = await api("ich"); } catch (e) { return; }
+    if (ich && ich.rolle === "master") { location.href = "/zugaenge"; return; } // Master ohne gewählten Vermieter → Übersicht
     window.__wnKiLangsam = ich.kiArt === "lokal"; // eigene KI ohne Grafikkarte: Zusatzschritte sparen
     verbinde();
   })();
@@ -174,7 +175,7 @@
     var b = document.createElement("div"); b.className = "no-ui"; b.id = "wnSrvBar";
     b.style.cssText = "background:#0B1220;color:#9FB0C8;font:500 12px Inter,system-ui,sans-serif;padding:5px 12px;display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;border-bottom:1px solid #1E293B";
     var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
-    b.innerHTML = "<span>👤 " + esc(ich.name) + "</span>" + "<span>" + esc(ich.rolleName || "") + "</span>" + (ich.rolle === "owner" ? "<a href='/zugaenge' style='color:#93C5FD'>Zugänge verwalten</a>" : "<a href='/zugaenge' style='color:#93C5FD'>Passwort ändern</a>") +
+    b.innerHTML = "<span>👤 " + esc(ich.name) + "</span>" + "<span>" + esc(ich.master ? "Master · sieht: " + (ich.mandantName || "") : ich.rolleName || "") + "</span>" + (ich.master ? "<a href='/zugaenge' style='color:#FBBF24'>Vermieter wechseln</a>" : "") + (ich.rolle === "owner" ? "<a href='/zugaenge' style='color:#93C5FD'>Zugänge verwalten</a>" : "<a href='/zugaenge' style='color:#93C5FD'>Passwort ändern</a>") +
       "<a href='#' id='wnAbm' style='color:#93C5FD'>Abmelden</a>" + (!ich.ki && ich.rolle === "owner" ? "<span style='color:#FBBF24'>KI aus – siehe ANLEITUNG.md</span>" : "");
     document.body.insertBefore(b, document.body.firstChild);
     document.getElementById("wnAbm").onclick = async function (e) { e.preventDefault(); try { await api("logout", { method: "POST" }); } catch (x) {} zurAnmeldung(); };

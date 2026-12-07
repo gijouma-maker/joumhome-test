@@ -51,7 +51,13 @@ CREATE TABLE IF NOT EXISTS docs(col TEXT, id TEXT, data TEXT, geaendert TEXT, vo
 CREATE TABLE IF NOT EXISTS nutzer(id TEXT PRIMARY KEY, login TEXT UNIQUE, name TEXT, rolle TEXT, hash TEXT, aktiv INTEGER DEFAULT 1, angelegt TEXT);
 CREATE TABLE IF NOT EXISTS sitzungen(token TEXT PRIMARY KEY, uid TEXT, bis INTEGER);
 CREATE TABLE IF NOT EXISTS dateien(id TEXT PRIMARY KEY, typ TEXT, groesse INTEGER, von TEXT, angelegt TEXT);
-CREATE TABLE IF NOT EXISTS kilog(uid TEXT, tag TEXT, anzahl INTEGER, PRIMARY KEY(uid,tag));`);
+CREATE TABLE IF NOT EXISTS kilog(uid TEXT, tag TEXT, anzahl INTEGER, PRIMARY KEY(uid,tag));
+CREATE TABLE IF NOT EXISTS mandanten(id TEXT PRIMARY KEY, name TEXT, angelegt TEXT);`);
+/* Mandanten: mehrere Vermieter auf einem Server, jeder sieht nur seine eigenen Daten.
+   ''  = erster Vermieter (bestehende Daten bleiben unverändert). Andere: Sammlung "m_xxx~objekte" usw.
+   Rolle "master": eigener Zugang, sieht die Liste aller Vermieter und kann sich in jeden hineinschalten. */
+for (const sql of ["ALTER TABLE nutzer ADD COLUMN mandant TEXT DEFAULT ''", "ALTER TABLE sitzungen ADD COLUMN mandant TEXT", "ALTER TABLE dateien ADD COLUMN mandant TEXT DEFAULT ''"]) { try { db.exec(sql); } catch (e) {} }
+const MC = (m, col) => (m ? m + "~" + col : col);
 const Q = {
   docGet: db.prepare("SELECT data FROM docs WHERE col=? AND id=?"),
   docAll: db.prepare("SELECT id,data FROM docs WHERE col=?"),
@@ -59,7 +65,12 @@ const Q = {
   docDel: db.prepare("DELETE FROM docs WHERE col=? AND id=?"),
   nGet: db.prepare("SELECT * FROM nutzer WHERE id=?"),
   nLogin: db.prepare("SELECT * FROM nutzer WHERE login=?"),
-  nAll: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt FROM nutzer ORDER BY angelegt"),
+  nAll: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt,IFNULL(mandant,'') mandant FROM nutzer ORDER BY angelegt"),
+  nAllM: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt,IFNULL(mandant,'') mandant FROM nutzer WHERE IFNULL(mandant,'')=? AND rolle<>'master' ORDER BY angelegt"),
+  nNewM: db.prepare("INSERT INTO nutzer(id,login,name,rolle,hash,aktiv,angelegt,mandant) VALUES(?,?,?,?,?,1,?,?)"),
+  mAll: db.prepare("SELECT * FROM mandanten ORDER BY angelegt"),
+  mGet: db.prepare("SELECT * FROM mandanten WHERE id=?"),
+  mNew: db.prepare("INSERT INTO mandanten(id,name,angelegt) VALUES(?,?,?)"),
   nCount: db.prepare("SELECT COUNT(*) n FROM nutzer"),
   nNew: db.prepare("INSERT INTO nutzer(id,login,name,rolle,hash,aktiv,angelegt) VALUES(?,?,?,?,?,1,?)"),
   sGet: db.prepare("SELECT * FROM sitzungen WHERE token=?"),
@@ -67,7 +78,7 @@ const Q = {
   sDel: db.prepare("DELETE FROM sitzungen WHERE token=?"),
   sDelUid: db.prepare("DELETE FROM sitzungen WHERE uid=?"),
   sClean: db.prepare("DELETE FROM sitzungen WHERE bis<?"),
-  fNew: db.prepare("INSERT INTO dateien(id,typ,groesse,von,angelegt) VALUES(?,?,?,?,?)"),
+  fNew: db.prepare("INSERT INTO dateien(id,typ,groesse,von,angelegt,mandant) VALUES(?,?,?,?,?,?)"),
   fGet: db.prepare("SELECT * FROM dateien WHERE id=?"),
   kiGet: db.prepare("SELECT anzahl FROM kilog WHERE uid=? AND tag=?"),
   kiInc: db.prepare("INSERT INTO kilog(uid,tag,anzahl) VALUES(?,?,1) ON CONFLICT(uid,tag) DO UPDATE SET anzahl=anzahl+1"),
@@ -88,7 +99,7 @@ function regelFuer(col, id, u) {
   return REGELN[col] || REGELN[""] || { read: "owner", write: "owner" };
 }
 function darf(u, col, id, art) {
-  if (!u) return false;
+  if (!u || u.rolle === "master") return false;
   if (u.rolle === "owner") return true;
   const r = regelFuer(col, id, u); const noetig = STUFE[art === "r" ? r.read : r.write] || 3;
   return (STUFE[u.rolle] || 1) >= noetig;
@@ -109,7 +120,11 @@ function nutzerAus(req) {
   const t = cookies(req).wn_sitzung; if (!t) return null;
   const s = Q.sGet.get(t); if (!s || s.bis < Date.now()) return null;
   const u = Q.nGet.get(s.uid); if (!u || !u.aktiv) return null;
-  return { id: u.id, name: u.name, rolle: normRolle(u.rolle), login: u.login, token: t };
+  if (u.rolle === "master") { // Master: ohne Auswahl nur Übersicht, mit Auswahl wie der Vermieter dieses Mandanten
+    const m = s.mandant == null ? null : String(s.mandant);
+    return { id: u.id, name: u.name, rolle: m === null ? "master" : "owner", master: true, m: m ?? "", gewaehlt: m !== null, login: u.login, token: t };
+  }
+  return { id: u.id, name: u.name, rolle: normRolle(u.rolle), master: false, m: u.mandant || "", login: u.login, token: t };
 }
 function setzeSitzung(res, uid) {
   const t = crypto.randomBytes(32).toString("hex");
@@ -121,9 +136,9 @@ function bremse(ip) { const v = fehlVersuche.get(ip) || { n: 0, t: Date.now() };
 
 /* ---------- Live-Verbindungen (Server-Sent Events) ---------- */
 const live = new Set();
-function melde(col, id, data) {
+function melde(m, col, id, data) {
   const msg = `data: ${JSON.stringify({ col, id, data })}\n\n`;
-  for (const c of live) if (darf(c.u, col, id, "r")) { try { c.res.write(msg); } catch (e) {} }
+  for (const c of live) if (c.u.m === m && darf(c.u, col, id, "r")) { try { c.res.write(msg); } catch (e) {} }
 }
 setInterval(() => { for (const c of live) { try { c.res.write(": ping\n\n"); } catch (e) {} } }, 25e3);
 
@@ -260,7 +275,7 @@ async function api(req, res, url) {
     const d = await bodyJson(req, 1e5);
     const u = Q.nLogin.get(String(d.login || "").trim().toLowerCase());
     if (!u || !u.aktiv || !pruefPw(d.pass, u.hash)) { v.n++; fehlVersuche.set(ip, v); return json(res, 401, { fehler: "Benutzername oder Passwort falsch." }); }
-    fehlVersuche.delete(ip); setzeSitzung(res, u.id); return json(res, 200, { ok: true, rolle: normRolle(u.rolle), start: APP.start });
+    fehlVersuche.delete(ip); setzeSitzung(res, u.id); return json(res, 200, { ok: true, rolle: u.rolle === "master" ? "master" : normRolle(u.rolle), start: u.rolle === "master" ? "/zugaenge" : APP.start });
   }
 
   const u = nutzerAus(req);
@@ -268,11 +283,11 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { master: !!u.master, mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   if (p[0] === "suche" && req.method === "POST") { // Personen suchen (zum Verbinden in der App)
     if (!istTeam(u)) return json(res, 403, { fehler: "Keine Berechtigung." });
     const q = String((await bodyJson(req, 1e5)).q || "").trim().toLowerCase();
-    const l = Q.nAll.all().filter(n => n.aktiv && (!q || (n.name || "").toLowerCase().includes(q) || n.login.includes(q))).slice(0, 30);
+    const l = Q.nAllM.all(u.m).filter(n => n.aktiv && (!q || (n.name || "").toLowerCase().includes(q) || n.login.includes(q))).slice(0, 30);
     return json(res, 200, l.map(n => ({ id: n.id, name: n.name, isMe: n.id === u.id, rolle: normRolle(n.rolle) })));
   }
   if (p[0] === "passwort" && req.method === "POST") {
@@ -290,7 +305,8 @@ async function api(req, res, url) {
   /* Zugänge verwalten (nur Chef) */
   if (p[0] === "nutzer") {
     if (!istOwner(u)) return json(res, 403, { fehler: "Nur für den Inhaber." });
-    if (req.method === "GET") return json(res, 200, Q.nAll.all().map(n => ({ ...n, rolle: normRolle(n.rolle) })));
+    const darfMaster = APP.mandanten && (u.master || u.m === "");
+    if (req.method === "GET") return json(res, 200, Q.nAllM.all(u.m).map(n => ({ ...n, rolle: normRolle(n.rolle) })).concat(darfMaster ? Q.nAll.all().filter(n => n.rolle === "master").map(n => ({ ...n, rolle: "master" })) : []));
     if (req.method === "POST") {
       const d = await bodyJson(req, 1e5); const login = String(d.login || "").trim().toLowerCase();
       if (!/^[a-z0-9._@-]{3,40}$/.test(login)) return json(res, 400, { fehler: "Benutzername: 3–40 Zeichen, nur Buchstaben, Zahlen, Punkt, Strich." });
@@ -298,11 +314,13 @@ async function api(req, res, url) {
       if (Q.nLogin.get(login)) return json(res, 409, { fehler: "Diesen Benutzernamen gibt es schon." });
       let id = neueId("u_");
       if (d.uebernehmen) { if (!ID_OK.test(d.uebernehmen) || Q.nGet.get(d.uebernehmen)) return json(res, 400, { fehler: "Diese Person hat schon einen Zugang." }); id = d.uebernehmen; }
-      Q.nNew.run(id, login, String(d.name || login).trim(), ROLLEN.includes(d.rolle) ? d.rolle : "admin", hashPw(d.pass), jetzt());
+      const rolle = d.rolle === "master" && darfMaster ? "master" : ROLLEN.includes(d.rolle) ? d.rolle : "admin";
+      Q.nNewM.run(id, login, String(d.name || login).trim(), rolle, hashPw(d.pass), jetzt(), rolle === "master" ? "" : u.m);
       return json(res, 200, { ok: true, id });
     }
     if (req.method === "PATCH" && p[1]) {
       const d = await bodyJson(req, 1e5); const n = Q.nGet.get(p[1]); if (!n) return json(res, 404, { fehler: "Unbekannt." });
+      if (n.rolle === "master" ? !darfMaster : (n.mandant || "") !== u.m) return json(res, 403, { fehler: "Keine Berechtigung." });
       if (p[1] === u.id && (d.aktiv === false || (d.rolle && d.rolle !== "owner"))) return json(res, 400, { fehler: "Den eigenen Inhaber-Zugang kann man nicht sperren." });
       if (d.name) db.prepare("UPDATE nutzer SET name=? WHERE id=?").run(String(d.name).trim(), p[1]);
       if (d.rolle && ROLLEN.includes(d.rolle)) db.prepare("UPDATE nutzer SET rolle=? WHERE id=?").run(d.rolle, p[1]);
@@ -314,7 +332,7 @@ async function api(req, res, url) {
 
   /* Sicherungen (nur Inhaber) */
   if (p[0] === "sicherung") {
-    if (!istOwner(u)) return json(res, 403, { fehler: "Nur für den Inhaber." });
+    if (!(u.master || (istOwner(u) && u.m === ""))) return json(res, 403, { fehler: "Nur für den Haupt-Vermieter oder Master." });
     if (req.method === "POST") { const z = sichern("hand"); return z ? json(res, 200, { ok: true, datei: path.basename(z) }) : json(res, 500, { fehler: "Sicherung fehlgeschlagen" }); }
     const liste = fs.readdirSync(SICH).filter(f => /^app-.*\.db$/.test(f)).sort().reverse();
     if (p[1] === "herunterladen") {
@@ -328,7 +346,7 @@ async function api(req, res, url) {
   if (p[0] === "ohnezugang" && req.method === "GET") {
     if (!istOwner(u)) return json(res, 403, { fehler: "Nur für den Inhaber." });
     const l = [], schon = new Set();
-    for (const qq of APP.personen || []) for (const z of Q.docAll.all(qq.col)) {
+    for (const qq of APP.personen || []) for (const z of Q.docAll.all(MC(u.m, qq.col))) {
       const d = JSON.parse(z.data); const id = qq.id === "$id" ? z.id : d[qq.id];
       if (!id || typeof id !== "string" || schon.has(id) || Q.nGet.get(id)) continue;
       schon.add(id); l.push({ id, name: d[qq.name || "name"] || d.userName || id, rolle: qq.rolle || "admin", art: qq.art || "" });
@@ -348,24 +366,25 @@ async function api(req, res, url) {
       if (d.chefId && d.chefId !== u.id && ID_OK.test(d.chefId) && !Q.nGet.get(d.chefId)) { // eigener Chef-Zugang übernimmt die alte Chef-ID
         db.prepare("UPDATE nutzer SET id=? WHERE id=?").run(d.chefId, u.id);
         db.prepare("UPDATE sitzungen SET uid=? WHERE uid=?").run(d.chefId, u.id);
-        for (const c of APP.eigeneDokumente || []) Q.docDel.run(c, u.id);
+        for (const c of APP.eigeneDokumente || []) Q.docDel.run(MC(u.m, c), u.id);
       }
       for (const [col, o] of Object.entries(d.daten)) {
         if (!COL_OK.test(col) || !o || typeof o !== "object") continue;
-        for (const [id, data] of Object.entries(o)) if (ID_OK.test(id) && data && typeof data === "object") { Q.docSet.run(col, id, JSON.stringify(data), jetzt(), "import"); docs++; }
+        for (const [id, data] of Object.entries(o)) if (ID_OK.test(id) && data && typeof data === "object") { Q.docSet.run(MC(u.m, col), id, JSON.stringify(data), jetzt(), "import"); docs++; }
       }
       db.exec("COMMIT");
     } catch (e) { db.exec("ROLLBACK"); throw e; }
     for (const [id, f] of Object.entries(d.dateien || {})) {
       if (!DATEI_OK.test(id) || !f?.data || Q.fGet.get(id)) continue;
       const b = Buffer.from(f.data, "base64"); fs.writeFileSync(path.join(CFG.daten, "dateien", id), b);
-      Q.fNew.run(id, String(f.typ || "application/octet-stream").slice(0, 100), b.length, "import", jetzt()); dateien++;
+      Q.fNew.run(id, String(f.typ || "application/octet-stream").slice(0, 100), b.length, "import", jetzt(), u.m); dateien++;
     }
     return json(res, 200, { ok: true, docs, dateien });
   }
 
   /* Live-Änderungen */
   if (p[0] === "live") {
+    if (u.rolle === "master") return json(res, 403, { fehler: "Bitte zuerst einen Vermieter wählen." });
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" });
     res.write("retry: 3000\n\n");
     const c = { u, res }; live.add(c); req.on("close", () => live.delete(c)); return;
@@ -375,8 +394,8 @@ async function api(req, res, url) {
   if (p[0] === "col" && req.method === "GET") {
     const col = p[1]; if (!COL_OK.test(col)) return json(res, 400, { fehler: "?" });
     const o = {};
-    if (darf(u, col, null, "r")) { for (const z of Q.docAll.all(col)) o[z.id] = JSON.parse(z.data); }
-    else if (darf(u, col, u.id, "r")) { const z = Q.docGet.get(col, u.id); if (z) o[u.id] = JSON.parse(z.data); }
+    if (darf(u, col, null, "r")) { for (const z of Q.docAll.all(MC(u.m, col))) o[z.id] = JSON.parse(z.data); }
+    else if (darf(u, col, u.id, "r")) { const z = Q.docGet.get(MC(u.m, col), u.id); if (z) o[u.id] = JSON.parse(z.data); }
     else return json(res, 403, { fehler: "Keine Berechtigung." });
     return json(res, 200, o);
   }
@@ -385,14 +404,14 @@ async function api(req, res, url) {
     if (!COL_OK.test(col) || !ID_OK.test(id || "")) return json(res, 400, { fehler: "?" });
     if (req.method === "GET") {
       if (!darf(u, col, id, "r")) return json(res, 403, { fehler: "Keine Berechtigung." });
-      const z = Q.docGet.get(col, id); return json(res, 200, { exists: !!z, data: z ? JSON.parse(z.data) : null });
+      const z = Q.docGet.get(MC(u.m, col), id); return json(res, 200, { exists: !!z, data: z ? JSON.parse(z.data) : null });
     }
     if (!darf(u, col, id, "w")) return json(res, 403, { fehler: "Keine Berechtigung." });
-    if (req.method === "DELETE") { Q.docDel.run(col, id); melde(col, id, null); return json(res, 200, { ok: true }); }
+    if (req.method === "DELETE") { Q.docDel.run(MC(u.m, col), id); melde(u.m, col, id, null); return json(res, 200, { ok: true }); }
     const d = await bodyJson(req, 8e6);
     let neu = d.data && typeof d.data === "object" ? d.data : {};
-    if (req.method === "PATCH") { const alt = Q.docGet.get(col, id); neu = mergeTief(alt ? JSON.parse(alt.data) : {}, neu); }
-    Q.docSet.run(col, id, JSON.stringify(neu), jetzt(), u.id); melde(col, id, neu);
+    if (req.method === "PATCH") { const alt = Q.docGet.get(MC(u.m, col), id); neu = mergeTief(alt ? JSON.parse(alt.data) : {}, neu); }
+    Q.docSet.run(MC(u.m, col), id, JSON.stringify(neu), jetzt(), u.id); melde(u.m, col, id, neu);
     return json(res, 200, { ok: true });
   }
 
@@ -403,17 +422,52 @@ async function api(req, res, url) {
       const wunsch = url.searchParams.get("id"); // beim Umzug die alte Datei-ID behalten
       if (wunsch && istOwner(u) && DATEI_OK.test(wunsch)) { if (Q.fGet.get(wunsch)) return json(res, 200, { id: wunsch, schon: true }); id = wunsch; }
       const typ = String(req.headers["content-type"] || "application/octet-stream").slice(0, 100);
-      fs.writeFileSync(path.join(CFG.daten, "dateien", id), b); Q.fNew.run(id, typ, b.length, u.id, jetzt());
+      if (u.rolle === "master") return json(res, 403, { fehler: "Bitte zuerst einen Vermieter wählen." });
+      fs.writeFileSync(path.join(CFG.daten, "dateien", id), b); Q.fNew.run(id, typ, b.length, u.id, jetzt(), u.m);
       return json(res, 200, { id, url: "/api/datei/" + id });
     }
     if (req.method === "DELETE" && p[1]) {
-      const f = DATEI_OK.test(p[1]) && Q.fGet.get(p[1]); if (!f) return json(res, 200, { ok: true });
+      const f = DATEI_OK.test(p[1]) && Q.fGet.get(p[1]); if (!f || (f.mandant || "") !== u.m) return json(res, 200, { ok: true });
       if (!istTeam(u) && f.von !== u.id) return json(res, 403, { fehler: "Keine Berechtigung." });
       try { fs.renameSync(path.join(CFG.daten, "dateien", f.id), path.join(PAPIERKORB, f.id)); } catch (e) {} db.prepare("DELETE FROM dateien WHERE id=?").run(f.id); return json(res, 200, { ok: true });
     }
     if (req.method === "GET" && p[1]) {
-      const f = DATEI_OK.test(p[1]) && Q.fGet.get(p[1]); if (!f) return json(res, 404, { fehler: "Nicht gefunden" });
+      const f = DATEI_OK.test(p[1]) && Q.fGet.get(p[1]); if (!f || (f.mandant || "") !== u.m) return json(res, 404, { fehler: "Nicht gefunden" });
       return datei(res, path.join(CFG.daten, "dateien", f.id), { "Content-Type": f.typ, "Cache-Control": "private, max-age=31536000, immutable" });
+    }
+  }
+
+  /* Mandanten (nur Master) */
+  if (p[0] === "mandanten" || p[0] === "mandant-wahl") {
+    if (!APP.mandanten || !u.master) return json(res, 403, { fehler: "Nur für den Master." });
+    if (p[0] === "mandant-wahl" && req.method === "POST") {
+      const d = await bodyJson(req, 1e4); const id = d.id === null || d.id === undefined ? null : String(d.id);
+      if (id !== null && id !== "" && !Q.mGet.get(id)) return json(res, 404, { fehler: "Unbekannter Vermieter." });
+      db.prepare("UPDATE sitzungen SET mandant=? WHERE token=?").run(id, u.token);
+      return json(res, 200, { ok: true, start: id === null ? "/zugaenge" : APP.start });
+    }
+    if (req.method === "GET") {
+      const zahl = m => db.prepare(m ? "SELECT COUNT(*) n FROM docs WHERE col LIKE ?" : "SELECT COUNT(*) n FROM docs WHERE col NOT LIKE '%~%'").get(...(m ? [m + "~%"] : [])).n;
+      const inhaber = m => Q.nAllM.all(m).filter(n => n.rolle === "owner").map(n => n.name + " (" + n.login + ")");
+      const l = [{ id: "", name: mandantName(""), inhaber: inhaber(""), eintraege: zahl(""), zugaenge: Q.nAllM.all("").length }]
+        .concat(Q.mAll.all().map(x => ({ id: x.id, name: x.name, inhaber: inhaber(x.id), eintraege: zahl(x.id), zugaenge: Q.nAllM.all(x.id).length })));
+      return json(res, 200, l);
+    }
+    if (req.method === "POST") {
+      const d = await bodyJson(req, 1e5); const login = String(d.login || "").trim().toLowerCase(), name = String(d.name || "").trim();
+      if (!name) return json(res, 400, { fehler: "Bitte einen Namen für den Vermieter eintragen." });
+      if (!/^[a-z0-9._@-]{3,40}$/.test(login)) return json(res, 400, { fehler: "Benutzername: 3–40 Zeichen, nur Buchstaben, Zahlen, Punkt, Strich." });
+      if (String(d.pass || "").length < 8) return json(res, 400, { fehler: "Passwort: mindestens 8 Zeichen." });
+      if (Q.nLogin.get(login)) return json(res, 409, { fehler: "Diesen Benutzernamen gibt es schon." });
+      const mid = neueId("m_"); Q.mNew.run(mid, name, jetzt());
+      const id = neueId("u_"); Q.nNewM.run(id, login, String(d.person || name).trim(), "owner", hashPw(d.pass), jetzt(), mid);
+      return json(res, 200, { ok: true, id: mid });
+    }
+    if (req.method === "PATCH" && p[1] !== undefined) {
+      const d = await bodyJson(req, 1e4); const name = String(d.name || "").trim(); if (!name) return json(res, 400, { fehler: "Name fehlt." });
+      if (p[1] === "" || p[1] === "haupt") { Q.docSet.run("_mandant", "haupt", JSON.stringify({ name }), jetzt(), u.id); return json(res, 200, { ok: true }); }
+      if (!Q.mGet.get(p[1])) return json(res, 404, { fehler: "Unbekannt." });
+      db.prepare("UPDATE mandanten SET name=? WHERE id=?").run(name, p[1]); return json(res, 200, { ok: true });
     }
   }
 
@@ -459,6 +513,11 @@ async function api(req, res, url) {
     } catch (e) { return json(res, e.status || 500, { fehler: e.message, code: e.code || "fehler" }); }
   }
   return json(res, 404, { fehler: "Unbekannte Adresse" });
+}
+function mandantName(m) {
+  if (m) return Q.mGet.get(m)?.name || m;
+  const z = Q.docGet.get("_mandant", "haupt"); if (z) { try { return JSON.parse(z.data).name || "Haupt-Vermieter"; } catch (e) {} }
+  return "Haupt-Vermieter";
 }
 function leseKiJson(t) { t = String(t || "").replace(/```(?:json)?/g, "").trim(); try { return JSON.parse(t); } catch (e) {} const a = t.indexOf("{"), b = t.lastIndexOf("}"); if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) {} } return null; }
 function jpegGroesse(b) { // Breite/Höhe aus dem JPEG-Kopf lesen (SOF-Marker)

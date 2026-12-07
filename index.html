@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JoumHome</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="JoumHome">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&family=Inter:wght@400;600&family=DM+Serif+Display&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
@@ -486,12 +494,37 @@ html[data-theme="papier"] nav.tabs button[aria-current="page"],html[data-theme="
 .skel .sk-h{height:34px;width:60%}.skel .sk-c{height:120px}.skel .sk-r{height:64px}
 @keyframes skel{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.skel i{animation:none}}
+
+/* ===== Marke (07.12.2026): Startbild, Schriftzug, Seitentitel ===== */
+@font-face{font-family:JHMarcellus;font-weight:400;font-display:block;src:url(brand-marcellus-400.woff2) format('woff2')}
+@font-face{font-family:JHJost;font-weight:300;font-display:block;src:url(brand-jost-300.woff2) format('woff2')}
+#jhSplash{position:fixed;inset:0;z-index:9999;background:#000;color:#f4f4f4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;transition:opacity .5s ease}
+#jhSplash img{width:120px;height:120px;border-radius:28px;animation:jhLogoIn .7s cubic-bezier(.23,1,.32,1) both}
+#jhSplash svg{width:min(88vw,440px);height:auto;animation:jhWordIn .8s .25s cubic-bezier(.23,1,.32,1) both}
+#jhSplash .sp-top,#jhSplash .sp-bot{font-family:JHJost,system-ui,sans-serif;font-weight:300;text-align:center;min-height:1px;opacity:0;transition:opacity .35s ease}
+#jhSplash .sp-top{font-size:15px;letter-spacing:4px;line-height:1.7}#jhSplash .sp-top span{display:block;font-size:21px;letter-spacing:2px}
+#jhSplash .sp-bot{font-size:14px;letter-spacing:2px;color:#bbb}
+#jhSplash.who .sp-top,#jhSplash.who .sp-bot{opacity:1}
+#jhSplash.hide{opacity:0;pointer-events:none}
+@keyframes jhLogoIn{from{opacity:0;transform:scale(.86)}}
+@keyframes jhWordIn{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){#jhSplash img,#jhSplash svg{animation:none}}
+.top-in .t #title,.top-in .t #subtitle{display:none}
+.top-in .jhWm{height:40px;width:auto;max-width:100%;color:var(--ink);display:block}
+.pgTitle{font-size:22px;font-weight:600;margin:0 0 2px;letter-spacing:-.01em}
 </style>
 </head>
 <body>
+<div id="jhSplash" aria-hidden="true"><div class="sp-top" id="spTop"></div><img src="logo-mark-orig.png" alt="" width="120" height="120"><svg viewBox="20 20 480 96"><line x1="20" y1="60" x2="86" y2="60" stroke="currentColor" stroke-width="1.4"/><line x1="434" y1="60" x2="500" y2="60" stroke="currentColor" stroke-width="1.4"/><text x="260" y="72" text-anchor="middle" font-family="JHMarcellus" font-size="40" letter-spacing="12" fill="currentColor">JOUMHOME</text><text x="260" y="102" text-anchor="middle" font-family="JHJost" font-weight="300" font-size="11" letter-spacing="7" fill="currentColor">SMART · SICHER · DIGITAL</text></svg><div class="sp-bot" id="spBot"></div></div>
+<script>(function(){var t0=Date.now(),n=0;function esc(x){return String(x||"").replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function fin(){var sp=document.getElementById("jhSplash");if(!sp)return;try{var S=(typeof st!=="undefined")?st:null;if(S&&S.loaded){var top="",bot="";if(typeof isTenant==="function"&&isTenant()){var p=typeof pm==="function"?pm():null;if(p){var w=p.wohnung||{};top="WILLKOMMEN ZUHAUSE"+((w.objekt||w.lage)?'<span>'+esc([w.objekt||w.adresse,w.lage].filter(Boolean).join(" · "))+'</span>':"");var vn=String(p.name||"").split(" ")[0];if(vn)bot="Hallo "+esc(vn);}}else{var nm=(S.cfg&&S.cfg.name)||"";var v=String(nm).split(" ")[0];if(v)bot="Hallo "+esc(v);}
+document.getElementById("spTop").innerHTML=top;document.getElementById("spBot").innerHTML=bot;if(top||bot)sp.classList.add("who");}}catch(e){}
+var w=Math.max((sp.classList.contains("who")?1100:0),1400-(Date.now()-t0));setTimeout(function(){sp.classList.add("hide");setTimeout(function(){sp.remove()},600)},w)}
+var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45){clearInterval(iv);fin()}},100)})();</script>
+
 <header class="top"><div class="top-in">
   <span class="brand-tile" data-act="tab" data-tab="start" role="button" aria-label="JoumHome Start"><img src="logo-mark-orig.png" alt="JoumHome"></span>
-  <div class="t"><h1 id="title">Hausverwaltung</h1><small id="subtitle">Objekte, Mieter und Ausgaben</small></div>
+  <div class="t"><h1 id="title">Hausverwaltung</h1><small id="subtitle">Objekte, Mieter und Ausgaben</small><svg class="jhWm" viewBox="40 22 440 92" role="img" aria-label="JoumHome – Smart, sicher, digital"><text x="260" y="72" text-anchor="middle" font-family="JHMarcellus" font-size="40" letter-spacing="12" fill="currentColor">JOUMHOME</text><text x="260" y="102" text-anchor="middle" font-family="JHJost" font-weight="300" font-size="10.5" letter-spacing="6" fill="currentColor">SMART · SICHER · DIGITAL</text></svg></div>
   <button class="icon-btn help-btn" id="helpBtn" aria-label="Hilfe-Hinweise an/aus" data-hint="Hilfe-Hinweise ein- oder ausschalten. Halte eine Funktion gedrückt, um ihre Erklärung zu sehen.">?</button>
   <button class="icon-btn" id="ttsBtn" aria-label="Sprachhilfe" data-hint="Sprachhilfe: an/aus, männliche oder weibliche Stimme und Geschwindigkeit wählen."><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
   <select id="langSel" aria-label="Sprache" data-notr></select>
@@ -3154,7 +3187,7 @@ function jhFooter(d){
     d.setTextColor(0); d.setDrawColor(0); }
   d.setPage(cur);
 }
-function jhLogo(d,x=172,y=10,w=16,h=18.3){ if(!st.logoDu) return; try{ const W=d.internal.pageSize.getWidth(); const big=y>=14; const lw=big?16:10.5, lh=big?18.3:12, ly=big?10:2.5; d.addImage(st.logoDu,"PNG",(W-lw)/2,ly,lw,lh); (d.__logoPages=d.__logoPages||new Set()).add(d.getCurrentPageInfo().pageNumber); }catch(e){} }
+function jhLogo(d,x=172,y=10,w=16,h=18.3){ if(!st.logoDu) return; try{ const W=d.internal.pageSize.getWidth(); const big=y>=14, wm=big&&!d.__wmDone&&st.brM&&st.brJ; const lw=big?(wm?12:16):10.5, lh=big?(wm?13.7:18.3):12, ly=big?(wm?6:10):2.5; d.addImage(st.logoDu,"PNG",(W-lw)/2,ly,lw,lh); if(wm){ try{ d.__wmDone=true; const f=d.getFont(), fs=d.getFontSize(), tc=d.getTextColor(); if(!d.__brAdded){ d.addFileToVFS("JHM.ttf",st.brM); d.addFont("JHM.ttf","JHMarcellus","normal"); d.addFileToVFS("JHJ.ttf",st.brJ); d.addFont("JHJ.ttf","JHJost","normal"); d.__brAdded=true; } const put=(t,font,size,cs,yy)=>{ d.setFont(font,"normal"); d.setFontSize(size); const tw=d.getTextWidth(t)+cs*(t.length-1); d.text(t,(W-tw)/2,yy,{charSpace:cs}); }; d.setTextColor(17); put("JOUMHOME","JHMarcellus",15,2.4,26.5); d.setTextColor(70); put("SMART · SICHER · DIGITAL","JHJost",6.5,1.6,31); d.setFont(f.fontName,f.fontStyle); d.setFontSize(fs); d.setTextColor(tc); }catch(e){ console.warn("Schriftzug",e); } } (d.__logoPages=d.__logoPages||new Set()).add(d.getCurrentPageInfo().pageNumber); }catch(e){} }
 (function(){ const NS=window.jspdf, J=NS&&NS.jsPDF; if(!J||J.__jhLogoHook) return;
   const WIN=/[^\u0000-\u00FF\u20AC\u2013\u2014\u2018\u2019\u201A\u201C\u201D\u201E\u2020\u2021\u2022\u2026\u2030\u2039\u203A\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2122]/;
   function uniReady(d){ if(d.__uni!==undefined) return d.__uni; d.__uni=false; try{ if(st.uniF){ d.addFileToVFS("JHUni.ttf",st.uniF); d.addFont("JHUni.ttf","JHUni","normal"); if(st.uniFB){ d.addFileToVFS("JHUniB.ttf",st.uniFB); d.addFont("JHUniB.ttf","JHUni","bold"); } d.__uni=true; } }catch(e){ console.warn("Schrift",e); } return d.__uni; }
@@ -3398,6 +3431,7 @@ function vStart(){
   <div><div class="small">${esc(fmtDate(today()))} · ${esc(ROLE_LABEL[st.role])}</div><h1 style="font-size:28px">${esc(gruss)}${vn?", "+esc(vn):""}</h1></div>
   ${bewertungBlock()}
   
+  ${typeof liveTile==="function"?liveTile():""}
   <div class="quick">
     <button data-act="scanBeleg">${IC.beleg}Beleg scannen</button>
     <button data-act="scanVertrag">${IC.vertrag}Vertrag scannen</button>
@@ -5336,6 +5370,8 @@ async function umzugExport(){
 setLang(st.lang);
 const b64ab=ab=>{ const u=new Uint8Array(ab); let s=""; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); };
 fetch("font-uni.ttf").then(r=>r.ok?r.arrayBuffer():null).then(ab=>{ if(ab) st.uniF=b64ab(ab); }).catch(()=>{});
+fetch("brand-marcellus.ttf").then(r=>r.ok?r.arrayBuffer():null).then(ab=>{ if(ab) st.brM=b64ab(ab); }).catch(()=>{});
+fetch("brand-jost.ttf").then(r=>r.ok?r.arrayBuffer():null).then(ab=>{ if(ab) st.brJ=b64ab(ab); }).catch(()=>{});
 fetch("font-uni-bold.ttf").then(r=>r.ok?r.arrayBuffer():null).then(ab=>{ if(ab) st.uniFB=b64ab(ab); }).catch(()=>{});
 fetch("logo-mark-dark.png").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDataUrl(b)).then(du=>{ if(du) st.logoDu=du; }).catch(()=>{});
 (async()=>{

@@ -1215,6 +1215,16 @@ ACT.wlZeig=d=>{ const m=st.data.mieter[d.id]; if(m) wlShowKey(m,"WLAN-Zugang"); 
   ["vcFab","kiFab"].forEach(id=>{ const b=document.getElementById(id); if(!b) return; if(on&&b.parentNode!==sin) sin.appendChild(b); else if(!on&&b.parentNode===sin) document.body.appendChild(b); }); }
   const mo=new MutationObserver(place); mo.observe(document.body,{attributes:true,attributeFilter:["class"],childList:true}); document.addEventListener("DOMContentLoaded",place); setTimeout(place,500); setTimeout(place,2500); })();
 
+/* Marke: Seitentitel unter der Kopfzeile, "Haus live" (JoumLive) nur für den Master */
+(function(){ function put(){ const m=document.querySelector("main"); const t=document.getElementById("title"); if(!m||!t) return; let h=m.querySelector(":scope > .pgTitle"); const txt=t.textContent.trim(); const show=!(st.tab==="start")&&!!txt;
+   if(!show){ if(h) h.remove(); return; } if(!h){ h=document.createElement("h2"); h.className="pgTitle"; m.prepend(h); } if(h.textContent!==txt) h.textContent=txt; }
+  let mo; const watch=()=>{ const m=document.querySelector("main"), t=document.getElementById("title"); if(m) mo.observe(m,{childList:true}); if(t) mo.observe(t,{childList:true,characterData:true,subtree:true}); };
+  mo=new MutationObserver(()=>{ mo.disconnect(); try{ put(); }finally{ watch(); } });
+  setTimeout(()=>{ watch(); put(); },200); })();
+const JOUMLIVE_URL="https://claude.ai/artifact/FEnRxaG1t97bhsKL2G7uPX";
+function liveTile(){ if(st.role!=="master"||isTenant()) return "";
+  return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><div class="spread"><h3>Haus live</h3><span class="pill">JoumLive</span></div><div class="small">Licht, Heizung und Szenen deines eigenen Hauses. Nur für dich sichtbar.</div><div class="row"><a class="btn sm pri" href="${JOUMLIVE_URL}" target="_blank" rel="noopener">JoumLive öffnen</a></div></section>`; }
+
 /* öffentlich für index.html */
 /* =========================================================
    Messgeräte-Ankündigung an alle Wohnungen (§ 4 Abs. 2 HeizkostenV)
@@ -1312,7 +1322,7 @@ Object.assign(ACT,{
     $("#hz_ok").onclick=async()=>{ x.zugang=val("hz_d")||x.zugang; const wd=val("hz_w"); if(wd){ x.wid=true; x.widDatum=wd; } A.ergebnisGesehen=""; await hkvSave(d.o,A); closeSheet(); toast("Gespeichert"); render(); }; }
 });
 
-Object.assign(window,{vFin_sepa,vFin_export,vFin_wert,vVerlauf,ibanOk,sepaXml,vWlan,wlKey,wlVlan,wlSsid,wlSsidVorschlag,wlSysOf,wlBriefFelder,wlTile,wlPortal,wlAttention,belegZuordnung,belegTicketListe,vNK,vWartung,vBegehung,vMietanp,vAnlV,vRendite,kiSchaden,mieterExtra,extraAttention:(att)=>{ extraAttention(att); try{ extraAttention2(att); }catch(e){ console.warn(e); } try{ wlAttention(att); }catch(e){ console.warn(e); } try{ hkvAttention(att); }catch(e){ console.warn(e); } },bwBox,postSheet,nkCalc,zahlTrend,mietCalc,anlvCalc,dsSheet,bkSheet,fristenSheet});
+Object.assign(window,{liveTile,vFin_sepa,vFin_export,vFin_wert,vVerlauf,ibanOk,sepaXml,vWlan,wlKey,wlVlan,wlSsid,wlSsidVorschlag,wlSysOf,wlBriefFelder,wlTile,wlPortal,wlAttention,belegZuordnung,belegTicketListe,vNK,vWartung,vBegehung,vMietanp,vAnlV,vRendite,kiSchaden,mieterExtra,extraAttention:(att)=>{ extraAttention(att); try{ extraAttention2(att); }catch(e){ console.warn(e); } try{ wlAttention(att); }catch(e){ console.warn(e); } try{ hkvAttention(att); }catch(e){ console.warn(e); } },bwBox,postSheet,nkCalc,zahlTrend,mietCalc,anlvCalc,dsSheet,bkSheet,fristenSheet});
 })();
 
 /* =========================================================

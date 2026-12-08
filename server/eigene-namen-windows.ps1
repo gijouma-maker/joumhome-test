@@ -21,7 +21,7 @@ $ok = @{}
 foreach ($n in $Namen) {
   $h = $n.Host
   $dir = Join-Path $Basis "ts\$h"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  $pipe = "\\.\pipe\joum-ts-$h"
+  $pipe = "\\.\pipe\ProtectedPrefix\Administrators\joum-ts-$h"  # Windows verlangt diesen geschützten Bereich
   Write-Host ""; Write-Host "== $($n.App) bekommt den Namen '$h' ==" -ForegroundColor Cyan
 
   # eigener Tailscale-Dienst nur für diese App (ohne zweite Netzwerkkarte)
@@ -39,13 +39,19 @@ foreach ($n in $Namen) {
   $aktion = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$vbs`""
   $ausloeser = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
   $einst = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
-  Register-ScheduledTask -TaskName "Joum-ts-$h" -Action $aktion -Trigger $ausloeser -Settings $einst -Force | Out-Null
+  $wer = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+  Register-ScheduledTask -TaskName "Joum-ts-$h" -Action $aktion -Trigger $ausloeser -Settings $einst -Principal $wer -Force | Out-Null
+  Stop-ScheduledTask -TaskName "Joum-ts-$h" -ErrorAction SilentlyContinue
+  Remove-Item "$Basis\ts-$h.log" -Force -ErrorAction SilentlyContinue
   Start-ScheduledTask -TaskName "Joum-ts-$h"
   # warten, bis der eigene Tailscale-Dienst bereit ist (bis 40 s)
   $bereit = $false
   for ($i = 0; $i -lt 40 -and -not $bereit; $i++) {
     Start-Sleep 1
-    try { $bereit = [System.IO.Directory]::GetFiles("\\.\pipe\") -contains "\\.\pipe\joum-ts-$h" } catch {}
+    $alt = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    $aus = (& "$TS\tailscale.exe" --socket="$pipe" status 2>&1 | Out-String)
+    $ErrorActionPreference = $alt
+    $bereit = ($aus -notmatch "failed to connect|cannot find")
   }
   if (-not $bereit) {
     Write-Host "Der Tailscale-Dienst fuer '$h' startet nicht. Bitte ein Foto von diesem Fenster an Claude schicken:" -ForegroundColor Yellow

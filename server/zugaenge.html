@@ -11,7 +11,7 @@ button{padding:11px 14px;border:0;border-radius:10px;background:#2563EB;color:#f
 .z{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #1E293B}.z:first-child{border-top:0}
 .s{color:#9FB0C8;font-size:12.5px}.m{font-size:13.5px;margin-top:8px;min-height:18px}.ok{color:#86EFAC}.f{color:#FCA5A5}.aus{opacity:.5}
 </style></head><body><main>
-<a href="/" id="zur">← zurück zur App</a>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><a href="/" id="zur">← zurück zur App</a><span id="zurM" class="s" hidden>👇 Unten bei einem Vermieter „Ansehen“ tippen, dann öffnet sich die App.</span><button class="g" id="abm" style="margin-top:0">Abmelden</button></div>
 <h1>Zugänge</h1>
 <div id="master" hidden>
   <div class="k"><h2>Master · alle Vermieter</h2><div class="s" id="mak"></div><div id="ml">…</div>
@@ -66,7 +66,8 @@ nu.onchange=()=>{const o=nu.selectedOptions[0];if(o&&o.dataset.r)nr.value=o.data
 (async()=>{ich=await api("ich");document.title="Zugänge · "+ich.app;zur.href=ich.start||"/";nr.innerHTML=(ich.zugangsRollen||[]).map(r=>`<option value="${r}">${esc((ich.rollen||{})[r]||r)}</option>`).join("");if(!ich.importKarte)wnImp.hidden=true;if(ich.mandanten&&(ich.master||ich.mandant==="")&&ich.rolle!=="interact")nr.insertAdjacentHTML("beforeend",'<option value="master">Master (sieht alle Vermieter, eigenes Passwort)</option>');
  if(ich.master){document.getElementById("master").hidden=false;master()}
  if(ich.rolle==="owner"){document.getElementById("chef").hidden=false;liste();if(ich.master&&ich.gewaehlt)document.querySelector("#chef h2").textContent="Neuer Zugang für "+ich.mandantName}
- if(ich.rolle==="master")zur.hidden=true})();
+ if(ich.rolle==="master"){zur.hidden=true;zurM.hidden=false}})();
+abm.onclick=async()=>{try{await api("logout",{method:"POST"})}catch(e){}location.href="/anmelden"};
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
   try{
     if(b.id==="nb"){await api("nutzer",{method:"POST",body:JSON.stringify({name:nn.value,login:nl.value,pass:np.value,rolle:nr.value,uebernehmen:nu.value||undefined})});msg("nm","Zugang angelegt: "+nl.value.trim().toLowerCase(),1);nn.value=nl.value=np.value="";liste()}

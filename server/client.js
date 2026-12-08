@@ -132,6 +132,7 @@ try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js
   var ich = null;
   var bereit = (async function () {
     try { ich = await api("ich"); } catch (e) { return; }
+    window.__wnIch = ich; // angemeldete Person (Begrüßung mit eigenem Namen)
     if (ich && ich.rolle === "master") { location.href = "/zugaenge"; return; } // Master ohne gewählten Vermieter → Übersicht
     window.__wnKiLangsam = ich.kiArt === "lokal"; // eigene KI ohne Grafikkarte: Zusatzschritte sparen
     verbinde();

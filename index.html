@@ -647,6 +647,7 @@ function openFuncs(){
   ${typeof markeRow==="function"?markeRow():""}
   ${typeof fixRow==="function"?fixRow():""}
   ${typeof gerRow==="function"?gerRow():""}
+  ${typeof lernRow==="function"?lernRow():""}
   <div class="fn-lab">Anzeige</div>
   <div class="fn-group">
     <button class="fn-row" data-act="toggleBig" aria-pressed="${!!st.big}"><span class="tx"><b>Größere Schrift</b><small>Alles etwas größer lesen</small></span><span class="sw" aria-hidden="true"></span></button>
@@ -2455,7 +2456,7 @@ function vFinHub(){
   <section class="card stx">${!hat("steuer")?`<div class="stx-big"><span class="small">Ergebnis Vermietung ${esc(y)}</span><div>${esc(eur(os.reduce((s,o)=>s+steuerCalc(o.id,y,true).erg,0)))}</div><span class="small">${PKLOCK} Steuerersparnis in Euro: Premium oder Steuer-Plus</span></div>`:`<div class="stx-big"><span class="small">${B?`Deine Vermietung ${B.effekt>=0?"spart dir":"kostet dich"} ${esc(y)} ca.`:`Deine Häuser sparen dir ${esc(y)} ca.`}</span><div>${esc(eur(B?Math.abs(B.effekt):ges))}</div><span class="small">Steuern${B?(B.einbeh?` · voraussichtlich ${B.erstattung>=0?"Erstattung":"Nachzahlung"} ${esc(eur(Math.abs(B.erstattung)))}`:""):" (geschätzt – Gehalt hochladen für genaue Zahl)"}</span></div>`}
   <div class="kpis"><div class="kpi"><div class="v">${eur(ein)}</div><div class="l">Mieteinnahmen ${esc(y)}</div></div><div class="kpi"><div class="v">${eur(aus)}</div><div class="l">Ausgaben ${esc(y)}</div></div><div class="kpi ${cf<0?"bad":""}"><div class="v">${cf>=0?"+":"−"}${eur(Math.abs(cf))}</div><div class="l">Cashflow / Monat</div></div><div class="kpi"><div class="v">${os.filter(o=>o.kauf?.kaufpreis).length}/${os.length}</div><div class="l">Kaufdaten erfasst</div></div></div></section>
   <div class="quick">
-    <button data-act="scanBeleg">${IC.beleg}Beleg scannen</button>
+    <button data-act="scanBeleg">${IC.beleg}Beleg scannen</button><button data-act="stapelOpen">${IC.beleg}Viele Bons</button>
     <button data-act="scanKauf">${IC.vertrag}Kaufvertrag</button>
     ${st.role==="master"?`<button data-act="ekScan" data-p="ich">${FSVG.lohn}Gehalt hochladen</button>`:""}
     <button data-act="finKosten">${FSVG.kredit}Kredit & Kosten</button>
@@ -3043,6 +3044,7 @@ async function saveForm(){
     if(form.extra&&form.col==="ausgaben"){ const P=form.extra.positionen||[]; Object.assign(data,{positionen:P.map(({korr,...p})=>p),bonGesamt:form.extra.bonGesamt??null,mwstBon:form.extra.mwstBon??null,privatAbzug:posCalc(P,form.extra.bonGesamt).pr}); posLearn(P); }
     await st.db.collection(form.col).doc(id).set(data);
     window.__jhLast={col:form.col,id,neu:!form.id,nr:data.nr||null,t:Date.now()};
+    if(form.col==="ausgaben"&&form.ki&&typeof lernMerken==="function") lernMerken(form.ki,data).catch(()=>{});
     if(typeof form.afterSave==="function"){ try{ await form.afterSave(id,data); }catch(err){ console.warn("afterSave",err); } }
     closeSheet(); toast(!form.id&&TCOLS.includes(form.col)?`Ticket #${data.nr} eröffnet`:"Gespeichert");
     if(form.col==="ausgaben"&&KAUF_RENO_KAT.includes(data.kategorie)&&data.objektId) setTimeout(()=>{ const g=grenze15(data.objektId); if(g&&g.aktiv&&g.r>=0.8) toast(g.r>1?`Achtung: 15-%-Grenze überschritten (${eur(g.netto)} von ${eur(g.lim)})`:`Achtung: 15-%-Grenze zu ${Math.round(g.r*100)} % erreicht – noch ${eur(Math.max(0,g.rest))} netto bis ${fmtDate(g.ende)}`); },2800);
@@ -3258,14 +3260,12 @@ async function posLearn(P){
   const r={...(st.bregeln?.r||{})}; k.forEach(p=>{ const key=posKey(p.text); delete r[key]; r[key]=p.privat?"p":"w"; });
   const e=Object.entries(r).slice(-80); try{ await st.db.doc("config/belegregeln").set({r:Object.fromEntries(e)}); st.bregeln={r:Object.fromEntries(e)}; }catch(x){}
 }
-async function scanBeleg(o={}){
-  const files=await scanPages({title:"Beleg scannen",tip:"Kassenbon oder Rechnung fotografieren – Claude liest jede Position aus und sortiert Privates (z. B. Kaugummi) automatisch aus."}); if(!files.length) return;
-  const blob=await compress(files[0]);
-  const qrP=window.bonQr?window.bonQr(files[0]).catch(()=>null):Promise.resolve(null); // QR-Code der Kasse: Summe, MwSt, Datum exakt
+/* Beleg lesen (QR-Code + KI) – auch für den Stapel im Hintergrund */
+async function belegLesen(file,blob,o={}){
+  const qrP=window.bonQr?window.bonQr(file).catch(()=>null):Promise.resolve(null); // QR-Code der Kasse: Summe, MwSt, Datum exakt
   const qr=await Promise.race([qrP,new Promise(r=>setTimeout(()=>r(null),3000))]);
   const qrHint=qr&&qr.gesamt>0?`WICHTIG – laut QR-Code der Kasse (exakt, maschinenlesbar): Gesamtsumme ${qr.gesamt.toFixed(2)} €${Object.entries(qr.saetze).map(([k,b])=>`, davon zum Steuersatz ${k} %: ${(+b).toFixed(2)} €`).join("")}, Datum ${qr.datum||"?"}. Die Summe der Positionen muss dazu passen; Lebensmittel und Süßigkeiten (meist 7 %) im Baumarkt/Discounter sind fast immer privat.\n\n`:"";
-  const form=openForm("ausgaben",null,o.prefill||{},{belegAsset:blob},"KI liest den Beleg und prüft jede Position …",o.hidden||{});
-  const r=await aiJson(`${qrHint}Auf dem Foto ist ein deutscher Kassenbon oder eine Rechnung. Ein Vermieter hat damit Dinge für seine Mietwohnungen gekauft. Es können aber auch private Artikel dabei sein, die steuerlich NICHT als Kosten der Wohnung gelten dürfen.
+  const r=await aiJson(`${qrHint}${typeof lernTxt==="function"?lernTxt():""}Auf dem Foto ist ein deutscher Kassenbon oder eine Rechnung. Ein Vermieter hat damit Dinge für seine Mietwohnungen gekauft. Es können aber auch private Artikel dabei sein, die steuerlich NICHT als Kosten der Wohnung gelten dürfen.
 Antworte nur mit einem JSON-Objekt:
 {"datum":"YYYY-MM-DD oder null","haendler":"Name des Geschäfts/Firma","betrag":Gesamtbetrag brutto des ganzen Bons als Zahl,"mwst":enthaltene MwSt des ganzen Bons als Zahl oder null,"positionen":[{"text":"Artikel wie auf dem Bon, Abkürzungen verständlich ausgeschrieben","betrag":Zeilenbetrag brutto als Zahl (Menge × Preis, Rabatt auf den Artikel schon abgezogen),"privat":true/false,"unsicher":true/false,"grund":"kurz, warum privat – nur wenn privat"}],"beschreibung":"kurz, was für die Wohnung gekauft/geleistet wurde (ohne private Artikel)","kategorie":"genau einer aus ${JSON.stringify(KAT)}","umlage":true/false}
 Regeln:
@@ -3282,8 +3282,16 @@ Zusätzlich im selben JSON-Objekt:
 "ticketGrund": kurz, warum dieses Ticket passt – oder null.
 "sperrig": true, wenn mindestens ein gekaufter Artikel nicht in einen normalen Pkw passt (z. B. Tür, Fenster, Badewanne, Duschwanne, Waschmaschine, Kühlschrank, Herd, Küchenmöbel, Schrank, Sofa, Matratze, Heizkörper, große Platten wie Gipskarton/OSB, Laminat oder Fliesen in größerer Menge, Holzbalken, viele Säcke Zement/Estrich), sonst false.
 "sperrigArtikel": kurze Bezeichnung des sperrigen Artikels (z. B. "Innentür 86 cm") oder null.`,[blob]);
+  return {qr,r,blob};
+}
+async function scanBeleg(o={}){
+  const files=o.files||await scanPages({title:"Beleg scannen",tip:"Kassenbon oder Rechnung fotografieren – Claude liest jede Position aus und sortiert Privates (z. B. Kaugummi) automatisch aus."}); if(!files.length) return;
+  const blob=o.pre?.blob||await compress(files[0]);
+  const form=openForm("ausgaben",null,o.prefill||{},{belegAsset:blob},"KI liest den Beleg und prüft jede Position …",o.hidden||{});
+  const L=o.pre||await belegLesen(files[0],blob,o); const qr=L.qr, r=L.r;
   if(r.err){ aiDone(form,r.err,false); return; }
   const v=r.v||{};
+  if(typeof lernAnwenden==="function") lernAnwenden(v);
   const P=(Array.isArray(v.positionen)?v.positionen:[]).map(p=>({text:String(p?.text||"").slice(0,80),betrag:rc2(num(p?.betrag)),privat:!!p?.privat,unsicher:!p?.privat&&!!p?.unsicher,grund:p?.privat?String(p?.grund||"").slice(0,80):""})).filter(p=>p.text||p.betrag);
   const rules=st.bregeln?.r||{}; P.forEach(p=>{ const k=rules[posKey(p.text)]; if(k){ p.privat=k==="p"; p.unsicher=false; if(p.privat&&!p.grund) p.grund="wie beim letzten Mal"; } });
   if(qr&&qr.gesamt>0){ const alt=num(v.betrag); v.betrag=qr.gesamt; v.mwst=qr.mwst; if(qr.datum) v.datum=qr.datum;
@@ -3298,6 +3306,7 @@ Zusätzlich im selben JSON-Objekt:
   aiDone(form,msg,!!n&&!(np.length&&np.length===P.length));
   if(typeof belegZuordnung==="function") belegZuordnung(form,v,o);
   if(!o.prefill?.objektId&&!o.hidden?.objektId) belegOrtVorschlag(form,v);
+  if(form===F){ form.ki=typeof lernSnap==="function"?lernSnap():null; if(o.afterSave) form.afterSave=o.afterSave; }
 }
 /* Haus/Wohnung automatisch vorschlagen: wie beim letzten Einkauf beim selben Händler (lernt mit jedem gespeicherten Beleg) */
 function belegOrtVorschlag(form,v){ try{
@@ -3482,7 +3491,7 @@ function vStart(){
   
   ${typeof liveTile==="function"?liveTile():""}
   <div class="quick">
-    <button data-act="scanBeleg">${IC.beleg}Beleg scannen</button>
+    <button data-act="scanBeleg">${IC.beleg}Beleg scannen</button><button data-act="stapelOpen">${IC.beleg}Viele Bons</button>
     <button data-act="scanVertrag">${IC.vertrag}Vertrag scannen</button>
     <button data-act="new" data-col="verstoesse">${IC.muell}Verstoß melden</button>
     <button data-act="scanZaehler">${IC.zaehler}Zählerstand</button>
@@ -5502,6 +5511,7 @@ fetch("logo-mark-dark.png?v=3").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDat
 </script>
 <script src="qr.js"></script>
 <script src="erweiterungen.js"></script>
+<script src="beleg-lernen.js"></script>
 <script src="joum-apps.js"></script>
 </body>
 </html>

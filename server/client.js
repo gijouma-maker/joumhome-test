@@ -108,19 +108,19 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     var cbP = [], cbF = [], cbS = [], rec = null;
     dictation = {
       onPartial: function (f) { cbP.push(f); }, onFinal: function (f) { cbF.push(f); }, onState: function (f) { cbS.push(f); },
-      get active() { return !!rec; },
+      active: function () { return !!rec; }, // als Funktion – so erwartet es JoumHome (st.dict.active())
       stop: async function () { if (rec) rec.stop(); },
-      start: function () {
+      start: function (opts) {
         return new Promise(function (ok, no) {
           var fehler = null; rec = new SR();
-          var l = "de"; try { l = localStorage.getItem("wn_ui_lang") || "de"; } catch (e) {}
+          var l = (opts && opts.language) || "de"; if (!opts || !opts.language) { try { l = localStorage.getItem("wn_ui_lang") || document.documentElement.lang || "de"; } catch (e) {} }
           rec.lang = LANG[l] || "de-DE"; rec.interimResults = true; rec.continuous = true;
           rec.onresult = function (e) {
             var zw = "";
-            for (var i = e.resultIndex; i < e.results.length; i++) { var t = e.results[i][0].transcript; if (e.results[i].isFinal) cbF.forEach(function (f) { f({ text: t.trim() }); }); else zw += t; }
+            for (var i = e.resultIndex; i < e.results.length; i++) { var t = e.results[i][0].transcript; if (e.results[i].isFinal) { if (t.trim()) cbF.forEach(function (f) { f({ text: t.trim() + " " }); }); } else zw += t; }
             if (zw) cbP.forEach(function (f) { f({ text: zw.trim() }); });
           };
-          rec.onerror = function (e) { fehler = Object.assign(new Error(e.error), { code: e.error === "not-allowed" || e.error === "service-not-allowed" ? "not_granted" : "fehler" }); };
+          rec.onerror = function (e) { fehler = Object.assign(new Error(e.error), { code: e.error === "not-allowed" || e.error === "service-not-allowed" ? "not_granted" : (e.error === "no-speech" || e.error === "aborted") ? "stopped" : "unavailable" }); };
           rec.onend = function () { rec = null; cbS.forEach(function (f) { f({ state: "idle" }); }); fehler ? no(fehler) : ok(); };
           try { rec.start(); cbS.forEach(function (f) { f({ state: "listening" }); }); } catch (e) { no(e); }
         });

@@ -14,7 +14,7 @@ window.JOUM_ME='home';
     home: 'https://claude.ai/artifact/AjZ1BP5pn9HFaZD7BxsYWL',
     j4d: 'https://claude.ai/artifact/8XsMT9KPBAGnS5jWSXn4HT'
   };
-  try { var tsN = location.hostname.match(/^[^.]+\.(.+\.ts\.net)$/); if (tsN) { DEF_APPS.live = 'https://joumlive.' + tsN[1] + '/'; DEF_APPS.home = 'https://joumhome.' + tsN[1] + '/'; } } catch (e) {} // eigener Server: feste Namen je App
+  try { var tsN = location.hostname.match(/^[^.]+\.(.+\.ts\.net)$/); if (tsN) { DEF_APPS.live = 'https://joumlive.' + tsN[1] + '/'; DEF_APPS.home = 'https://joumhome.' + tsN[1] + '/'; DEF_APPS.j4d = 'https://joumhome.' + tsN[1] + '/j4d/'; } } catch (e) {} // eigener Server: feste Namen je App
   var INFO = {
     live: ['JoumLive', 'Smart Home · Licht · Heizung', 'JL', '#000', '#fff'],
     home: ['JoumHome', 'Hausverwaltung · Mieter · Finanzen', 'JH', '#fff', '#000'],

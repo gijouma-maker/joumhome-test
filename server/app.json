@@ -137,5 +137,6 @@
    "write": "interact"
   }
  ],
- "mandanten": true
+ "mandanten": true,
+ "j4d": true
 }

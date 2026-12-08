@@ -423,6 +423,87 @@
     if (/(j[oau]+m|jum|tschum|dschum|joom)\s*-?\s*(live|leif|laif|life)|haus live|smart ?home|licht (an|aus)|szene/.test(t)) return st.role === "master" ? "live" : null;
     return null;
   }
+
+  /* ---------- 4) Sprach-Assistent: hinführen und vorlesen ----------
+     „Zugänge verwalten“, „zeig Finanzen“, „führ mich zu Frau Kasem“ → App geht dorthin und sagt das Wichtigste.
+     Nachfragen ohne Namen („wie viel hat sie bezahlt?“, „und der Score?“) beziehen sich auf den zuletzt genannten Mieter. */
+  var ctxMieter = null;
+  function sag(text){ var o = document.getElementById("vcOut"); if (o) o.innerHTML = '<div class="note" style="margin-top:8px">' + esc(text) + '</div>'; toast(text.length > 90 ? text.slice(0, 88) + " …" : text); try { if (st.tts) say(text); } catch(e){} }
+  function euro(n){ return eur(n).replace(/ /g, " "); }
+  function findeMieter(t){
+    var n = norm(t), best = null, bs = 0;
+    list("mieter").forEach(function(m){
+      var ws = norm(m.name || "").split(/[^a-z0-9]+/).filter(function(w){ return w.length >= 3 && !/^(herr|frau|familie|und)$/.test(w); });
+      var sc = 0;
+      ws.forEach(function(w){ var k = w.length >= 6 ? w.slice(0, w.length - 2) : w; if (new RegExp("\\b" + k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(n)) sc += w.length; });
+      if (sc > bs || (sc === bs && sc && m.aktiv !== false)){ bs = sc; best = m; }
+    });
+    return bs ? best : null;
+  }
+  function mieterInfo(m, was){
+    var name = m.name || "Der Mieter", sc = scoreOf(m), ym = curYm(), jahr = ym.slice(0, 4);
+    var zs = list("zahlungen").filter(function(z){ return z.wohnungId === m.wohnungId && (!m.beginn || z.monat >= String(m.beginn).slice(0, 7)) && z.monat <= ym; }).sort(function(a, b){ return b.monat.localeCompare(a.monat); });
+    var offen = zs.filter(function(z){ return ["Offen", "Teilzahlung"].indexOf(zStatus(z)) >= 0; }).reduce(function(x, z){ return x + (Number(z.soll) || 0) - (Number(z.bezahlt) || 0); }, 0);
+    var imJahr = zs.filter(function(z){ return String(z.monat).slice(0, 4) === jahr; }).reduce(function(x, z){ return x + (Number(z.bezahlt) || 0); }, 0);
+    var letzte = zs.filter(function(z){ return Number(z.bezahlt) > 0; })[0];
+    var teile = {
+      score: name + " hat einen Score von " + sc.score + " von 100, Stufe " + scoreLevel(sc.score)[0] + ". Pünktlich gezahlt: " + sc.rate + " Prozent" + (sc.v ? ", " + sc.v + (sc.v === 1 ? " Verstoß" : " Verstöße") : ", keine Verstöße") + ".",
+      bezahlt: (letzte ? name + " hat zuletzt für " + fmtYm(letzte.monat) + " " + euro(letzte.bezahlt) + " bezahlt" + (letzte.eingang ? ", eingegangen am " + fmtDate(letzte.eingang) : "") + ". " : "Für " + name + " ist noch keine Zahlung erfasst. ") + "Im Jahr " + jahr + " zusammen " + euro(imJahr) + ".",
+      offen: offen > 0.004 ? "Offen sind noch " + euro(offen) + "." : "Es ist nichts offen.",
+      miete: "Die Monatsmiete ist " + euro(sollOf(m.wohnungId)) + " warm.",
+      kaution: m.kaution ? "Kaution " + euro(m.kaution) + ", davon bezahlt " + euro(m.kautionGezahlt || 0) + "." : "Keine Kaution eingetragen.",
+      seit: m.beginn ? name + " wohnt seit " + fmtDate(m.beginn) + " in " + wohnFull(m.wohnungId) + "." : name + " wohnt in " + wohnFull(m.wohnungId) + ".",
+      telefon: m.telefon ? "Telefon: " + m.telefon + "." : "Keine Telefonnummer eingetragen."
+    };
+    if (was) return was.map(function(k){ return teile[k]; }).join(" ");
+    return teile.seit + " " + teile.score + " " + teile.offen;
+  }
+  function frageArt(t){
+    var w = [];
+    if (/(score|bewertung|stufe|punkte|zuverlaessig|zuverlässig)/.test(t)) w.push("score");
+    if (/(bezahlt|gezahlt|zahlung|ueberwiesen|überwiesen|eingang|eingegangen)/.test(t)) w.push("bezahlt");
+    if (/(offen|schuld|rueckstand|rückstand|noch zahlen|ausstehend|mahn)/.test(t) || w.indexOf("bezahlt") >= 0) w.push("offen");
+    if (/(\bmiete\b|kaltmiete|warmmiete|monatsmiete|wie viel zahlt)/.test(t) && w.indexOf("bezahlt") < 0) w.push("miete");
+    if (/kaution/.test(t)) w.push("kaution");
+    if (/(seit wann|eingezogen|einzug|wohnt)/.test(t)) w.push("seit");
+    if (/(telefon|nummer|handy|anrufen)/.test(t)) w.push("telefon");
+    return w;
+  }
+  var ZIELE = [
+    [/(zug(ae|ä)nge?|benutzer|passw(o|ö)rt|login|anmeldung)\s*(verwalten|anlegen|(ä|ae)ndern|einrichten)?|zug(ae|ä)nge verwalten|neuen? zugang/, "zugaenge", "Ich öffne die Zugänge."],
+    [/(finanzen|einnahmen|ausgaben|buchhaltung|steuer|cashflow|kontoauszug|bank)/, "geld", "Hier sind die Finanzen."],
+    [/(tickets?|meldungen|sch(ae|ä)den|schadensmeldung|verst(oe|ö)(ss|ß)e)/, "tickets", "Hier sind die Tickets."],
+    [/(auftr(ae|ä)ge|handwerker)/, "hw", "Hier sind die Aufträge."],
+    [/(gemeinschaft|schwarzes brett|aushang|aush(ae|ä)nge|garten|kehrwoche)/, "gemein", "Hier ist die Gemeinschaft."],
+    [/(h(ae|ä)user|objekte|immobilien|wohnungen)/, "haeuser", "Hier sind deine Häuser."],
+    [/(alle mieter|mieterliste|mieter(ü|ue)bersicht|mieter ?bewertung)/, "mieterliste", "Hier sind alle Mieter mit Bewertung."],
+    [/(startseite|start|anfang|home|zur(ue|ü)ck)$/, "start", "Startseite."]
+  ];
+  function geheZu(z){
+    if (z === "zugaenge"){ if (window.__wnServer){ location.href = "/zugaenge"; return true; } sag("Zugänge gibt es nur auf deinem eigenen Server."); return true; }
+    closeSheet();
+    if (z === "mieterliste"){ if (ACT.go) ACT.go({ tab: "haeuser", sub: "mieter" }); return true; }
+    if (ACT.go) ACT.go({ tab: z }); return true;
+  }
+  function navAntwort(orig){
+    var t = low(orig);
+    var istFrage = frageArt(t), m = findeMieter(orig);
+    var hin = /(zeig|f(ue|ü)hr|geh|(ö|oe)ffne|bring|wechsel|navigier|wo ist|wo sind|mach .* auf|ruf .* auf|zu der|zum|zur)\b/.test(t);
+    if (m && (hin || istFrage.length || norm(orig).split(/\s+/).length <= 4)){
+      ctxMieter = m.id;
+      if (hin || !istFrage.length){ ACT.openMieter({ id: m.id }); }
+      sag(mieterInfo(m, istFrage.length ? istFrage : null)); return true;
+    }
+    if (!m && istFrage.length && ctxMieter && /\b(sie|er|ihr|ihm|ihre|seine|der|die|mieter|mieterin|dort|da)\b|^(und|wie|was|hat|ist|seit)/.test(t)){
+      var cm = st.data.mieter && st.data.mieter[ctxMieter];
+      if (cm){ sag(mieterInfo(cm, istFrage)); return true; }
+    }
+    if (hin || /^(zug|finanz|ticket|auftr|gemein|h(a|ä)user|start)/.test(t) || /(verwalten|(ü|ue)bersicht)/.test(t)){
+      for (var i = 0; i < ZIELE.length; i++){ if (ZIELE[i][0].test(t)){ geheZu(ZIELE[i][1]); if (ZIELE[i][1] !== "zugaenge") sag(ZIELE[i][2]); return true; } }
+    }
+    return false;
+  }
+  window.__vbNav = navAntwort;
   window.__vbSuche = vbSuche;
   async function los(){
     var t = document.getElementById("vcTxt"); if (!t || busy) return;
@@ -432,11 +513,15 @@
     if (btn){ btn.disabled = true; btn.textContent = "Verstehe …"; }
     try {
       var jk = !isTenant() && appIntent(low(text)); if (jk){ clearInterval(watch); appZeigen(jk); busy = false; return; }
+      if (!isTenant() && navAntwort(text)){ clearInterval(watch); busy = false; if (btn && document.body.contains(btn)){ btn.disabled = false; btn.textContent = "Ausführen"; } return; }
       if (!isTenant() && vbIntent(text)){ clearInterval(watch); vbZeigen(text, vbSuche(text)); busy = false; return; }
       var a = await perKi(text);
       if (!a || a.aktion === "unklar") { var r = regeln(text); if (r.aktion !== "unklar" || !a) a = r; }
       clearInterval(watch);
       if (!(await ausfuehren(a))){
+        if (st.sample && !isTenant()){ // Frage an die eigene KI weitergeben und die Antwort vorlesen
+          closeSheet(); st.__sprichEinmal = true; openChat(); var cq = document.getElementById("chatTxt"); if (cq){ cq.value = text; sendChat(); } busy = false; return;
+        }
         if (out) out.innerHTML = '<div class="note warn" style="margin-top:8px">Das habe ich nicht verstanden. Sag z. B. „Verstoß …“, „Schaden …“, „Ausgabe … Euro“ oder „Zählerstand …“.'
           + (st.sample ? ' <button class="btn sm" data-act="vcKi">Stattdessen KI-Assistent fragen</button>' : "") + '</div>';
         try { if (st.tts) say("Das habe ich nicht verstanden. Bitte noch einmal anders sagen."); } catch(e){}

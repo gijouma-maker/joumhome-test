@@ -38,6 +38,18 @@ const CFG = {
   https: process.env.WN_HTTPS !== "0",
 };
 const APP = JSON.parse(fs.readFileSync(path.join(HIER, process.env.WN_APP || "app.json"), "utf8"));
+/* Joum 4D Build läuft mit auf diesem Server unter /j4d/ (gleiche Adresse → gleiche Anmeldung, eigene KI, gemeinsame Daten).
+   Wird beim Start automatisch geholt bzw. aktualisiert (öffentliches GitHub-Repo, nur Programmcode). */
+const J4D = APP.j4d ? path.resolve(process.env.WN_J4D || path.join(HIER, "..", "..", "j4d")) : null;
+if (J4D) {
+  try {
+    const { spawn } = require("node:child_process");
+    const neu = !fs.existsSync(path.join(J4D, "index.html"));
+    const args = neu ? ["clone", "--depth", "1", "https://github.com/gijouma-maker/joum-4d-build.git", J4D] : ["-C", J4D, "pull", "--ff-only"];
+    const g = spawn("git", args, { stdio: "ignore", windowsHide: true });
+    g.on("error", () => {}); g.on("exit", c => console.log("Joum 4D " + (neu ? "geholt" : "aktualisiert") + (c ? " (Fehler " + c + ")" : "") + ": /j4d/"));
+  } catch (e) {}
+}
 APP.start = APP.start || "/";            // Adresse der App nach dem Anmelden
 APP.geschuetzt = APP.geschuetzt || [APP.start + "index.html"]; // Seiten nur mit Anmeldung
 APP.rollen = APP.rollen || { owner: "Chef", admin: "Mitarbeiter", interact: "Nutzer" };
@@ -538,6 +550,14 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     if (/\/(wn-server|server-modus)\.js$/.test(url.pathname)) return datei(res, path.join(HIER, "client.js"), { "Cache-Control": "no-cache" });
     if (url.pathname === "/sw.js") return datei(res, path.join(HIER, "sw.js"), { "Cache-Control": "no-cache" });
+    if (J4D && (url.pathname === "/j4d" || url.pathname.startsWith("/j4d/"))) { // Joum 4D Build
+      if (url.pathname === "/j4d") { res.writeHead(302, { Location: "/j4d/" }); return res.end(); }
+      let r = decodeURIComponent(url.pathname.slice(5)); if (r === "" || r.endsWith("/")) r += "index.html";
+      if (/(^|\/)\./.test(r)) { res.writeHead(404); return res.end(); }
+      const f = path.resolve(J4D, r);
+      if (!f.startsWith(J4D + path.sep)) { res.writeHead(404); return res.end(); }
+      return datei(res, f, { "Cache-Control": /\.(html|js|webmanifest)$/.test(r) ? "no-cache" : "public, max-age=3600" });
+    }
     if (url.pathname === "/app-installieren.js") return datei(res, path.join(HIER, "app-installieren.js"), { "Cache-Control": "no-cache" });
     if (url.pathname === "/anmelden") return fs.readFile(path.join(HIER, "anmelden.html"), "utf8", (e, html) => { // Anmeldeseite: App-Symbol + „Als App installieren?“
       if (e) { res.writeHead(404); return res.end(); }

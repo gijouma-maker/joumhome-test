@@ -2748,7 +2748,7 @@ async function sendChat(){
   try{
     const {text}=await st.sample(turns,{cache:false,onText:({text})=>{ live.textContent=text; sh.scrollTop=sh.scrollHeight; }});
     live.textContent=text; live.removeAttribute("id"); st.chat.push({role:"assistant",content:text});
-    if(st.chatSpeak&&st.tts) say(text.replace(/[*#_`]/g,""));
+    if((st.chatSpeak||st.__sprichEinmal)&&st.tts) say(text.replace(/[*#_`]/g,"")); st.__sprichEinmal=false;
   }catch(e){
     const m={not_granted:"Die KI wurde nicht erlaubt.",rate_limited:"Die KI ist gerade ausgelastet – bitte gleich noch einmal versuchen.",refused:"Dazu kann ich nichts sagen."};
     live.textContent=(e?.text?e.text+"\n\n":"")+(m[e?.code]||"Die Antwort ist fehlgeschlagen – bitte noch einmal versuchen."); live.removeAttribute("id"); st.chat.pop();

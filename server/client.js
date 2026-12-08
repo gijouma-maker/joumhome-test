@@ -1,7 +1,7 @@
 /* Server-Modus (WN Entrümpelung, JoumHome …)
    Wird nur vom eigenen Server ausgeliefert (wn-server.js / server-modus.js). Verbindet die App mit
    der Server-Datenbank, dem Foto-Speicher, der KI des Servers und dem Mikrofon. Auf GitHub Pages fehlt die Datei → nichts passiert. */
-try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {}); } catch (e) {} // App installierbar machen
+try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.js"; jiS.defer = true; (document.head || document.documentElement).appendChild(jiS); } catch (e) {} // App installierbar machen + Hinweis „Als App installieren?“
 (function () {
   if (window.claude && window.claude.use) return;
   window.__wnServer = true; // App läuft auf dem eigenen Server (z. B. für „Umzug importieren“)

@@ -538,7 +538,14 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     if (/\/(wn-server|server-modus)\.js$/.test(url.pathname)) return datei(res, path.join(HIER, "client.js"), { "Cache-Control": "no-cache" });
     if (url.pathname === "/sw.js") return datei(res, path.join(HIER, "sw.js"), { "Cache-Control": "no-cache" });
-    if (url.pathname === "/anmelden" || url.pathname === "/zugaenge") return datei(res, path.join(HIER, url.pathname.slice(1) + ".html"), { "Cache-Control": "no-cache" });
+    if (url.pathname === "/app-installieren.js") return datei(res, path.join(HIER, "app-installieren.js"), { "Cache-Control": "no-cache" });
+    if (url.pathname === "/anmelden") return fs.readFile(path.join(HIER, "anmelden.html"), "utf8", (e, html) => { // Anmeldeseite: App-Symbol + „Als App installieren?“
+      if (e) { res.writeHead(404); return res.end(); }
+      const start = APP.start || "/", mf = fs.existsSync(path.join(WEB, start.replace(/^\/+/, ""), "manifest.webmanifest")) ? `<link rel="manifest" href="${start}manifest.webmanifest">` : "";
+      html = html.replace(/<\/head>/i, `${mf}<script src="/app-installieren.js" defer></script></head>`);
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }); res.end(html);
+    });
+    if (url.pathname === "/zugaenge") return datei(res, path.join(HIER, "zugaenge.html"), { "Cache-Control": "no-cache" });
     let rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
     if (rel === "" || rel.endsWith("/")) rel += "index.html";
     if (APP.start !== "/" && "/" + rel + "/" === APP.start) { res.writeHead(302, { Location: APP.start }); return res.end(); }

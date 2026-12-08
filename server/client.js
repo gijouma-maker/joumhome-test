@@ -150,12 +150,39 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
 
   /* ---------- Umzug: ZIP aus der Claude-Version von JoumHome einlesen ---------- */
   function ladeZip() { return window.JSZip ? Promise.resolve() : new Promise(function (ok, no) { var s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"; s.onload = ok; s.onerror = function () { no(new Error("ZIP-Werkzeug konnte nicht geladen werden")); }; document.head.appendChild(s); }); }
+  function kontoEigen() {
+    var e = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+    var rolle = ich.master ? "Master · sieht gerade: " + (ich.mandantName || "–") : (ich.rolleName || "");
+    var k = "display:inline-block;padding:10px 14px;border-radius:999px;border:1px solid rgba(148,163,184,.35);background:rgba(148,163,184,.12);color:inherit;font:600 14px Inter,system-ui,sans-serif;text-decoration:none;cursor:pointer";
+    return "<div class='wnKonto' style='display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:16px;border:1px solid rgba(148,163,184,.25);background:rgba(148,163,184,.08);margin:0 0 14px;text-align:left'>" +
+      "<div style='font:700 15px Inter,system-ui,sans-serif'>Mein Zugang</div>" +
+      "<div><b>" + e(ich.name) + "</b> <span style='opacity:.65'>· " + e(ich.login || "") + "</span><div style='opacity:.7;font-size:13px'>" + e(rolle) + "</div></div>" +
+      "<div style='display:flex;flex-wrap:wrap;gap:8px'>" +
+      (ich.master ? "<a href='/zugaenge' style='" + k + "'>Vermieter wechseln</a>" : "") +
+      "<a href='/zugaenge' style='" + k + "'>" + (ich.rolle === "owner" ? "Zugänge verwalten" : "Passwort ändern") + "</a>" +
+      "<button type='button' onclick='JH.abmelden()' style='" + k + "'>Abmelden</button></div>" +
+      (!ich.ki && !ich.ohneKi && ich.rolle === "owner" ? "<div style='color:#FBBF24;font-size:13px'>KI aus – siehe ANLEITUNG.md</div>" : "") + "</div>";
+  }
+  // Platzhalter <div data-wn-konto></div> in einer App automatisch füllen
+  function kontoFuellen() { if (!ich) return; document.querySelectorAll("[data-wn-konto]:not([data-gefuellt])").forEach(function (el) { el.setAttribute("data-gefuellt", "1"); el.innerHTML = kontoEigen(); }); }
+  // kleines Fenster unter dem Männchen (für Apps ohne eigenes Profil)
+  function kontoPanel(anker) {
+    var alt = document.getElementById("wnKontoPanel"); if (alt) { alt.remove(); return; }
+    var p = document.createElement("div"); p.id = "wnKontoPanel";
+    var r = anker && anker.getBoundingClientRect ? anker.getBoundingClientRect() : { bottom: 56, right: innerWidth - 8 };
+    p.style.cssText = "position:fixed;z-index:2147482000;top:" + Math.round(r.bottom + 8) + "px;right:" + Math.max(8, Math.round(innerWidth - r.right)) + "px;width:min(340px,calc(100vw - 16px));background:#0F172A;color:#F1F5F9;border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:6px";
+    p.innerHTML = kontoEigen().replace("margin:0 0 14px", "margin:0");
+    document.body.appendChild(p);
+    setTimeout(function () { document.addEventListener("click", function zu(ev) { if (!p.contains(ev.target) && ev.target !== anker) { p.remove(); document.removeEventListener("click", zu, true); } }, true); }, 0);
+  }
   window.JH = {
+    kontoPanel: kontoPanel,
     server: true,
     abmelden: async function () { try { await api("logout", { method: "POST" }); } catch (x) {} zurAnmeldung(); },
-    // Konto-Karte für „Mein Profil“ (statt der Leiste ganz oben)
-    kontoHtml: function () {
+    // Konto-Karte für „Mein Profil“ (statt der Leiste ganz oben). eigen=true: mit eigenem Aussehen (für Apps ohne JoumHome-Stile)
+    kontoHtml: function (eigen) {
       if (!ich) return "";
+      if (eigen) return kontoEigen();
       var e = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
       var rolle = ich.master ? "Master · sieht gerade: " + (ich.mandantName || "–") : (ich.rolleName || "");
       var knopf = function (href, t) { return "<a class='btn' href='" + href + "' style='align-self:flex-start;text-decoration:none'>" + t + "</a>"; };
@@ -190,7 +217,8 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
 
   document.addEventListener("DOMContentLoaded", async function () {
     await bereit; if (!ich) return;
-    if (document.querySelector('meta[name="wn-konto"][content="profil"]')) return; // App zeigt Zugang & Abmelden im Profil (Männchen oben rechts)
+    kontoFuellen(); try { new MutationObserver(kontoFuellen).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    if (document.querySelector('meta[name="wn-konto"]')) return; // App zeigt Zugang & Abmelden beim Männchen oben rechts
     var b = document.createElement("div"); b.className = "no-ui"; b.id = "wnSrvBar";
     b.style.cssText = "background:#0B1220;color:#9FB0C8;font:500 12px Inter,system-ui,sans-serif;padding:5px 12px;display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;border-bottom:1px solid #1E293B";
     var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };

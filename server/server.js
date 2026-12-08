@@ -62,6 +62,23 @@ const STAND = (() => { let h = ""; try { h = require("node:child_process").execF
   const min = Math.max(5, Number(process.env.WN_UPDATE_MINUTEN) || 30);
   setTimeout(pruefen, 2 * 60000); setInterval(pruefen, min * 60000);
 })();
+/* Aussehen der Server-Seiten (Anmelden, Zugänge) passend zur App: "stil": "joum" = Schwarz/Weiß/Gold wie JoumHome & JoumLive, sonst WN-Blau */
+function stilCss() {
+  if (APP.stil !== "joum") return "";
+  const marc = fs.existsSync(path.join(WEB, "brand-marcellus-400.woff2")) ? "@font-face{font-family:JM;src:url(/brand-marcellus-400.woff2) format('woff2')}" : "";
+  return "<style>" + marc + `
+body{background:#000!important;color:#F5F5F5!important}
+.k{background:#141414!important;border-color:#262626!important}
+h1{font-family:JM,Marcellus,Georgia,serif!important;font-weight:400!important;letter-spacing:4px;text-transform:uppercase}
+h2{color:#F5F5F5}
+label,.s,.h{color:#A3A3A3!important}
+input,select{background:#000!important;border-color:#2E2E2E!important;color:#F5F5F5!important}
+button{background:#E8B931!important;color:#111!important;border-radius:999px!important}
+button.g{background:#1F1F1F!important;color:#F5F5F5!important;border:1px solid #333!important}
+a{color:#E8B931!important}.z{border-top-color:#262626!important}
+img#lo{border-radius:18px}
+</style>`;
+}
 /* Joum 4D Build läuft mit auf diesem Server unter /j4d/ (gleiche Adresse → gleiche Anmeldung, eigene KI, gemeinsame Daten).
    Wird beim Start automatisch geholt bzw. aktualisiert (öffentliches GitHub-Repo, nur Programmcode). */
 const J4D = APP.j4d ? path.resolve(process.env.WN_J4D || path.join(HIER, "..", "..", "j4d")) : null;
@@ -590,10 +607,13 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/anmelden") return fs.readFile(path.join(HIER, "anmelden.html"), "utf8", (e, html) => { // Anmeldeseite: App-Symbol + „Als App installieren?“
       if (e) { res.writeHead(404); return res.end(); }
       const start = APP.start || "/", mf = fs.existsSync(path.join(WEB, start.replace(/^\/+/, ""), "manifest.webmanifest")) ? `<link rel="manifest" href="${start}manifest.webmanifest">` : "";
-      html = html.replace(/<\/head>/i, `${mf}<script src="/app-installieren.js" defer></script></head>`);
+      html = html.replace(/<\/head>/i, `${mf}${stilCss()}<script src="/app-installieren.js" defer></script></head>`);
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }); res.end(html);
     });
-    if (url.pathname === "/zugaenge") return datei(res, path.join(HIER, "zugaenge.html"), { "Cache-Control": "no-cache" });
+    if (url.pathname === "/zugaenge") return fs.readFile(path.join(HIER, "zugaenge.html"), "utf8", (e, html) => {
+      if (e) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }); res.end(html.replace(/<\/head>/i, stilCss() + "</head>"));
+    });
     let rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
     if (rel === "" || rel.endsWith("/")) rel += "index.html";
     if (APP.start !== "/" && "/" + rel + "/" === APP.start) { res.writeHead(302, { Location: APP.start }); return res.end(); }

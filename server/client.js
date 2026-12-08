@@ -152,6 +152,21 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
   function ladeZip() { return window.JSZip ? Promise.resolve() : new Promise(function (ok, no) { var s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"; s.onload = ok; s.onerror = function () { no(new Error("ZIP-Werkzeug konnte nicht geladen werden")); }; document.head.appendChild(s); }); }
   window.JH = {
     server: true,
+    abmelden: async function () { try { await api("logout", { method: "POST" }); } catch (x) {} zurAnmeldung(); },
+    // Konto-Karte für „Mein Profil“ (statt der Leiste ganz oben)
+    kontoHtml: function () {
+      if (!ich) return "";
+      var e = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+      var rolle = ich.master ? "Master · sieht gerade: " + (ich.mandantName || "–") : (ich.rolleName || "");
+      var knopf = function (href, t) { return "<a class='btn' href='" + href + "' style='align-self:flex-start;text-decoration:none'>" + t + "</a>"; };
+      return "<section class='card' style='display:flex;flex-direction:column;gap:10px'><h3>Mein Zugang</h3>" +
+        "<div><b>" + e(ich.name) + "</b> <span class='small'>· " + e(ich.login || "") + "</span><div class='small'>" + e(rolle) + "</div></div>" +
+        "<div class='row' style='flex-wrap:wrap;gap:8px'>" +
+        (ich.master ? knopf("/zugaenge", "Vermieter wechseln") : "") +
+        (ich.rolle === "owner" ? knopf("/zugaenge", "Zugänge verwalten") : knopf("/zugaenge", "Passwort ändern")) +
+        "<button class='btn ghost' data-act='jhLogout'>Abmelden</button></div>" +
+        (!ich.ki && !ich.ohneKi && ich.rolle === "owner" ? "<div class='small' style='color:#FBBF24'>KI aus – siehe ANLEITUNG.md</div>" : "") + "</section>";
+    },
     importieren: async function (datei) {
       if (!datei) throw new Error("Bitte die Umzug-Datei (ZIP) auswählen.");
       if (!ich || ich.rolle !== "owner") throw new Error("Nur der Inhaber kann Daten übernehmen.");
@@ -175,6 +190,7 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
 
   document.addEventListener("DOMContentLoaded", async function () {
     await bereit; if (!ich) return;
+    if (document.querySelector('meta[name="wn-konto"][content="profil"]')) return; // App zeigt Zugang & Abmelden im Profil (Männchen oben rechts)
     var b = document.createElement("div"); b.className = "no-ui"; b.id = "wnSrvBar";
     b.style.cssText = "background:#0B1220;color:#9FB0C8;font:500 12px Inter,system-ui,sans-serif;padding:5px 12px;display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;border-bottom:1px solid #1E293B";
     var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };

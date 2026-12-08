@@ -3311,20 +3311,42 @@ function belegOrtVorschlag(form,v){ try{
   toast("Zugeordnet: "+objName(fr.objektId)+(fr.wohnungId?" · "+(wohn(fr.wohnungId)?.lage||""):"")+" – wie beim letzten Einkauf bei "+(v.haendler||"diesem Händler")+". Bitte prüfen.");
 }catch(e){} }
 /* Vertrag scannen */
-async function scanVertrag(wid){
-  const files=await scanPages({multi:true,title:"Vertrag scannen",tip:"Jede Seite einzeln fotografieren. Danach auf „Fertig“ – daraus wird ein PDF, Claude liest die Mieterdaten aus."}); if(!files.length) return;
+async function scanVertrag(wid,vorher){
+  const files=vorher||await scanPages({multi:true,title:"Vertrag scannen",tip:"Jede Seite einzeln fotografieren. Danach auf „Fertig“ – daraus wird ein PDF, Claude liest die Mieterdaten aus."}); if(!files.length) return;
   toast("Seiten werden vorbereitet …");
   const imgs=await Promise.all(files.map(f=>compress(f)));
   const pdf=await imagesToPdf(imgs);
   const form=openForm("mieter",null,wid?{wohnungId:wid}:{},{vertragAsset:pdf},`KI liest den Mietvertrag (${imgs.length} Seite${imgs.length>1?"n":""}) …`);
   const r=await aiJson(`Die Fotos zeigen die Seiten eines deutschen Wohnungs-Mietvertrags. Lies die Daten des Mieters aus.
 Antworte nur mit einem JSON-Objekt:
-{"name":"Vor- und Nachname des (Haupt-)Mieters","telefon":"oder null","email":"oder null","beginn":"Mietbeginn YYYY-MM-DD oder null","kalt":Kaltmiete als Zahl oder null,"nk":Nebenkosten-Vorauszahlung als Zahl oder null,"kaution":Zahl oder null,"personen":Zahl oder null,"lage":"Lage der Wohnung im Haus oder null","adresse":"Adresse der Mietwohnung oder null"}`,imgs);
+{"vermieter":"Name des Vermieters laut Vertrag (Person oder Firma) oder null","name":"Vor- und Nachname des (Haupt-)Mieters","telefon":"oder null","email":"oder null","beginn":"Mietbeginn YYYY-MM-DD oder null","kalt":Kaltmiete als Zahl oder null,"nk":Nebenkosten-Vorauszahlung als Zahl oder null,"kaution":Zahl oder null,"personen":Zahl oder null,"lage":"Lage der Wohnung im Haus oder null","adresse":"Adresse der Mietwohnung oder null"}`,imgs);
   if(r.err){ aiDone(form,r.err,false); return; }
-  const v=r.v||{}; const n=fillForm(form,{name:v.name,telefon:v.telefon,email:v.email,beginn:v.beginn,kalt:num(v.kalt),kaution:num(v.kaution),personen:num(v.personen)});
+  const v=r.v||{};
+  if(!vorher&&await vertragVermieterPruefen(v.vermieter,files)) return;
+  const n=fillForm(form,{name:v.name,telefon:v.telefon,email:v.email,beginn:v.beginn,kalt:num(v.kalt),kaution:num(v.kaution),personen:num(v.personen)});
   const extra=[v.adresse,v.lage].filter(Boolean).join(", "); const nk=num(v.nk);
   aiDone(form,n?`Vertrag ausgelesen${extra?" ("+extra+")":""}${nk!=null?", NK "+eur(nk):""} – bitte Wohnung wählen und prüfen.`:"Nichts erkannt – bitte selbst ausfüllen.",!!n);
 }
+/* Vermieter im Vertrag erkennen: Master landet automatisch beim richtigen Vermieter-Profil */
+const vNorm=x=>String(x||"").toLowerCase().replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue").replace(/ß/g,"ss").replace(/[^a-z ]/g," ").split(/\s+/).filter(w=>w.length>2);
+function stashIdb(){ return new Promise((ok,no)=>{ const q=indexedDB.open("joum-stash",1); q.onupgradeneeded=()=>q.result.createObjectStore("f"); q.onsuccess=()=>ok(q.result); q.onerror=()=>no(q.error); }); }
+async function stashSet(k,v){ const d=await stashIdb(); await new Promise((ok,no)=>{ const t=d.transaction("f","readwrite"); v==null?t.objectStore("f").delete(k):t.objectStore("f").put(v,k); t.oncomplete=ok; t.onerror=()=>no(t.error); }); }
+async function stashGet(k){ const d=await stashIdb(); return new Promise(ok=>{ const q=d.transaction("f").objectStore("f").get(k); q.onsuccess=()=>ok(q.result); q.onerror=()=>ok(null); }); }
+async function vertragVermieterPruefen(name,files){
+  const ich=window.__wnIch; if(!ich||!ich.master||!name) return false;
+  const w=vNorm(name); if(!w.length) return false;
+  let l=[]; try{ l=await (await fetch("/api/mandanten",{headers:{"x-wn":"1"}})).json(); }catch(e){ return false; }
+  if(!Array.isArray(l)) return false;
+  const score=m=>{ const t=vNorm([m.name,...(m.inhaber||[])].join(" ")); return w.filter(x=>t.includes(x)).length; };
+  const best=l.map(m=>({m,s:score(m)})).sort((a,b)=>b.s-a.s)[0];
+  if(!best||best.s<1) return false;
+  if(String(best.m.id)===String(ich.mandant||"")){ toast(`✓ Vermieter erkannt: ${best.m.name} – wird in diesem Profil gespeichert`); return false; }
+  toast(`Vertrag gehört zu ${best.m.name} – wechsle dorthin …`);
+  try{ await stashSet("vertrag",files); localStorage.setItem("joum_weiter","vertrag");
+    await fetch("/api/mandant-wahl",{method:"POST",headers:{"x-wn":"1","content-type":"application/json"},body:JSON.stringify({id:best.m.id,stamm:false})});
+    setTimeout(()=>location.reload(),900); return true; }catch(e){ return false; }
+}
+async function vertragWeiter(){ try{ if(localStorage.getItem("joum_weiter")!=="vertrag") return; localStorage.removeItem("joum_weiter"); const f=await stashGet("vertrag"); await stashSet("vertrag",null); if(f&&f.length) scanVertrag(null,f); }catch(e){} }
 /* Zähler */
 async function scanZaehler(kat,pre={}){
   if(!kat){ openSheet(`<div class="spread"><h2>Welcher Zähler?</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="ztiles">${Object.keys(ZKAT).map(k=>`<button class="quick-k" data-act="scanZaehler" data-k="${k}">${ZKAT[k].ic}<b>${k}</b><span>${ZKAT[k].arten.join(", ")}</span></button>`).join("")}</div>`); return; }
@@ -5462,7 +5484,7 @@ fetch("logo-mark-dark.png?v=3").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDat
   for(const c of COLS_RUN){
     db.collection(c).onSnapshot(snap=>{
       st.data[c]=Object.fromEntries(snap.docs.map(d=>[d.id,{id:d.id,...d.data()}]));
-      st.seen.add(c); if(st.seen.size>=COLS_RUN.length && !st.loaded){ st.loaded=true; clearTimeout(timer); }
+      st.seen.add(c); if(st.seen.size>=COLS_RUN.length && !st.loaded){ st.loaded=true; clearTimeout(timer); setTimeout(vertragWeiter,600); }
       later();
     },err=>{ console.error(c,err); st.seen.add(c); if(st.seen.size>=COLS_RUN.length){ st.loaded=true; clearTimeout(timer);} later(); });
   }

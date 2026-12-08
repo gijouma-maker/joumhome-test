@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS mandanten(id TEXT PRIMARY KEY, name TEXT, angelegt TE
 /* Mandanten: mehrere Vermieter auf einem Server, jeder sieht nur seine eigenen Daten.
    ''  = erster Vermieter (bestehende Daten bleiben unverändert). Andere: Sammlung "m_xxx~objekte" usw.
    Rolle "master": eigener Zugang, sieht die Liste aller Vermieter und kann sich in jeden hineinschalten. */
-for (const sql of ["ALTER TABLE nutzer ADD COLUMN claude INTEGER DEFAULT 0", "CREATE TABLE IF NOT EXISTS ideen(id TEXT PRIMARY KEY, uid TEXT, name TEXT, mandant TEXT, app TEXT, text TEXT, roh TEXT, datum TEXT, status TEXT DEFAULT 'neu')", "ALTER TABLE nutzer ADD COLUMN mandant TEXT DEFAULT ''", "ALTER TABLE sitzungen ADD COLUMN mandant TEXT", "ALTER TABLE dateien ADD COLUMN mandant TEXT DEFAULT ''"]) { try { db.exec(sql); } catch (e) {} }
+for (const sql of ["ALTER TABLE nutzer ADD COLUMN claude INTEGER DEFAULT 0", "ALTER TABLE nutzer ADD COLUMN stamm TEXT", "CREATE TABLE IF NOT EXISTS ideen(id TEXT PRIMARY KEY, uid TEXT, name TEXT, mandant TEXT, app TEXT, text TEXT, roh TEXT, datum TEXT, status TEXT DEFAULT 'neu')", "ALTER TABLE nutzer ADD COLUMN mandant TEXT DEFAULT ''", "ALTER TABLE sitzungen ADD COLUMN mandant TEXT", "ALTER TABLE dateien ADD COLUMN mandant TEXT DEFAULT ''"]) { try { db.exec(sql); } catch (e) {} }
 const MC = (m, col) => (m ? m + "~" + col : col);
 const Q = {
   docGet: db.prepare("SELECT data FROM docs WHERE col=? AND id=?"),
@@ -193,6 +193,7 @@ function setzeSitzung(res, uid) {
   const t = crypto.randomBytes(32).toString("hex");
   Q.sNew.run(t, uid, Date.now() + SITZUNG_TAGE * 864e5);
   res.setHeader("Set-Cookie", `wn_sitzung=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SITZUNG_TAGE * 86400}${CFG.https ? "; Secure" : ""}`);
+  return t;
 }
 const fehlVersuche = new Map();
 function bremse(ip) { const v = fehlVersuche.get(ip) || { n: 0, t: Date.now() }; if (Date.now() - v.t > 15 * 60e3) { v.n = 0; v.t = Date.now(); } return v; }
@@ -358,7 +359,11 @@ async function api(req, res, url) {
     const d = await bodyJson(req, 1e5);
     const u = Q.nLogin.get(String(d.login || "").trim().toLowerCase());
     if (!u || !u.aktiv || !pruefPw(d.pass, u.hash)) { v.n++; fehlVersuche.set(ip, v); return json(res, 401, { fehler: "Benutzername oder Passwort falsch." }); }
-    fehlVersuche.delete(ip); setzeSitzung(res, u.id); return json(res, 200, { ok: true, rolle: u.rolle === "master" ? "master" : normRolle(u.rolle), start: u.rolle === "master" ? "/zugaenge" : APP.start });
+    fehlVersuche.delete(ip); const tk = setzeSitzung(res, u.id);
+    // Master mit eigenem Vermieter-Profil: direkt dort starten – kein Hin-und-her-Wechseln
+    const stamm = u.rolle === "master" && APP.mandanten && u.stamm != null && (u.stamm === "" || Q.mGet.get(u.stamm)) ? u.stamm : null;
+    if (stamm !== null) db.prepare("UPDATE sitzungen SET mandant=? WHERE token=?").run(stamm, tk);
+    return json(res, 200, { ok: true, rolle: u.rolle === "master" ? "master" : normRolle(u.rolle), start: u.rolle === "master" && stamm === null ? "/zugaenge" : APP.start });
   }
 
   const u = nutzerAus(req);
@@ -532,6 +537,7 @@ async function api(req, res, url) {
       const d = await bodyJson(req, 1e4); const id = d.id === null || d.id === undefined ? null : String(d.id);
       if (id !== null && id !== "" && !Q.mGet.get(id)) return json(res, 404, { fehler: "Unbekannter Vermieter." });
       db.prepare("UPDATE sitzungen SET mandant=? WHERE token=?").run(id, u.token);
+      if (id !== null && d.stamm !== false) db.prepare("UPDATE nutzer SET stamm=? WHERE id=?").run(id, u.id); // zuletzt gewählter Vermieter = Startprofil
       return json(res, 200, { ok: true, start: id === null ? "/zugaenge" : APP.start });
     }
     if (req.method === "GET") {

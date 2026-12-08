@@ -1241,7 +1241,7 @@ async function applyMarke(){ try{ if(st.logoDuDef===null&&st.logoDu) st.logoDuDe
   if(M&&M.name){ st.brandName=M.name; st.brandSlogan=M.slogan||""; wmSet(svg,M.name,M.slogan); if(svg) svg.setAttribute("aria-label",M.name);
     let du=null; if(M.logo){ if(img) img.src=assetUrl(M.logo); du=await markeLogoDu(M.logo); if(du) st.logoDu=du; }
     try{ localStorage.setItem("jh_marke",JSON.stringify({name:M.name,slogan:M.slogan||"",du:du&&du.length<400000?du:""})); }catch(e){} }
-  else { st.brandName=null; st.brandSlogan=undefined; wmSet(svg,"JOUMHOME","SMART · SICHER · DIGITAL"); if(img) img.src="logo-mark-orig.png"; if(st.logoDuDef) st.logoDu=st.logoDuDef; try{ localStorage.removeItem("jh_marke"); }catch(e){} } }catch(e){ console.warn("Marke",e); } }
+  else { st.brandName=null; st.brandSlogan=undefined; wmSet(svg,"JOUMHOME","SMART · SICHER · DIGITAL"); if(img) img.src="logo-mark-orig.png?v=3"; if(st.logoDuDef) st.logoDu=st.logoDuDef; try{ localStorage.removeItem("jh_marke"); }catch(e){} } }catch(e){ console.warn("Marke",e); } }
 setTimeout(function wait(){ if(st.loaded){ applyMarke(); } else setTimeout(wait,300); },300);
 function markeRow(){ if(!isAdmin()||isTenant()) return ""; const M=st.marke||{}; return `<div class="fn-lab">Eigene Marke</div><div class="fn-group"><button class="fn-row" data-act="markeOpen"><span class="tx"><b>Eigenes Logo & Name</b><small>${M.aktiv&&M.name?esc(M.name)+" – in App, Briefen und Verträgen":"Statt JoumHome dein Logo in Kopfzeile, Briefen und Verträgen"}</small></span><span aria-hidden="true">›</span></button></div>`; }
 ACT.markeOpen=()=>{ const M=st.marke||{}; let logo=M.logo||"";

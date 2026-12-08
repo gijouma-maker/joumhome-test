@@ -1362,7 +1362,7 @@ function runCmd(raw){const t=norm(raw);if(!t)return '';
 // ---- KI-Fenster & Sprache ----
 const chat=$('#chat');
 function say(txt,me){const d=document.createElement('div');d.className=me?'bu':'bk';if(me)d.textContent=txt;else d.innerHTML=txt;chat.appendChild(d);d.scrollIntoView({block:'end'});
- if(!me&&$('#speakOn').checked&&window.speechSynthesis){const t=txt.replace(/<[^>]+>/g,'');if(window.__webTts){window.__webTts.speak(t,{language:(document.documentElement.lang||'de')}).catch(()=>{})}else{const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';speechSynthesis.cancel();speechSynthesis.speak(u)}}}
+ if(!me&&($('#speakOn').checked||window.__liveSprich)&&window.speechSynthesis){window.__liveSprich=false;const t=txt.replace(/<[^>]+>/g,'');if(window.__webTts){window.__webTts.speak(t,{language:(document.documentElement.lang||'de')}).catch(()=>{})}else{const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';speechSynthesis.cancel();speechSynthesis.speak(u)}}}
 function ask(txt){if(!txt.trim())return;say(txt,true);say(runCmd(txt))}
 const CH=['Wohnzimmer alle Lichter an','Lampe 1 auf 30 %','Alles aus','Kamera zeigen','Filmabend','Klima 22 Grad','Fernseher aus','Saugroboter starten'];
 $('#kiChips').innerHTML=CH.map(c=>`<button class="chip2" data-kc="${esc(c)}" style="margin:0 6px 8px 0">${esc(c)}</button>`).join('');
@@ -1375,7 +1375,7 @@ function listen(){openKi();if(rec){rec.stop();return}
  if(!SR){say('Die Spracheingabe geht in diesem Browser nicht direkt. Tipp: Tippe ins Textfeld und nutze das 🎙 auf deiner Handy-Tastatur.');$('#kiIn').focus();return}
  rec=new SR();rec.lang='de-DE';rec.interimResults=true;rec.maxAlternatives=1;
  ['#micBtn','#kiMic'].forEach(s=>$(s).classList.add('rec'));$('#kiIn').placeholder='Ich höre zu …';
- rec.onresult=e=>{const r=e.results[e.results.length-1];$('#kiIn').value=r[0].transcript;if(r.isFinal){ask(r[0].transcript);$('#kiIn').value=''}};
+ rec.onresult=e=>{const r=e.results[e.results.length-1];$('#kiIn').value=r[0].transcript;if(r.isFinal){window.__liveSprich=true;ask(r[0].transcript);$('#kiIn').value=''}};
  rec.onerror=e=>{say(e.error==='not-allowed'||e.error==='service-not-allowed'?'Das Mikrofon ist blockiert. Erlaube es in den Browser-Einstellungen, oder nutze das 🎙 auf deiner Tastatur.':e.error==='no-speech'?'Ich habe nichts gehört. Tippe nochmal aufs Mikrofon.':'Spracheingabe gerade nicht möglich ('+e.error+').')};
  rec.onend=()=>{rec=null;['#micBtn','#kiMic'].forEach(s=>$(s).classList.remove('rec'));$('#kiIn').placeholder='Befehl schreiben …'};
  try{rec.start()}catch(err){rec=null}}

@@ -6,8 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JoumHome</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" href="icon-192.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png?v=3">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3">
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -516,7 +516,7 @@ html[data-theme="papier"] nav.tabs button[aria-current="page"],html[data-theme="
 </style>
 </head>
 <body>
-<div id="jhSplash" aria-hidden="true"><div class="sp-top" id="spTop"></div><img src="logo-mark-orig.png" alt="" width="120" height="120"><svg viewBox="20 20 480 96"><line x1="20" y1="60" x2="86" y2="60" stroke="currentColor" stroke-width="1.4"/><line x1="434" y1="60" x2="500" y2="60" stroke="currentColor" stroke-width="1.4"/><text x="260" y="72" text-anchor="middle" font-family="JHMarcellus" font-size="40" letter-spacing="12" fill="currentColor">JOUMHOME</text><text x="260" y="102" text-anchor="middle" font-family="JHJost" font-weight="300" font-size="11" letter-spacing="7" fill="currentColor">SMART · SICHER · DIGITAL</text></svg><div class="sp-bot" id="spBot"></div></div>
+<div id="jhSplash" aria-hidden="true"><div class="sp-top" id="spTop"></div><img src="logo-mark-orig.png?v=3" alt="" width="120" height="120"><svg viewBox="20 20 480 96"><line x1="20" y1="60" x2="86" y2="60" stroke="currentColor" stroke-width="1.4"/><line x1="434" y1="60" x2="500" y2="60" stroke="currentColor" stroke-width="1.4"/><text x="260" y="72" text-anchor="middle" font-family="JHMarcellus" font-size="40" letter-spacing="12" fill="currentColor">JOUMHOME</text><text x="260" y="102" text-anchor="middle" font-family="JHJost" font-weight="300" font-size="11" letter-spacing="7" fill="currentColor">SMART · SICHER · DIGITAL</text></svg><div class="sp-bot" id="spBot"></div></div>
 <script>try{(function(){var m=JSON.parse(localStorage.getItem("jh_marke")||"null");if(!m||!m.name)return;var sp=document.getElementById("jhSplash");var im=sp.querySelector("img");if(m.du)im.src=m.du;var tx=sp.querySelectorAll("svg text");tx[0].textContent=String(m.name).toUpperCase();if(m.name.length>10){tx[0].setAttribute("font-size",Math.max(18,Math.floor(380/(m.name.length*0.9))));tx[0].setAttribute("letter-spacing","6")}tx[1].textContent=String(m.slogan||"").toUpperCase();})()}catch(e){}</script>
 <script>(function(){var t0=Date.now(),n=0;function esc(x){return String(x||"").replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function fin(){var sp=document.getElementById("jhSplash");if(!sp)return;try{var S=(typeof st!=="undefined")?st:null;if(S&&S.loaded){var top="",bot="";if(typeof isTenant==="function"&&isTenant()){var p=typeof pm==="function"?pm():null;if(p){var w=p.wohnung||{};top="WILLKOMMEN ZUHAUSE"+((w.objekt||w.lage)?'<span>'+esc([w.objekt||w.adresse,w.lage].filter(Boolean).join(" · "))+'</span>':"");var vn=String(p.name||"").split(" ")[0];if(vn)bot="Hallo "+esc(vn);}}else{var nm=(window.__wnIch&&!window.__wnIch.master&&window.__wnIch.name)||(S.cfg&&S.cfg.name)||"";var v=String(nm).split(" ")[0];if(v)bot="Hallo "+esc(v);}
@@ -525,7 +525,7 @@ var w=Math.max((sp.classList.contains("who")?1100:0),1400-(Date.now()-t0));setTi
 var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45){clearInterval(iv);fin()}},100)})();</script>
 
 <header class="top"><div class="top-in">
-  <span class="brand-tile" data-act="tab" data-tab="start" role="button" aria-label="JoumHome Start"><img src="logo-mark-orig.png" alt="JoumHome"></span>
+  <span class="brand-tile" data-act="tab" data-tab="start" role="button" aria-label="JoumHome Start"><img src="logo-mark-orig.png?v=3" alt="JoumHome"></span>
   <div class="t" data-act="tab" data-tab="start" role="button" aria-label="Zur Startseite" style="cursor:pointer"><h1 id="title">Hausverwaltung</h1><small id="subtitle">Objekte, Mieter und Ausgaben</small><svg class="jhWm" viewBox="40 22 440 92" role="img" aria-label="JoumHome – Smart, sicher, digital"><text x="260" y="72" text-anchor="middle" font-family="JHMarcellus" font-size="40" letter-spacing="12" fill="currentColor">JOUMHOME</text><text x="260" y="102" text-anchor="middle" font-family="JHJost" font-weight="300" font-size="10.5" letter-spacing="6" fill="currentColor">SMART · SICHER · DIGITAL</text></svg></div>
   <button class="icon-btn help-btn" id="helpBtn" aria-label="Hilfe-Hinweise an/aus" data-hint="Hilfe-Hinweise ein- oder ausschalten. Halte eine Funktion gedrückt, um ihre Erklärung zu sehen.">?</button>
   <button class="icon-btn" id="ttsBtn" aria-label="Sprachhilfe" data-hint="Sprachhilfe: an/aus, männliche oder weibliche Stimme und Geschwindigkeit wählen."><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
@@ -5405,7 +5405,7 @@ fetch("font-uni.ttf").then(r=>r.ok?r.arrayBuffer():null).then(ab=>{ if(ab) st.un
 fetch("brand-marcellus.ttf").then(r=>r.ok?r.arrayBuffer():null).then(ab=>{ if(ab) st.brM=b64ab(ab); }).catch(()=>{});
 fetch("brand-jost.ttf").then(r=>r.ok?r.arrayBuffer():null).then(ab=>{ if(ab) st.brJ=b64ab(ab); }).catch(()=>{});
 fetch("font-uni-bold.ttf").then(r=>r.ok?r.arrayBuffer():null).then(ab=>{ if(ab) st.uniFB=b64ab(ab); }).catch(()=>{});
-fetch("logo-mark-dark.png").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDataUrl(b)).then(du=>{ if(du) st.logoDu=du; }).catch(()=>{});
+fetch("logo-mark-dark.png?v=3").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDataUrl(b)).then(du=>{ if(du) st.logoDu=du; }).catch(()=>{});
 (async()=>{
   const C=window.claude;
   if(!C||!C.use){ if(window.__webTts){ st.tts=window.__webTts; $("#ttsBtn").classList.remove("hide"); } st.noDb=true; render(); return; }

@@ -37,7 +37,7 @@
         ios: "<b>" + esc(name) + " als App?</b><small>Unten auf Teilen <span style='font-size:15px'>⎋</span> tippen → „Zum Home-Bildschirm“.</small>",
         anleitung: "<b>" + esc(name) + " als App?</b><small>Menü <b>⋮</b> → „App installieren“ oder „Zum Startbildschirm“.</small>",
         offen: "<b>Du hast die " + esc(name) + "-App schon.</b><small>Öffne sie über das Symbol auf deinem Startbildschirm.</small>",
-        fertig: "<b>Installiert!</b><small>" + esc(name) + " liegt jetzt auf deinem Startbildschirm.</small>"
+        fertig: "<b>Installiert!</b><small>Nicht auf dem Startbildschirm? In der App-Übersicht das " + esc(name) + "-Symbol lange drücken → „Zum Startbildschirm“.</small>"
       }[art];
       box = document.createElement("div"); box.id = "joumInstall"; box.setAttribute("role", "dialog");
       box.style.cssText = "position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));z-index:2147483000;display:flex;align-items:center;gap:10px;padding:10px 10px 10px 12px;background:#111827;color:#F9FAFB;border:1px solid #374151;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);font:14px/1.3 Inter,system-ui,sans-serif;max-width:560px;margin:0 auto";
@@ -52,7 +52,7 @@
         frage.prompt(); frage.userChoice.then(function (c) { frage = null; if (c && c.outcome === "accepted") { ls(K, "1"); zeige("fertig"); } else weg(true); }).catch(function () { weg(false); });
       };
       document.getElementById("joumNein").onclick = function () { weg(art !== "fertig"); };
-      if (art === "fertig") setTimeout(function () { weg(false); }, 6000);
+      if (art === "fertig") setTimeout(function () { weg(false); }, 12000);
     });
   }
 

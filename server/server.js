@@ -35,7 +35,7 @@ const CFG = {
   kiModell: process.env.WN_KI_MODELL || "claude-sonnet-5-5",
   kiUrl: process.env.WN_KI_URL || "https://api.anthropic.com/v1/messages",
   kiLimit: +process.env.WN_KI_LIMIT_TAG || 400,
-  claudeLimit: +process.env.WN_CLAUDE_LIMIT_TAG || 40,     // Claude-Fragen pro freigeschaltetem Vermieter und Tag (Master unbegrenzt bis kiLimit)
+  claudeLimit: +process.env.WN_CLAUDE_LIMIT_TAG || 30,     // Claude-Fragen pro freigeschaltetem Vermieter und Tag (Master unbegrenzt bis kiLimit)
   claudeBilder: process.env.WN_CLAUDE_BILDER === "1",      // Fotos (Belege, Verträge) auch an Claude? Standard: nein, die bleiben bei der eigenen KI
   setupCode: process.env.WN_SETUP_CODE || "",
   https: process.env.WN_HTTPS !== "0",

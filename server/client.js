@@ -176,7 +176,23 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
       (ich.master ? "<a href='/zugaenge' style='" + k + "'>Vermieter wechseln</a>" : "") +
       "<a href='/zugaenge' style='" + k + "'>" + (ich.rolle === "owner" ? "Zugänge verwalten" : "Passwort ändern") + "</a>" +
       "<button type='button' onclick='JH.abmelden()' style='" + k + "'>Abmelden</button></div>" +
-      (!ich.ki && !ich.ohneKi && ich.rolle === "owner" ? "<div style='color:#FBBF24;font-size:13px'>KI aus – siehe ANLEITUNG.md</div>" : "") + "</div>";
+      (!ich.ki && !ich.ohneKi && ich.rolle === "owner" ? "<div style='color:#FBBF24;font-size:13px'>KI aus – siehe ANLEITUNG.md</div>" : "") + stimmeHtml() + "</div>";
+  }
+  // Stimme der Ansage wählen (gilt in jeder Sprache; JoumHome hat dafür seinen eigenen Dialog)
+  var STILE = [["rounded", "Warm & tief"], ["airy", "Hell & freundlich"], ["glassy", "Klar & ruhig"], ["buttery", "Weich & natürlich"]];
+  var PROBE = { de: "Guten Tag. So klingt diese Stimme.", en: "Hello. This is how this voice sounds.", tr: "Merhaba. Bu ses böyle duyuluyor.", ar: "مرحباً. هكذا يبدو هذا الصوت.", ru: "Здравствуйте. Так звучит этот голос.", pl: "Dzień dobry. Tak brzmi ten głos.", fr: "Bonjour. Voici cette voix.", es: "Hola. Así suena esta voz.", it: "Buongiorno. Così suona questa voce.", uk: "Добрий день. Так звучить цей голос.", fa: "سلام. این صدا اینطور است.", ku: "Silav. Ev deng wiha ye." };
+  function sprache() { var l = ""; try { l = localStorage.getItem("wn_ui_lang") || ""; } catch (e) {} return (l || document.documentElement.lang || navigator.language || "de").slice(0, 2).toLowerCase(); }
+  function stimmeHtml() {
+    if (!window.__webTts) return "";
+    var cur = "buttery"; try { cur = localStorage.getItem("joum_stimme") || "buttery"; } catch (e) {}
+    var k = "padding:9px 12px;border-radius:12px;border:1px solid rgba(148,163,184,.35);background:rgba(148,163,184,.12);color:inherit;font:600 14px Inter,system-ui,sans-serif";
+    return "<div style='display:flex;flex-wrap:wrap;gap:8px;align-items:center'><span style='font-size:13px;opacity:.75'>Stimme der Ansage</span>" +
+      "<select style='" + k + "' onchange='JH.stimme(this.value)'>" + STILE.map(function (x) { return "<option value='" + x[0] + "'" + (x[0] === cur ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select>" +
+      "<button type='button' style='" + k + ";cursor:pointer' onclick='JH.stimme()'>▶ Anhören</button></div>";
+  }
+  function stimme(stil) {
+    try { if (stil) localStorage.setItem("joum_stimme", stil); stil = stil || localStorage.getItem("joum_stimme") || "buttery"; } catch (e) {}
+    var l = sprache(); if (window.__webTts) window.__webTts.speak(PROBE[l] || PROBE.de, { language: l, voice: stil }).catch(function () {});
   }
   // Platzhalter <div data-wn-konto></div> in einer App automatisch füllen
   function kontoFuellen() { if (!ich) return; document.querySelectorAll("[data-wn-konto]:not([data-gefuellt])").forEach(function (el) { el.setAttribute("data-gefuellt", "1"); el.innerHTML = kontoEigen(); }); }
@@ -185,13 +201,14 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     var alt = document.getElementById("wnKontoPanel"); if (alt) { alt.remove(); return; }
     var p = document.createElement("div"); p.id = "wnKontoPanel";
     var r = anker && anker.getBoundingClientRect ? anker.getBoundingClientRect() : { bottom: 56, right: innerWidth - 8 };
-    p.style.cssText = "position:fixed;z-index:2147482000;top:" + Math.round(r.bottom + 8) + "px;right:" + Math.max(8, Math.round(innerWidth - r.right)) + "px;width:min(340px,calc(100vw - 16px));background:#0F172A;color:#F1F5F9;border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:6px";
+    var bw = Math.min(340, innerWidth - 16), links = Math.max(8, Math.min(innerWidth - bw - 8, Math.round(r.right - bw)));
+    p.style.cssText = "position:fixed;z-index:2147482000;top:" + Math.round(r.bottom + 8) + "px;left:" + links + "px;width:" + bw + "px;background:#0F172A;color:#F1F5F9;border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:6px";
     p.innerHTML = kontoEigen().replace("margin:0 0 14px", "margin:0");
     document.body.appendChild(p);
     setTimeout(function () { document.addEventListener("click", function zu(ev) { if (!p.contains(ev.target) && ev.target !== anker) { p.remove(); document.removeEventListener("click", zu, true); } }, true); }, 0);
   }
   window.JH = {
-    kontoPanel: kontoPanel,
+    kontoPanel: kontoPanel, stimme: stimme,
     server: true,
     abmelden: async function () { try { await api("logout", { method: "POST" }); } catch (x) {} zurAnmeldung(); },
     // Konto-Karte für „Mein Profil“ (statt der Leiste ganz oben). eigen=true: mit eigenem Aussehen (für Apps ohne JoumHome-Stile)

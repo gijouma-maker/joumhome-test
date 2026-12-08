@@ -29,6 +29,7 @@ const CFG = {
   kiArt: (process.env.WN_KI || (process.env.ANTHROPIC_API_KEY ? "anthropic" : "lokal")).toLowerCase(), // lokal | anthropic | aus
   ollamaUrl: process.env.WN_OLLAMA_URL || "http://127.0.0.1:11434",
   ollamaModell: process.env.WN_OLLAMA_MODELL || "qwen3-vl:4b",
+  textModell: process.env.WN_TEXT_MODELL || "", // optional schnelleres Modell nur für Text (Sprachbefehle, Chat), z. B. qwen3:4b
   ocrModell: process.env.WN_OCR_MODELL || "",   // z. B. deepseek-ocr: liest Kassenbons/Belege zuerst als Text (Open Source, kostenlos)
   kiKey: process.env.ANTHROPIC_API_KEY || "",
   kiModell: process.env.WN_KI_MODELL || "claude-sonnet-5-5",
@@ -79,6 +80,13 @@ a{color:#E8B931!important}.z{border-top-color:#262626!important}
 img#lo{border-radius:18px}
 </style>`;
 }
+/* KI vorwärmen: Modell gleich beim Start in den Speicher laden, damit die erste Frage nicht eine Minute dauert */
+setTimeout(() => {
+  if (CFG.kiArt !== "lokal" || !CFG.ollamaUrl) return;
+  for (const m of [...new Set([CFG.textModell, CFG.ollamaModell].filter(Boolean))])
+    fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: m, keep_alive: "24h" }) })
+      .then(r => console.log("KI vorgewärmt:", m, r.status)).catch(() => {});
+}, 5000);
 /* Joum 4D Build läuft mit auf diesem Server unter /j4d/ (gleiche Adresse → gleiche Anmeldung, eigene KI, gemeinsame Daten).
    Wird beim Start automatisch geholt bzw. aktualisiert (öffentliches GitHub-Repo, nur Programmcode). */
 const J4D = APP.j4d ? path.resolve(process.env.WN_J4D || path.join(HIER, "..", "..", "j4d")) : null;
@@ -274,7 +282,7 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson }) {
     const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", {
       method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        model: CFG.ollamaModell, stream: false, keep_alive: "30m", options: { temperature: 0.1, num_ctx: 8192 },
+        model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, stream: false, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: 8192 },
         ...(alsJson ? { format: "json" } : {}),
         messages: verlauf({ prompt, nachrichten, json: alsJson }).map((m, i, a) => i === a.length - 1 ? { ...m, images: (bilder || []).slice(0, 4).map(b => b.data).filter(Boolean) } : m),
       }),

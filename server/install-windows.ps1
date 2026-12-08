@@ -41,6 +41,7 @@ Schritt "2/6 Eigene KI laden (Qwen3-VL + DeepSeek-OCR, zusammen ca. 13 GB – da
 try { ollama list | Out-Null } catch { Start-Process ollama -ArgumentList "serve" -WindowStyle Hidden; Start-Sleep 5 }
 ollama pull qwen3-vl:8b
 ollama pull deepseek-ocr
+ollama pull qwen3:4b
 
 Schritt "Externe Festplatte / USB-Stick für die Sicherung"
 Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq "Removable" -or ($_.DriveLetter -and $_.DriveLetter -ne "C" -and $_.DriveType -eq "Fixed") } |
@@ -70,6 +71,7 @@ foreach ($a in $Apps) {
       "WN_KI=lokal",
       "WN_OLLAMA_MODELL=qwen3-vl:8b",
       "WN_OCR_MODELL=deepseek-ocr",
+      "WN_TEXT_MODELL=qwen3:4b",
       "WN_SETUP_CODE=$code",
       "PORT=$($a.Port)",
       "HOST=127.0.0.1"

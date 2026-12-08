@@ -537,6 +537,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     if (/\/(wn-server|server-modus)\.js$/.test(url.pathname)) return datei(res, path.join(HIER, "client.js"), { "Cache-Control": "no-cache" });
+    if (url.pathname === "/sw.js") return datei(res, path.join(HIER, "sw.js"), { "Cache-Control": "no-cache" });
     if (url.pathname === "/anmelden" || url.pathname === "/zugaenge") return datei(res, path.join(HIER, url.pathname.slice(1) + ".html"), { "Cache-Control": "no-cache" });
     let rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
     if (rel === "" || rel.endsWith("/")) rel += "index.html";

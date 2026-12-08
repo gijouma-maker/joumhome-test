@@ -1,6 +1,7 @@
 # Eigene Adresse für jede App (kostenlos, Tailscale Funnel)
 # Jede App bekommt einen eigenen "Tailscale-Rechner" mit eigenem Namen:
-#   https://home.<tailnet>.ts.net  ·  https://wn.<tailnet>.ts.net  ·  https://live.<tailnet>.ts.net
+#   https://joumhome.<tailnet>.ts.net  ·  https://wn.<tailnet>.ts.net  ·  https://joumlive.<tailnet>.ts.net
+# Die alten Adressen (joum.…:443/:8443/:10000) laufen weiter, bis alle neuen funktionieren.
 # Voraussetzung: install-windows.ps1 ist schon gelaufen (Apps laufen auf 8081/8080/8082).
 # Start: PowerShell als Administrator →
 #   irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/eigene-namen-windows.ps1 | iex
@@ -9,14 +10,13 @@ $ErrorActionPreference = "Stop"
 $Basis = "C:\Joum"
 $TS = "C:\Program Files\Tailscale"
 $Namen = @(
-  @{ Host = "home"; Port = 8081; Pfad = "/";      App = "JoumHome" },
+  @{ Host = "joumhome"; Port = 8081; Pfad = "/";      App = "JoumHome" },
   @{ Host = "wn";   Port = 8080; Pfad = "/team/"; App = "WN Entruempelung" },
-  @{ Host = "live"; Port = 8082; Pfad = "/";      App = "JoumLive" }
+  @{ Host = "joumlive"; Port = 8082; Pfad = "/";      App = "JoumLive" }
 )
 if (-not (Test-Path "$TS\tailscaled.exe")) { throw "Tailscale nicht gefunden. Bitte zuerst install-windows.ps1 ausführen." }
 
-# Die alten Freigaben am Laptop selbst (Ports 443/8443/10000) abschalten – jetzt hat jede App ihren eigenen Namen
-try { & "$TS\tailscale.exe" funnel reset | Out-Null } catch {}
+$ok = @{}
 
 foreach ($n in $Namen) {
   $h = $n.Host
@@ -59,6 +59,9 @@ foreach ($n in $Namen) {
     Receive-Job $j | Out-Host
   }
   & "$TS\tailscale.exe" --socket="$pipe" funnel --bg $n.Port | Out-Host
+  $st = ""; try { $st = (& "$TS\tailscale.exe" --socket="$pipe" status --json | ConvertFrom-Json).BackendState } catch {}
+  $ok[$h] = ($st -eq "Running")
+  if (-not $ok[$h]) { Write-Host "'$h' ist noch nicht verbunden – Foto von diesem Fenster an Claude schicken." -ForegroundColor Yellow }
 }
 
 Start-Sleep 3
@@ -68,5 +71,10 @@ Write-Host ""
 Write-Host "==============================================================" -ForegroundColor Green
 Write-Host " Fertig! Jede App hat jetzt ihre eigene Adresse:" -ForegroundColor Green
 foreach ($n in $Namen) { Write-Host (" {0,-17} https://{1}.{2}{3}" -f $n.App, $n.Host, $tailnet, $n.Pfad) }
+if (($ok.Values | Where-Object { -not $_ }).Count -eq 0) {
+  Write-Host " Die alten Adressen (joum.${tailnet}:8443 usw.) bleiben vorerst zusätzlich an."
+} else {
+  Write-Host " Nicht alles verbunden – die alten Adressen laufen unverändert weiter." -ForegroundColor Yellow
+}
 Write-Host " Später Joum 4D dazu: einfach eine weitere Zeile in dieses Skript (Name '4d')."
 Write-Host "==============================================================" -ForegroundColor Green

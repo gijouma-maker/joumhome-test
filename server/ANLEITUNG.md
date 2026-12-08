@@ -65,3 +65,7 @@ Unter **„Zugänge verwalten“** (Leiste ganz oben) legen Sie die Zugänge an:
 - Läuft mit eigenem Zugang und eigenen Daten (Ordner `live/`, Daten in `C:\Joum\live-daten`). Die Windows-Einrichtung macht das automatisch, Adresse `https://joumlive.<tailnet>.ts.net/` (nach `eigene-namen-windows.ps1`), sonst `https://joum.<tailnet>.ts.net:10000/`.
 - Der erste Zugang ist der **Master**. Danach unter „Zugänge“ jeden aus der Familie mit der Rolle **Familie** anlegen, mit eigenem Passwort.
 - Räume, Lampen und Heizung gelten für den ganzen Haushalt. Ändert einer etwas, sehen es die anderen beim nächsten Öffnen.
+
+
+## Automatische Updates
+Der Server schaut alle 30 Minuten bei GitHub nach. Gibt es eine neue Version, holt er sie (`git pull`) und startet sich selbst neu (ein paar Sekunden). Die Apps am Handy merken das und laden von selbst neu – nicht mitten im Tippen. Daten (`data/`, `.env`) werden dabei nicht angefasst. Abschalten: `WN_AUTO_UPDATE=0` in der `.env`; Abstand: `WN_UPDATE_MINUTEN`. `C:\Joum\aktualisieren.cmd` geht weiterhin für ein sofortiges Update.

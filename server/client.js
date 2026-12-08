@@ -133,6 +133,21 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
   var bereit = (async function () {
     try { ich = await api("ich"); } catch (e) { return; }
     window.__wnIch = ich; // angemeldete Person (Begrüßung mit eigenem Namen)
+    // Updates automatisch übernehmen: hat der Server eine neue Version, lädt die App von selbst neu (nicht mitten im Tippen)
+    (function () {
+      var stand = ich.stand; if (!stand) return;
+      function tippt() { var a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "button") || !!document.querySelector("#bd.open, .sheet.open, dialog[open]"); }
+      async function pruef(sofort) {
+        try { var j = await api("ich"); if (!j || !j.stand || j.stand === stand) return;
+          if (!sofort && tippt()) return; // später nochmal
+          var h = document.createElement("div"); h.textContent = "Neue Version – wird geladen …";
+          h.style.cssText = "position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483001;background:#111827;color:#F9FAFB;border:1px solid #374151;border-radius:999px;padding:8px 14px;font:600 13px Inter,system-ui,sans-serif";
+          document.body.appendChild(h); setTimeout(function () { location.reload(); }, 900);
+        } catch (e) {}
+      }
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") pruef(false); });
+      setInterval(function () { if (document.visibilityState === "visible") pruef(false); }, 3 * 60000);
+    })();
     if (ich && ich.rolle === "master") { location.href = "/zugaenge"; return; } // Master ohne gewählten Vermieter → Übersicht
     window.__wnKiLangsam = ich.kiArt === "lokal"; // eigene KI ohne Grafikkarte: Zusatzschritte sparen
     verbinde();

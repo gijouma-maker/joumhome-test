@@ -41,7 +41,20 @@ foreach ($n in $Namen) {
   $einst = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
   Register-ScheduledTask -TaskName "Joum-ts-$h" -Action $aktion -Trigger $ausloeser -Settings $einst -Force | Out-Null
   Start-ScheduledTask -TaskName "Joum-ts-$h"
-  Start-Sleep 6
+  # warten, bis der eigene Tailscale-Dienst bereit ist (bis 40 s)
+  $bereit = $false
+  for ($i = 0; $i -lt 40 -and -not $bereit; $i++) {
+    Start-Sleep 1
+    try { $bereit = [System.IO.Directory]::GetFiles("\\.\pipe\") -contains "\\.\pipe\joum-ts-$h" } catch {}
+  }
+  if (-not $bereit) {
+    Write-Host "Der Tailscale-Dienst fuer '$h' startet nicht. Bitte ein Foto von diesem Fenster an Claude schicken:" -ForegroundColor Yellow
+    $info = Get-ScheduledTaskInfo -TaskName "Joum-ts-$h" -ErrorAction SilentlyContinue
+    if ($info) { Write-Host ("Aufgabe: letzter Start {0}, Ergebnis {1}" -f $info.LastRunTime, $info.LastTaskResult) }
+    if (Test-Path "$Basis\ts-$h.log") { Get-Content "$Basis\ts-$h.log" -Tail 15 | Out-Host } else { Write-Host "(kein Protokoll $Basis\ts-$h.log)" }
+    Write-Host "Die alten Adressen laufen unveraendert weiter." -ForegroundColor Yellow
+    return
+  }
 
   # anmelden (beim ersten Mal öffnet sich der Browser: mit joum.apps@gmail.com bestätigen)
   $st = ""; try { $st = (& "$TS\tailscale.exe" --socket="$pipe" status --json | ConvertFrom-Json).BackendState } catch {}

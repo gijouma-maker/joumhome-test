@@ -14,6 +14,9 @@ Der Server ist derselbe wie bei WN Entrümpelung. Beide Apps können auf **einem
    `irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/install-windows.ps1 | iex`
 3. Das Skript installiert Node, Git, Ollama und Tailscale. Es lädt die eigene KI (Qwen3-VL + DeepSeek-OCR), holt JoumHome und WN und richtet den Autostart ein. Außerdem stellt es den Laptop so ein, dass er am Strom nicht schläft.
 4. Wenn sich der Browser öffnet: bei Tailscale anmelden. Danach sind die Apps über eine feste `https://….ts.net`-Adresse von überall erreichbar.
+5. Eigener Name je App (empfohlen, kostenlos): PowerShell als Administrator →
+   `irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/eigene-namen-windows.ps1 | iex`
+   und im Browser dreimal „Connect“. Danach: `https://joumhome.<tailnet>.ts.net/`, `https://wn.<tailnet>.ts.net/team/`, `https://joumlive.<tailnet>.ts.net/`. Die alten Adressen (`joum.…`, `:8443`, `:10000`) laufen zusätzlich weiter.
 5. Neue Version holen: Doppelklick auf `C:\Joum\aktualisieren.cmd`.
 
 ## Installation
@@ -59,6 +62,6 @@ Unter **„Zugänge verwalten“** (Leiste ganz oben) legen Sie die Zugänge an:
 - **Spracheingabe und Vorlesen** laufen über den Browser (Chrome, Edge, iPhone-Safari).
 
 ## JoumLive auf demselben Laptop
-- Läuft mit eigenem Zugang und eigenen Daten (Ordner `live/`, Daten in `C:\Joum\live-daten`). Die Windows-Einrichtung macht das automatisch, Adresse `https://….ts.net:10000/`.
+- Läuft mit eigenem Zugang und eigenen Daten (Ordner `live/`, Daten in `C:\Joum\live-daten`). Die Windows-Einrichtung macht das automatisch, Adresse `https://joumlive.<tailnet>.ts.net/` (nach `eigene-namen-windows.ps1`), sonst `https://joum.<tailnet>.ts.net:10000/`.
 - Der erste Zugang ist der **Master**. Danach unter „Zugänge“ jeden aus der Familie mit der Rolle **Familie** anlegen, mit eigenem Passwort.
 - Räume, Lampen und Heizung gelten für den ganzen Haushalt. Ändert einer etwas, sehen es die anderen beim nächsten Öffnen.

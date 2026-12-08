@@ -645,6 +645,7 @@ function openFuncs(){
   <div class="th-grid">${cards}</div>
   ${typeof markeRow==="function"?markeRow():""}
   ${typeof fixRow==="function"?fixRow():""}
+  ${typeof gerRow==="function"?gerRow():""}
   <div class="fn-lab">Anzeige</div>
   <div class="fn-group">
     <button class="fn-row" data-act="toggleBig" aria-pressed="${!!st.big}"><span class="tx"><b>Größere Schrift</b><small>Alles etwas größer lesen</small></span><span class="sw" aria-hidden="true"></span></button>
@@ -3045,6 +3046,7 @@ async function saveForm(){
     closeSheet(); toast(!form.id&&TCOLS.includes(form.col)?`Ticket #${data.nr} eröffnet`:"Gespeichert");
     if(form.col==="ausgaben"&&KAUF_RENO_KAT.includes(data.kategorie)&&data.objektId) setTimeout(()=>{ const g=grenze15(data.objektId); if(g&&g.aktiv&&g.r>=0.8) toast(g.r>1?`Achtung: 15-%-Grenze überschritten (${eur(g.netto)} von ${eur(g.lim)})`:`Achtung: 15-%-Grenze zu ${Math.round(g.r*100)} % erreicht – noch ${eur(Math.max(0,g.rest))} netto bis ${fmtDate(g.ende)}`); },2800);
     if(!form.id&&TCOLS.includes(form.col)) setTimeout(()=>openTicket(form.col,id),300);
+    if(form.col==="ausgaben"&&!(data.ticketId&&data.ticketCol)&&typeof gerNachSpeichern==="function") gerNachSpeichern(id,data,!form.id);
     const tk=data.ticketId&&data.ticketCol?[data.ticketCol,data.ticketId]:null;
     if(form.col==="ausgaben"&&!form.id&&data.auftragId&&typeof awLog==="function") awLog(data.auftragId,`Rechnung ${eur(data.betrag)} erfasst`,{kosten:data.betrag},false).catch(()=>{});
     if(tk&&form.col==="ausgaben"){ if(!form.id) await logT(tk[0],tk[1],`Kosten ${eur(data.betrag)} erfasst (${data.kategorie}) – ${isMK(data)?"trägt Mieter":"trägt Vermieter"}`).catch(()=>{}); setTimeout(()=>openTicket(tk[0],tk[1]),300); }

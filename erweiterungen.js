@@ -458,7 +458,7 @@ function anlvCalc(oid,y){
   list("zahlungen").filter(z=>z.monat.startsWith(y)&&wohn(z.wohnungId)?.objektId===oid).forEach(z=>{ const w=wohn(z.wohnungId), so=+z.soll||sollOf(w.id), bz=+z.bezahlt||0, nk=+w.nk||0; const u=so>0?bz*Math.min(1,nk/so):0; uml+=u; miete+=bz-u; });
   const nkNach=list("nkabr").filter(r=>r.objektId===oid).flatMap(r=>Object.values(r.ausgleich||{})).filter(a=>String(a.datum).startsWith(y)).reduce((s,a)=>s+(+a.betrag||0),0);
   const erstattet=as.filter(a=>isMK(a)&&a.erstattet).reduce((s,a)=>s+(+a.betrag||0),0);
-  const vm=as.filter(a=>!isMK(a)); const S=ks=>r2(vm.filter(a=>ks.includes(a.kategorie)).reduce((s,a)=>s+(+a.betrag||0),0));
+  const vm=as.filter(a=>!isMK(a)); const S=ks=>r2(vm.filter(a=>ks.includes(a.kategorie)).reduce((s,a)=>s+(+a.betrag||0)-(typeof gerBrutto==="function"?gerBrutto(a):0),0));
   const ausKat=new Set(vm.map(a=>a.kategorie));
   let fixBK=0, fixSonst=0; list("fixkosten").filter(f=>f.objektId===oid).forEach(f=>{ const k=FIX2KAT[f.kategorie]; const b=fixJahr(f,y); if(!b) return; if(k&&!ausKat.has(k)) fixBK+=b; else if(f.kategorie==="Hausgeld / Rücklage"||f.kategorie==="Internet / TV") fixSonst+=b; });
   const gs=st.data.objekte[oid]?.grundsteuer; const gsB=(!ausKat.has("Grundsteuer")&&!list("fixkosten").some(f=>f.objektId===oid&&f.kategorie==="Grundsteuer"))?gsJahr(gs):0;
@@ -474,7 +474,8 @@ function anlvCalc(oid,y){
    ["Schuldzinsen (ohne Tilgung)",r2(sc.z)],
    ["Erhaltungsaufwendungen (sofort abziehbar)",S(["Reparatur/Handwerker","Material/Baumarkt"])],
    ["Grundsteuer, Straßenreinigung, Müllabfuhr, Wasser, Heizung, Strom, Schornsteinfeger, Versicherungen, Hausmeister, Garten",r2(S(UMLAGE_KAT)+fixBK+gsB)],
-   ["Sonstige Werbungskosten (Anwalt, Möbel bis 800 € netto, Kontoführung, Fahrten …)",r2(S(["Rechtsanwalt/Gericht","Möbel/Ausstattung","Sonstiges"])+fixSonst)]
+   ["Sonstige Werbungskosten (Anwalt, Möbel bis 800 € netto, Kontoführung, Fahrten …)",r2(S(["Rechtsanwalt/Gericht","Möbel/Ausstattung","Sonstiges"])+fixSonst)],
+   ["Arbeitsmittel & Geräte (bis 800 € netto sofort, sonst Abschreibung; Liste beim Steuerberater)",typeof gerHausJahr==="function"?gerHausJahr(oid,y):0]
   ];
   const ein=L.slice(1,5).reduce((s,x)=>s+(x[1]||0),0), wk=L.slice(6).reduce((s,x)=>s+(x[1]||0),0);
   return {L,ein:r2(ein),wk:r2(wk),erg:r2(ein-wk),zinsFehlt:sc.zins==null,kaufFehlt:!sc.b};
@@ -1175,7 +1176,8 @@ Object.assign(ACT,{
 /* Steuerberater-Export */
 function exRows(y){ const ys=String(y); const R=[];
   list("zahlungen").filter(z=>(+z.bezahlt||0)>0&&String(z.eingang||z.monat||"").startsWith(ys)).forEach(z=>{ const w=wohn(z.wohnungId); R.push({datum:z.eingang||((z.monat||"")+"-01"),art:"Einnahme",haus:objName(w?.objektId),wohnung:w?.lage||"",kat:"Miete",text:`Miete ${z.monat||""}`,betrag:+z.bezahlt||0,mwst:0,beleg:""}); });
-  list("ausgaben").filter(a=>String(a.datum||"").startsWith(ys)&&(+a.betrag||0)>0).forEach(a=>{ R.push({datum:a.datum,art:"Ausgabe",haus:objName(a.objektId),wohnung:wohn(a.wohnungId)?.lage||"",kat:a.kategorie||"Sonstiges",text:[a.haendler,a.beschreibung].filter(Boolean).join(" – ")+(a.kostentraeger==="Mieter"?" (vom Mieter zu zahlen)":"")+(a.umlage?" (umlagefähig)":""),betrag:-(+a.betrag||0),mwst:+a.mwst||0,beleg:a.belegAsset?assetUrl(a.belegAsset):""}); });
+  list("ausgaben").filter(a=>String(a.datum||"").startsWith(ys)&&(+a.betrag||0)-(typeof gerBrutto==="function"?gerBrutto(a):0)>0.004).forEach(a=>{ R.push({datum:a.datum,art:"Ausgabe",haus:objName(a.objektId),wohnung:wohn(a.wohnungId)?.lage||"",kat:a.kategorie||"Sonstiges",text:[a.haendler,a.beschreibung].filter(Boolean).join(" – ")+(a.kostentraeger==="Mieter"?" (vom Mieter zu zahlen)":"")+(a.umlage?" (umlagefähig)":""),betrag:-rc2((+a.betrag||0)-(typeof gerBrutto==="function"?gerBrutto(a):0)),mwst:+a.mwst||0,beleg:a.belegAsset?assetUrl(a.belegAsset):""}); });
+  if(typeof gerAlle==="function") gerAlle().forEach(g=>{ const b=gerJahr(g,ys); if(!(b>0)) return; R.push({datum:String(g.defekt&&String(g.defekt).startsWith(ys)?g.defekt:(String(g.datum).startsWith(ys)?g.datum:ys+"-12-31")),art:"Ausgabe",haus:g.alle?"alle Häuser":objName(g.objektId),wohnung:"",kat:"Arbeitsmittel & Geräte",text:`${g.name} – ${gerGwg(g)?"sofort (bis 800 € netto)":"AfA "+g.nd+" J."}${g.anteil<100?` · ${g.anteil} % Vermietung`:""}${g.defekt&&String(g.defekt).startsWith(ys)?" · Restwert (kaputt)":""}`,betrag:-b,mwst:"",beleg:""}); });
   return R.sort((a,b)=>String(a.datum).localeCompare(String(b.datum))); }
 function eurCalc(y){ const R=exRows(y); const H={}; R.forEach(r=>{ const h=H[r.haus]||(H[r.haus]={name:r.haus||"ohne Haus",ein:0,aus:0,kat:{}}); if(r.betrag>0) h.ein+=r.betrag; else { h.aus+=-r.betrag; h.kat[r.kat]=(h.kat[r.kat]||0)+(-r.betrag); } }); return Object.values(H); }
 function vFin_export(){ const y=+(st.exY||new Date().getFullYear()-(new Date().getMonth()<3?1:0)); const E=eurCalc(y);
@@ -1557,3 +1559,78 @@ ACT.fixOpen=async()=>{ const items=await fixLaden();
 };
 ACT.fixEnde=async d=>{ const items=await fixLaden(); const it=items.find(x=>x.id===d.id); if(it) it.bis=it.bis?"":curYm(); await st.db.doc("config/fixkosten").set({items}); ACT.fixOpen(); };
 ACT.fixDel=async d=>{ if(!(await ask("Diese feste Ausgabe löschen? Bereits gebuchte Monate bleiben als Ausgaben erhalten."))) return; const items=(await fixLaden()).filter(x=>x.id!==d.id); await st.db.doc("config/fixkosten").set({items}); ACT.fixOpen(); };
+
+/* ---------- Arbeitsmittel & Geräte (Bohrmaschine, Säge, Leiter …) ----------
+   Im Beleg (ausgaben/<id>.geraete[]) stehen erkannte Geräte: {gid,name,brutto,nd,anteil,alle,ersatzFuer,defekt}.
+   Bis 800 € netto: im Kaufjahr voll (GWG). Darüber: AfA monatsgenau über die Nutzungsdauer. Kaputt: Restwert im Jahr des Defekts.
+   Der Geräte-Anteil des Bons zählt NICHT mehr bei „Material/Baumarkt“, sondern in der eigenen Zeile der Anlage V. Keine Steuerberatung. */
+const GER_ND=[[/bohrhammer|kombihammer|stemmhammer|meißelhammer/i,7,"Bohrhammer"],[/bohrmaschine|schlagbohr|bohrschrauber|akkuschrauber|schrauber/i,8,"Bohrmaschine"],
+  [/kreissäge|tauchsäge|kappsäge|gehrungssäge|stichsäge|säbelsäge|kettensäge|\bsäge\b/i,8,"Säge"],[/winkelschleifer|flex|schleifer|exzenter|poliermaschine/i,8,"Schleifgerät"],
+  [/hochdruckreiniger/i,8,"Hochdruckreiniger"],[/rasenmäher|mähroboter|motorsense|freischneider|heckenschere|laubbläser|vertikutierer/i,9,"Gartengerät"],
+  [/nass.?trocken.?sauger|industriesauger|bausauger|staubsauger/i,8,"Sauger"],[/leiter|stehleiter|gerüst/i,8,"Leiter/Gerüst"],
+  [/kompressor/i,8,"Kompressor"],[/fliesenschneider|nassschneider/i,8,"Fliesenschneider"],[/rührwerk|mörtelrührer|betonmischer|mischer/i,8,"Rührwerk/Mischer"],
+  [/oberfräse|fräse|hobel|multitool|multifunktionswerkzeug|tacker|heißluftgebläse|heissluft/i,8,"Elektrowerkzeug"],[/kreuzlinienlaser|linienlaser|laser|entfernungsmesser|messgerät|feuchtigkeitsmess/i,8,"Messgerät"],
+  [/schweiß|schweiss|lötgerät/i,8,"Schweißgerät"],[/werkbank|werkzeugkoffer|werkzeugset|werkzeugwagen/i,8,"Werkzeug"]];
+function gerTyp(t){ for(const [re,nd,typ] of GER_ND) if(re.test(String(t||""))) return {nd,typ}; return null; }
+const GER_GWG=800, GER_MWST=1.19;
+function gerAlle(){ const R=[]; list("ausgaben").forEach(a=>(a.geraete||[]).forEach(g=>R.push({...g,aid:a.id,datum:a.datum,objektId:a.objektId,haendler:a.haendler,beleg:a.belegAsset||a.foto||""}))); return R.sort((x,y)=>String(y.datum).localeCompare(String(x.datum))); }
+function gerBasis(g){ return rc2((+g.brutto||0)*((g.anteil==null?100:+g.anteil)/100)); }
+function gerGwg(g){ return (+g.brutto||0)/GER_MWST<=GER_GWG+0.004; }
+/* Abschreibung eines Geräts in Jahr y (ohne Aufteilung auf Häuser) */
+function gerJahr(g,y){ y=+y; const b=gerBasis(g); if(!(b>0)||!g.datum) return 0; const kj=+String(g.datum).slice(0,4), km=+String(g.datum).slice(5,7)||1;
+  if(gerGwg(g)) return y===kj?b:0;
+  const nd=Math.max(1,+g.nd||8), proM=b/(nd*12), start=kj*12+km-1, ende=start+nd*12-1, dj=g.defekt?+String(g.defekt).slice(0,4):null;
+  const bis=yy=>{ const e=Math.min(ende,yy*12+11); return e<start?0:(e-start+1)*proM; };
+  if(dj&&y>dj) return 0; if(dj&&y===dj) return rc2(b-bis(y-1));
+  return rc2(Math.min(b,bis(y))-Math.min(b,bis(y-1))); }
+function gerRest(g,y){ if(gerGwg(g)) return 0; let s=0; const kj=+String(g.datum).slice(0,4); for(let j=kj;j<=+y;j++) s+=gerJahr(g,j); return rc2(Math.max(0,gerBasis(g)-s)); }
+/* Anteil für ein Haus */
+function gerFuerHaus(g,oid){ if(g.alle){ const n=objs().length||1; return 1/n; } return g.objektId===oid?1:0; }
+function gerHausJahr(oid,y){ return rc2(gerAlle().reduce((s,g)=>s+gerJahr(g,y)*gerFuerHaus(g,oid),0)); }
+function gerBrutto(a){ return rc2((a.geraete||[]).reduce((s,g)=>s+(+g.brutto||0),0)); }
+/* Erkennen auf dem Bon */
+function gerKandidaten(data){ const P=Array.isArray(data.positionen)?data.positionen:[]; const out=[];
+  P.forEach((p,i)=>{ if(p.privat) return; const t=gerTyp(p.text); const b=+p.betrag||0; if(t&&b>=30) out.push({i,name:p.text,brutto:rc2(b),nd:t.nd,typ:t.typ}); });
+  if(!out.length&&!P.length){ const t=gerTyp((data.beschreibung||"")+" "+(data.haendler||"")); if(t&&(+data.betrag||0)>=30) out.push({i:-1,name:data.beschreibung||t.typ,brutto:rc2(+data.betrag||0),nd:t.nd,typ:t.typ}); }
+  return out; }
+function gerDialog(aid,kand){ const a=st.data.ausgaben?.[aid]; if(!a) return; const alte=gerAlle().filter(g=>!g.defekt&&g.aid!==aid);
+  const card=(k,i)=>{ const netto=k.brutto/GER_MWST, gwg=netto<=GER_GWG;
+   return `<div class="item" data-gi="${i}"><div class="head"><b>${esc(k.name)}</b><span class="pill ${gwg?"ok":"warn"}">${gwg?"sofort absetzbar":"Abschreibung"}</span></div>
+   <div class="meta">${eur(k.brutto)} brutto · ${eur(rc2(netto))} netto · ${gwg?"bis 800 € netto → im Kaufjahr voll (GWG)":`über 800 € netto → verteilt auf ${k.nd} Jahre (AfA-Tabelle, ${esc(k.typ)})`}</div>
+   <div class="fields"><div class="field"><label>Anteil Vermietung %</label><input class="g_ant" inputmode="numeric" value="100"></div>
+   ${gwg?"":`<div class="field"><label>Nutzungsdauer (Jahre)</label><input class="g_nd" inputmode="numeric" value="${k.nd}"></div>`}
+   <div class="field full"><label>Ersatz für ein kaputtes Gerät?</label><select class="g_ers"><option value="">Nein</option>${alte.map(g=>`<option value="${esc(g.aid+"|"+g.gid)}">${esc(g.name)} (gekauft ${esc(fmtDate(g.datum))})</option>`).join("")}</select></div>
+   <label class="row" style="gap:8px;align-items:center"><input type="checkbox" class="g_alle"> Für alle Häuser genutzt (wird aufgeteilt)</label>
+   <label class="row" style="gap:8px;align-items:center"><input type="checkbox" class="g_ja" checked> Als Arbeitsmittel buchen</label></div></div>`; };
+  openSheet(`<div class="spread"><h2>Gerät erkannt</h2><button class="btn sm ghost" data-act="close">Später</button></div>
+   <p class="small" style="margin:0">Geräte und Werkzeuge rechnet das Finanzamt anders als Material. Bitte kurz prüfen – das landet als eigene Liste „Arbeitsmittel & Geräte“ in der Anlage V und beim Steuerberater. Privat mitgenutzt? Dann nur deinen Vermietungs-Anteil angeben. Für WN genutzt? Dann gehört es in WN, nicht hierher.</p>
+   <div class="list">${kand.map(card).join("")}</div><div class="row end"><button class="btn pri" id="gerSave">Speichern</button></div>`);
+  $("#gerSave").onclick=async()=>{ const G=[...(a.geraete||[])];
+    document.querySelectorAll("[data-gi]").forEach(el=>{ const k=kand[+el.dataset.gi]; if(!el.querySelector(".g_ja").checked) return;
+      const ant=Math.max(0,Math.min(100,Math.round(+el.querySelector(".g_ant").value.replace(",",".")||100))), nd=Math.max(1,Math.min(30,Math.round(+(el.querySelector(".g_nd")?.value||k.nd))));
+      G.push({gid:"g"+Date.now().toString(36)+el.dataset.gi,name:k.name,typ:k.typ,brutto:k.brutto,nd,anteil:ant,alle:el.querySelector(".g_alle").checked,ersatzFuer:el.querySelector(".g_ers").value||"",defekt:""}); });
+    try{ await st.db.collection("ausgaben").doc(aid).update({geraete:G});
+      for(const g of G.filter(x=>x.ersatzFuer)){ const [oa,og]=g.ersatzFuer.split("|"); const alt=st.data.ausgaben?.[oa]; if(!alt) continue;
+        await st.db.collection("ausgaben").doc(oa).update({geraete:(alt.geraete||[]).map(x=>x.gid===og?{...x,defekt:a.datum||today(),ersetztDurch:aid+"|"+g.gid}:x)}); }
+      closeSheet(); toast(`${G.length} Gerät${G.length>1?"e":""} als Arbeitsmittel gebucht`); render(); }catch(e){ toast("Speichern fehlgeschlagen"); } };
+}
+window.gerNachSpeichern=(id,data,neu)=>{ if(!neu||data.geraete?.length) return; const k=gerKandidaten(data); if(k.length) setTimeout(()=>gerDialog(id,k),500); };
+/* Übersicht & Verwaltung */
+function gerRow(){ if(!isAdmin()||isTenant()) return ""; return `<div class="fn-lab">Steuer</div><div class="fn-group"><button class="fn-row" data-act="gerOpen"><span class="tx"><b>Arbeitsmittel & Geräte</b><small>Bohrmaschine, Säge, Leiter … – sofort absetzbar oder Abschreibung, Liste für den Steuerberater</small></span><span aria-hidden="true">›</span></button></div>`; }
+ACT.gerOpen=()=>{ const y=+(st.year||new Date().getFullYear()), G=gerAlle();
+  const kand=list("ausgaben").filter(a=>!(a.geraete||[]).length&&["Material/Baumarkt","Möbel/Ausstattung","Sonstiges","Reparatur/Handwerker"].includes(a.kategorie)).sort((p,q)=>String(q.datum).localeCompare(String(p.datum))).slice(0,40);
+  openSheet(`<div class="spread"><h2>Arbeitsmittel & Geräte</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+  <p class="small" style="margin:0">Bis 800 € netto (952 € brutto) je Gerät: im Kaufjahr voll absetzbar. Darüber: verteilt über die Nutzungsdauer (z. B. Bohrmaschine 8 Jahre, Bohrhammer 7 Jahre laut AfA-Tabelle). Geht ein Gerät kaputt, wird der Restwert in dem Jahr abgesetzt. Keine Steuerberatung.</p>
+  <div class="list">${G.map(g=>`<div class="item"><div class="head"><b>${esc(g.name)}</b><span class="pill ${gerGwg(g)?"ok":"warn"}">${gerGwg(g)?"sofort":`AfA ${esc(g.nd)} Jahre`}</span></div>
+   <div class="meta">${esc(fmtDate(g.datum))} · ${eur(g.brutto)} · ${esc(g.anteil)} % Vermietung · ${esc(g.alle?"alle Häuser":objName(g.objektId))}${g.ersatzFuer?" · Ersatz":""}</div>
+   <div class="meta">Absetzbar ${y}: <b>${eur(gerJahr(g,y))}</b>${gerGwg(g)?"":` · Restwert Ende ${y}: ${eur(gerRest(g,y))}`}${g.defekt?` · <span style="color:var(--bad,#ef4444)">kaputt seit ${esc(fmtDate(g.defekt))}</span>`:""}</div>
+   ${g.defekt?"":`<div class="row"><button class="btn sm ghost" data-act="gerDefekt" data-a="${esc(g.aid)}" data-g="${esc(g.gid)}">Ist kaputt</button></div>`}</div>`).join("")||emptyBox("Noch keine Geräte erfasst.")}</div>
+  <div class="row"><button class="btn sm pri" data-act="gerCsv">Liste für Steuerberater (CSV)</button></div>
+  ${kand.length?`<div class="sec-title"><h3>Beleg als Gerät erfassen</h3></div><div class="list">${kand.map(a=>`<button class="item" data-act="gerAusBeleg" data-id="${esc(a.id)}" style="text-align:left"><div class="head"><b>${esc(a.haendler||a.kategorie)}</b><span>${eur(a.betrag)}</span></div><div class="meta">${esc(fmtDate(a.datum))} · ${esc(objName(a.objektId))}${a.beschreibung?" · "+esc(a.beschreibung):""}</div></button>`).join("")}</div>`:""}`); };
+ACT.gerAusBeleg=d=>{ const a=st.data.ausgaben?.[d.id]; if(!a) return; let k=gerKandidaten(a); if(!k.length){ const P=(a.positionen||[]).filter(p=>!p.privat&&(+p.betrag||0)>=30); k=P.length?P.map((p,i)=>({i,name:p.text,brutto:rc2(+p.betrag),nd:8,typ:"Gerät"})):[{i:-1,name:a.beschreibung||a.haendler||"Gerät",brutto:rc2(+a.betrag||0),nd:8,typ:"Gerät"}]; } gerDialog(d.id,k); };
+ACT.gerDefekt=async d=>{ const a=st.data.ausgaben?.[d.a]; if(!a) return; const dt=prompt("Seit wann kaputt? (TT.MM.JJJJ)",fmtDate(today())); if(!dt) return; const m=dt.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/); const iso=m?`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`:today();
+  await st.db.collection("ausgaben").doc(d.a).update({geraete:(a.geraete||[]).map(x=>x.gid===d.g?{...x,defekt:iso}:x)}); toast("Restwert wird im Jahr "+iso.slice(0,4)+" abgesetzt. Foto/Nachweis vom Defekt aufheben."); ACT.gerOpen(); };
+ACT.gerCsv=()=>{ const y=+(st.year||new Date().getFullYear()); const q=x=>`"${String(x??"").replace(/"/g,'""')}"`, n=x=>(+x||0).toFixed(2).replace(".",",");
+  const rows=[["Gerät","Haus","Kaufdatum","Händler","Preis brutto","Preis netto","Anteil Vermietung %","Art","Nutzungsdauer Jahre",`Absetzbar ${y}`,`Restwert Ende ${y}`,"Kaputt seit","Ersatz für"].map(q).join(";")]
+   .concat(gerAlle().map(g=>[g.name,g.alle?"alle Häuser":objName(g.objektId),g.datum,g.haendler,n(g.brutto),n(g.brutto/GER_MWST),g.anteil,gerGwg(g)?"GWG sofort":"AfA linear",gerGwg(g)?"":g.nd,n(gerJahr(g,y)),n(gerRest(g,y)),g.defekt||"",g.ersatzFuer?"ja":""].map(q).join(";")));
+  const bl=new Blob(["﻿"+rows.join("\r\n")],{type:"text/csv"}); const u=URL.createObjectURL(bl); const l=document.createElement("a"); l.href=u; l.download=`Arbeitsmittel_Geraete_${y}.csv`; document.body.appendChild(l); l.click(); setTimeout(()=>{URL.revokeObjectURL(u);l.remove()},500); };

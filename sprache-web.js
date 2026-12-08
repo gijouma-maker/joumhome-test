@@ -11,8 +11,14 @@
     var c=vs.filter(function(v){ return String(v.lang).toLowerCase().replace("_","-")===L; });
     if(!c.length) c=vs.filter(function(v){ return String(v.lang).toLowerCase().indexOf(two)===0; });
     if(!c.length) return null;
+    // Handys nennen Stimmen oft nur mit Codes (z. B. „de-de-x-deb-local“, „SMTf00“) – dann je Stil eine ANDERE Stimme nehmen
+    c=c.slice().sort(function(a,b){ return (b.localService?1:0)-(a.localService?1:0) || String(a.name).localeCompare(String(b.name)); });
     var male=(voice==="rounded"||voice==="glassy"), want=male?MALE:FEMALE, other=male?FEMALE:MALE;
-    return c.filter(function(v){ return want.test(v.name); })[0] || c.filter(function(v){ return !other.test(v.name); })[0] || c[0];
+    var g=c.filter(function(v){ return want.test(v.name) || (male?/smtm|male/i:/smtf|female/i).test(v.name); });
+    var idx=({buttery:0,airy:1,rounded:2,glassy:3})[voice]||0;
+    if(g.length) return g[idx%g.length];
+    var n=c.filter(function(v){ return !other.test(v.name); }); if(!n.length) n=c;
+    return n[idx%n.length];
   }
   var tts={ web:true,
     speak:function(text,o){ o=o||{}; return new Promise(function(res,rej){
@@ -20,7 +26,8 @@
         var los=function(){ var u=new SpeechSynthesisUtterance(String(text).slice(0,2000)), fertig=false;
           var L=o.language||document.documentElement.lang||"de-DE"; if(/^[a-z]{2}$/i.test(L)) L=({de:"de-DE",en:"en-US",tr:"tr-TR",ar:"ar-SA",ru:"ru-RU",pl:"pl-PL",fr:"fr-FR",es:"es-ES",it:"it-IT"})[L.toLowerCase()]||L;
           u.lang=L; var v=pick(u.lang,o.voice); if(v) u.voice=v;
-          u.rate=Math.max(0.7,Math.min(1.5,Number(o.rate)||1)); if(o.voice==="rounded") u.pitch=0.85; u.volume=1;
+          var stil=({rounded:[0.78,0.94],airy:[1.22,1.04],glassy:[0.95,0.9],buttery:[1.0,1.0]})[o.voice]||[1,1]; // Tonhöhe, Tempo je Stil – hörbar verschieden, auch wenn das Handy nur 1 Stimme hat
+          u.pitch=stil[0]; u.rate=Math.max(0.6,Math.min(1.6,(Number(o.rate)||1)*stil[1])); u.volume=1;
           var ende=function(ok,e){ if(fertig) return; fertig=true; clearInterval(wach); fire("idle"); ok?res():rej({code:(e&&e.error)||"error"}); };
           u.onend=function(){ ende(true); }; u.onerror=function(e){ ende(e&&(e.error==="interrupted"||e.error==="canceled"),e); };
           // Android/Chrome: hängt manchmal im Pausenzustand – anstupsen; Sicherheits-Ende nach geschätzter Sprechdauer

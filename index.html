@@ -3286,7 +3286,19 @@ Zusätzlich im selben JSON-Objekt:
   const msg=!n?"Nichts erkannt – bitte selbst ausfüllen.":np.length&&np.length===P.length?"Alles auf dem Bon wirkt privat – bitte prüfen, ob das eine Ausgabe für die Wohnung ist.":np.length?`${np.length} private Position${np.length>1?"en":""} aussortiert (− ${eur(form.extra?.privatAbzug||0)})${nu?`, ${nu} bitte prüfen`:""} – bitte Objekt wählen.`:`Beleg ausgelesen${nu?` – ${nu} Position${nu>1?"en":""} bitte prüfen`:""} – bitte Objekt wählen.`;
   aiDone(form,msg,!!n&&!(np.length&&np.length===P.length));
   if(typeof belegZuordnung==="function") belegZuordnung(form,v,o);
+  if(!o.prefill?.objektId&&!o.hidden?.objektId) belegOrtVorschlag(form,v);
 }
+/* Haus/Wohnung automatisch vorschlagen: wie beim letzten Einkauf beim selben Händler (lernt mit jedem gespeicherten Beleg) */
+function belegOrtVorschlag(form,v){ try{
+  if(!form||form!==F||form.dirty?.has("objektId")) return;
+  const oe=document.getElementById("f_objektId"); if(!oe) return;
+  const h=String(v.haendler||"").toLowerCase().replace(/[^a-z0-9äöüß]+/g," ").trim().split(" ").slice(0,2).join(" "); if(!h) return;
+  const fr=list("ausgaben").filter(a=>a.objektId&&String(a.haendler||"").toLowerCase().replace(/[^a-z0-9äöüß]+/g," ").trim().startsWith(h)).sort((a,b)=>String(b.datum||"").localeCompare(String(a.datum||"")))[0];
+  if(!fr||![...oe.options].some(x=>x.value===fr.objektId)) return;
+  oe.value=fr.objektId; oe.dispatchEvent(new Event("change",{bubbles:true}));
+  setTimeout(()=>{ const we=document.getElementById("f_wohnungId"); if(we&&fr.wohnungId&&[...we.options].some(x=>x.value===fr.wohnungId)&&!form.dirty?.has("wohnungId")){ we.value=fr.wohnungId; we.dispatchEvent(new Event("change",{bubbles:true})); } },80);
+  toast("Zugeordnet: "+objName(fr.objektId)+(fr.wohnungId?" · "+(wohn(fr.wohnungId)?.lage||""):"")+" – wie beim letzten Einkauf bei "+(v.haendler||"diesem Händler")+". Bitte prüfen.");
+}catch(e){} }
 /* Vertrag scannen */
 async function scanVertrag(wid){
   const files=await scanPages({multi:true,title:"Vertrag scannen",tip:"Jede Seite einzeln fotografieren. Danach auf „Fertig“ – daraus wird ein PDF, Claude liest die Mieterdaten aus."}); if(!files.length) return;

@@ -3042,6 +3042,7 @@ async function saveForm(){
     }
     if(!form.id) Object.assign(data,form.hidden||{});
     if(form.extra&&form.col==="ausgaben"){ const P=form.extra.positionen||[]; Object.assign(data,{positionen:P.map(({korr,...p})=>p),bonGesamt:form.extra.bonGesamt??null,mwstBon:form.extra.mwstBon??null,privatAbzug:posCalc(P,form.extra.bonGesamt).pr}); posLearn(P); }
+    if(form.col==="ausgaben"&&form.ki?.roh&&!form.id){ const {_kontrolle,...roh}=form.ki.roh; data.kiRoh=JSON.stringify(roh).slice(0,8000); data.kiGeprueft=true; }
     await st.db.collection(form.col).doc(id).set(data);
     window.__jhLast={col:form.col,id,neu:!form.id,nr:data.nr||null,t:Date.now()};
     if(form.col==="ausgaben"&&form.ki&&typeof lernMerken==="function") lernMerken(form.ki,data).catch(()=>{});
@@ -3265,7 +3266,9 @@ async function belegLesen(file,blob,o={}){
   const qrP=window.bonQr?window.bonQr(file).catch(()=>null):Promise.resolve(null); // QR-Code der Kasse: Summe, MwSt, Datum exakt
   const qr=await Promise.race([qrP,new Promise(r=>setTimeout(()=>r(null),3000))]);
   const qrHint=qr&&qr.gesamt>0?`WICHTIG – laut QR-Code der Kasse (exakt, maschinenlesbar): Gesamtsumme ${qr.gesamt.toFixed(2)} €${Object.entries(qr.saetze).map(([k,b])=>`, davon zum Steuersatz ${k} %: ${(+b).toFixed(2)} €`).join("")}, Datum ${qr.datum||"?"}. Die Summe der Positionen muss dazu passen; Lebensmittel und Süßigkeiten (meist 7 %) im Baumarkt/Discounter sind fast immer privat.\n\n`:"";
-  const r=await aiJson(`${qrHint}${typeof lernTxt==="function"?lernTxt():""}Auf dem Foto ist ein deutscher Kassenbon oder eine Rechnung. Ein Vermieter hat damit Dinge für seine Mietwohnungen gekauft. Es können aber auch private Artikel dabei sein, die steuerlich NICHT als Kosten der Wohnung gelten dürfen.
+  const aiBlob=window.bonAufbereiten?await window.bonAufbereiten(blob):blob; // Graustufen + Kontrast nur für die KI
+  const bsp=h=>typeof lernBspTxt==="function"?lernBspTxt({kasse:qr?.kasse,haendler:h}):"";
+  const baue=(vor,h)=>`${vor}${qrHint}${typeof lernTxt==="function"?lernTxt():""}${bsp(h)}Auf dem Foto ist ein deutscher Kassenbon oder eine Rechnung. Ein Vermieter hat damit Dinge für seine Mietwohnungen gekauft. Es können aber auch private Artikel dabei sein, die steuerlich NICHT als Kosten der Wohnung gelten dürfen.
 Antworte nur mit einem JSON-Objekt:
 {"datum":"YYYY-MM-DD oder null","haendler":"Name des Geschäfts/Firma","betrag":Gesamtbetrag brutto des ganzen Bons als Zahl,"mwst":enthaltene MwSt des ganzen Bons als Zahl oder null,"positionen":[{"text":"Artikel wie auf dem Bon, Abkürzungen verständlich ausgeschrieben","betrag":Zeilenbetrag brutto als Zahl (Menge × Preis, Rabatt auf den Artikel schon abgezogen),"privat":true/false,"unsicher":true/false,"grund":"kurz, warum privat – nur wenn privat"}],"beschreibung":"kurz, was für die Wohnung gekauft/geleistet wurde (ohne private Artikel)","kategorie":"genau einer aus ${JSON.stringify(KAT)}","umlage":true/false}
 Regeln:
@@ -3281,7 +3284,16 @@ Zusätzlich im selben JSON-Objekt:
 "ticketNr": Nummer des passenden Tickets aus dieser Liste, nur wenn der Beleg erkennbar dazu passt (gleiche Sache, z. B. Material für genau diesen Schaden), sonst null. Tickets: ${typeof belegTicketListe==="function"?belegTicketListe(o.hidden):"keine"}
 "ticketGrund": kurz, warum dieses Ticket passt – oder null.
 "sperrig": true, wenn mindestens ein gekaufter Artikel nicht in einen normalen Pkw passt (z. B. Tür, Fenster, Badewanne, Duschwanne, Waschmaschine, Kühlschrank, Herd, Küchenmöbel, Schrank, Sofa, Matratze, Heizkörper, große Platten wie Gipskarton/OSB, Laminat oder Fliesen in größerer Menge, Holzbalken, viele Säcke Zement/Estrich), sonst false.
-"sperrigArtikel": kurze Bezeichnung des sperrigen Artikels (z. B. "Innentür 86 cm") oder null.`,[blob]);
+"sperrigArtikel": kurze Bezeichnung des sperrigen Artikels (z. B. "Innentür 86 cm") oder null.`;
+  let r=await aiJson(baue(""),[aiBlob]);
+  // Selbstkontrolle: Positionen müssen zur Summe passen – sonst ein zweites Mal genau lesen (mit Beispielen dieses Händlers)
+  try{ const v=r.v||{}, ges=qr&&qr.gesamt>0?qr.gesamt:num(v.betrag), c=window.bonSummeDiff?window.bonSummeDiff(v.positionen,ges,"betrag"):null;
+    if(!r.err&&c&&c.diff>0.05){
+      const r2=await aiJson(baue(`KONTROLLE – ZWEITER DURCHGANG: Beim ersten Lesen ergaben die Positionen zusammen ${c.summe.toFixed(2)} €, die Summe des Bons ist aber ${(+ges).toFixed(2)} €. Lies jede Zeile noch einmal sehr genau (Menge × Preis, Rabatte, Pfand, verwechselte Ziffern 3/8, 1/7, 5/6, 0/9) und gib das korrigierte JSON zurück.\n\n`,v.haendler),[aiBlob]);
+      const c2=r2.v?window.bonSummeDiff(r2.v.positionen,qr&&qr.gesamt>0?qr.gesamt:num(r2.v.betrag),"betrag"):null;
+      if(!r2.err&&c2&&c2.diff<c.diff){ r=r2; r.v._kontrolle=`2. Durchgang: ${c2.diff<=0.05?"Summe stimmt jetzt":"Abweichung "+c2.diff.toFixed(2)+" €"}`; }
+      else r.v._kontrolle=`Positionen weichen ${c.diff.toFixed(2)} € von der Summe ab – bitte prüfen`;
+    } }catch(x){}
   return {qr,r,blob};
 }
 async function scanBeleg(o={}){
@@ -3306,7 +3318,7 @@ async function scanBeleg(o={}){
   aiDone(form,msg,!!n&&!(np.length&&np.length===P.length));
   if(typeof belegZuordnung==="function") belegZuordnung(form,v,o);
   if(!o.prefill?.objektId&&!o.hidden?.objektId) belegOrtVorschlag(form,v);
-  if(form===F){ form.ki=typeof lernSnap==="function"?lernSnap():null; if(o.afterSave) form.afterSave=o.afterSave; }
+  if(form===F){ form.ki=typeof lernSnap==="function"?lernSnap():null; if(form.ki){ form.ki.roh=v; form.ki.kasse=qr?.kasse||""; } if(o.afterSave) form.afterSave=o.afterSave; if(v._kontrolle) toast(v._kontrolle); }
 }
 /* Haus/Wohnung automatisch vorschlagen: wie beim letzten Einkauf beim selben Händler (lernt mit jedem gespeicherten Beleg) */
 function belegOrtVorschlag(form,v){ try{

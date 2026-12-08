@@ -69,3 +69,12 @@ Unter **„Zugänge verwalten“** (Leiste ganz oben) legen Sie die Zugänge an:
 
 ## Automatische Updates
 Der Server schaut alle 30 Minuten bei GitHub nach. Gibt es eine neue Version, holt er sie (`git pull`) und startet sich selbst neu (ein paar Sekunden). Die Apps am Handy merken das und laden von selbst neu – nicht mitten im Tippen. Daten (`data/`, `.env`) werden dabei nicht angefasst. Abschalten: `WN_AUTO_UPDATE=0` in der `.env`; Abstand: `WN_UPDATE_MINUTEN`. `C:\Joum\aktualisieren.cmd` geht weiterhin für ein sofortiges Update.
+
+
+## KI-Lernen bei Belegen
+- **Lern-Speicher:** Jede Korrektur am KI-Ergebnis wird gemerkt (Händlername, Kategorie, Datum, Betrag, privat/Wohnung) und beim nächsten Bon mitgegeben.
+- **Beispiele:** Die letzten geprüften Bons desselben Geschäfts (erkannt über den QR-Code der Kasse oder den Händlernamen) bekommt die KI als „so ist es richtig“ mit.
+- **Selbstkontrolle:** Passen die gelesenen Positionen nicht zur Summe, liest die KI den Bon ein zweites Mal.
+- **Foto aufbereiten:** Die KI bekommt eine Fassung in Graustufen mit mehr Kontrast; das Original bleibt als Beleg gespeichert.
+- **Zwei Schritte:** Mit `WN_OCR_MODELL=deepseek-ocr` liest DeepSeek-OCR zuerst den Text, danach ordnet Qwen3-VL ihn ein (empfohlen).
+- **Trainingsdaten:** Doppelklick auf `trainingsdaten.cmd` schreibt alle geprüften Bons (Foto + richtiges Ergebnis) nach `data\training\<datum>\`. Ab ca. 300 Beispielen kann Qwen3-VL damit nachtrainiert werden (einmalig auf einem gemieteten GPU-Server in Deutschland, danach läuft das Modell wieder auf dem Lenovo).

@@ -44,5 +44,30 @@
     } catch (e) {}
     return null;
   }
+
+  /* Foto für die KI aufbereiten: Graustufen + Kontrast strecken (hilft bei blassem Thermopapier, Schatten, schlechtem Licht).
+     Das Original bleibt als Beleg gespeichert – nur die KI bekommt die aufbereitete Fassung. */
+  async function aufbereiten(blob) {
+    try {
+      var img = await bild(blob); if (!img) return blob;
+      var sc = Math.min(1, 2000 / Math.max(img.width, img.height)), w = Math.round(img.width * sc), h = Math.round(img.height * sc);
+      var c = document.createElement("canvas"); c.width = w; c.height = h; var g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img, 0, 0, w, h); var d = g.getImageData(0, 0, w, h), p = d.data, hist = new Uint32Array(256), n = w * h;
+      for (var i = 0; i < p.length; i += 4) { var y = (p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000 | 0; p[i] = y; hist[y]++; }
+      var lo = 0, hi = 255, acc = 0; while (lo < 255 && (acc += hist[lo]) < n * 0.01) lo++; acc = 0; while (hi > 0 && (acc += hist[hi]) < n * 0.05) hi--;
+      if (hi - lo < 30) return blob;
+      var f = 255 / (hi - lo);
+      for (var j = 0; j < p.length; j += 4) { var v = (p[j] - lo) * f; v = v < 0 ? 0 : v > 255 ? 255 : v; v = 255 * Math.pow(v / 255, 1.15); p[j] = p[j + 1] = p[j + 2] = v; }
+      g.putImageData(d, 0, 0);
+      return await new Promise(function (ok) { c.toBlob(function (b) { ok(b || blob); }, "image/jpeg", 0.9); });
+    } catch (e) { return blob; }
+  }
+  window.bonAufbereiten = aufbereiten;
+  /* Kontrolle: passen die gelesenen Positionen zur Summe? → Abweichung in € (null = nicht prüfbar) */
+  window.bonSummeDiff = function (positionen, gesamt, feld) {
+    if (!Array.isArray(positionen) || !positionen.length || gesamt == null || !isFinite(+gesamt)) return null;
+    var s = 0; positionen.forEach(function (x) { var b = x && x[feld || "betrag"]; b = typeof b === "string" ? +b.replace(",", ".") : +b; if (isFinite(b)) s += b; });
+    return { summe: r2(s), diff: r2(Math.abs(s - +gesamt)) };
+  };
   window.bonQr = lesen; window.bonQrParse = parse;
 })();

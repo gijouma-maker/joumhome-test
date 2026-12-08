@@ -8,7 +8,23 @@ const FELDER=["haendler","kategorie","umlage","datum","betrag"];
 const LN=x=>String(x||"").toLowerCase().replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue").replace(/ß/g,"ss").replace(/[^a-z0-9]+/g," ").trim().split(" ").slice(0,2).join(" ");
 let L=null; // {e:[], n:{}, k:{}}
 function lernDaten(){ return L||{e:[],n:{},k:{}}; }
-if(typeof isAdmin==="function") setTimeout(()=>{ try{ if(isAdmin()&&st.db) st.db.doc("config/lernen").onSnapshot(s=>{ L=s.exists?s.data():null; },()=>{}); }catch(e){} },1500);
+let B=null; // Beispiele: {b:{haendler:[{k:kasse,j:json}]}}
+if(typeof isAdmin==="function") setTimeout(()=>{ try{ if(isAdmin()&&st.db){ st.db.doc("config/lernen").onSnapshot(s=>{ L=s.exists?s.data():null; },()=>{}); st.db.doc("config/lernbsp").onSnapshot(s=>{ B=s.exists?s.data():null; },()=>{}); } }catch(e){} },1500);
+/* Beispiele: geprüfte Bons je Händler – die KI sieht „so sah die richtige Lösung beim letzten Mal aus“ */
+window.lernBspTxt=function({kasse,haendler}={}){ try{
+  const b=B?.b||{}; let l=null;
+  if(kasse) for(const v of Object.values(b)){ const x=v.filter(e=>e.k&&e.k===kasse); if(x.length){ l=x; break; } }
+  if(!l&&haendler){ const k=LN(L?.n?.[LN(haendler)]||haendler); l=b[k]||null; }
+  if(!l||!l.length) return "";
+  return `Geprüfte Beispiele früherer Bons aus demselben Geschäft (vom Vermieter korrigiert – Aufbau, Schreibweise, privat/Wohnung genau so übernehmen, Beträge aber vom aktuellen Foto lesen):\n${l.slice(-2).map(e=>JSON.stringify(e.j)).join("\n")}\n\n`;
+}catch(e){ return ""; } };
+async function bspMerken(ki,data){
+  const hk=LN(data.haendler); if(!hk||!Array.isArray(data.positionen)||!data.positionen.length) return;
+  const j={haendler:data.haendler,betrag:data.bonGesamt??data.betrag,kategorie:data.kategorie,positionen:data.positionen.slice(0,25).map(p=>({text:p.text,betrag:p.betrag,...(p.privat?{privat:true}:{})}))};
+  const d=JSON.parse(JSON.stringify(B||{b:{}})); d.b=d.b||{}; const l=(d.b[hk]||[]).concat([{k:ki.kasse||"",j}]).slice(-3); delete d.b[hk]; d.b[hk]=l;
+  const e=Object.entries(d.b); if(e.length>80) d.b=Object.fromEntries(e.slice(-80));
+  B=d; await st.db.doc("config/lernbsp").set(d);
+}
 
 function feldWert(k){ const el=document.getElementById("f_"+k); if(!el) return undefined; if(el.type==="checkbox") return !!el.checked; return String(el.value??"").trim(); }
 window.lernSnap=function(){ const o={}; FELDER.forEach(k=>{ const v=feldWert(k); if(v!==undefined) o[k]=v; }); return o; };
@@ -27,6 +43,7 @@ window.lernMerken=async function(ki,data){
   const nn=Object.entries(d.n).slice(-150), kk=Object.entries(d.k).slice(-200); d.n=Object.fromEntries(nn); d.k=Object.fromEntries(kk);
   d.ok=(d.ok||0)+(neu.length?0:1); d.korr=(d.korr||0)+(neu.length?1:0);
   L=d; await st.db.doc("config/lernen").set(d);
+  bspMerken(ki,data).catch(()=>{});
   if(neu.length) toast(`🧠 Gemerkt: ${neu.map(x=>({haendler:"Händler",kategorie:"Kategorie",umlage:"Umlage",datum:"Datum",betrag:"Betrag"})[x.feld]).join(", ")}`);
 };
 
@@ -56,6 +73,7 @@ ACT.lernOpen=()=>{ const d=lernDaten(), e=(d.e||[]).slice().reverse(), r=Object.
   openSheet(`<div class="spread"><h2>Lern-Speicher</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <p class="muted">Die KI lernt nicht von selbst – aber jede Korrektur von dir wird hier gemerkt und beim nächsten Bon mitgegeben. Alles bleibt auf deinem Server.</p>
   ${quote!=null?`<div class="item"><div class="head"><b>Trefferquote</b><span class="pill">${quote} %</span></div><div class="meta">${d.ok||0} Bons ohne Korrektur · ${d.korr||0} mit Korrektur</div></div>`:""}
+  ${(()=>{ const t=Object.values(st.data.ausgaben||{}).filter(a=>a.kiGeprueft&&a.belegAsset).length, z=300; return `<div class="item"><div class="head"><b>Trainings-Beispiele</b><span class="pill">${t} / ${z}</span></div><div class="meta">Jeder geprüfte Bon (Foto + richtiges Ergebnis) wird gesammelt. Ab ca. ${z} kann die eigene KI damit nachtrainiert werden.</div><div style="height:6px;border-radius:3px;background:rgba(128,128,128,.25);margin-top:8px"><div style="height:6px;border-radius:3px;background:var(--acc,#e0b040);width:${Math.min(100,t/z*100)}%"></div></div></div>`; })()}
   ${r.length?`<h3>Händler-Regeln</h3>${r.slice(0,30).map(x=>`<div class="item"><div class="head"><b>${esc(x.name)}</b><span class="pill">${esc(x.kategorie)}</span></div><div class="meta">${x.n}× so gespeichert${x.umlage?" · umlagefähig":""}</div></div>`).join("")}`:""}
   <h3>Letzte Korrekturen</h3>${e.length?e.slice(0,40).map(x=>`<div class="item"><div class="head"><b>${esc(x.h||"–")}</b><span class="pill">${FN[x.feld]||x.feld}</span></div><div class="meta">KI: ${esc(String(x.ki))} → richtig: ${esc(String(x.ok))} · ${fmtDate(String(x.t).slice(0,10))}</div></div>`).join(""):`<p class="muted">Noch keine Korrekturen.</p>`}
   <div class="row" style="margin-top:12px"><button class="btn pri" data-act="lernExport">Liste exportieren (für Claude)</button>${e.length||r.length?`<button class="btn ghost" data-act="lernLeeren">Leeren</button>`:""}</div>`); };

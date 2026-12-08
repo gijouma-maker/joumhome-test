@@ -562,6 +562,7 @@ var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45)
 <script src="i18n-tenant.js"></script>
 <script src="i18n-hi.js"></script>
 <script src="sprache-web.js"></script><script src="github-modus.js"></script>
+<script src="bon-qr.js" defer></script>
 <script src="sprachsteuerung.js"></script>
 <script>
 "use strict";
@@ -3260,8 +3261,11 @@ async function posLearn(P){
 async function scanBeleg(o={}){
   const files=await scanPages({title:"Beleg scannen",tip:"Kassenbon oder Rechnung fotografieren – Claude liest jede Position aus und sortiert Privates (z. B. Kaugummi) automatisch aus."}); if(!files.length) return;
   const blob=await compress(files[0]);
+  const qrP=window.bonQr?window.bonQr(files[0]).catch(()=>null):Promise.resolve(null); // QR-Code der Kasse: Summe, MwSt, Datum exakt
+  const qr=await Promise.race([qrP,new Promise(r=>setTimeout(()=>r(null),3000))]);
+  const qrHint=qr&&qr.gesamt>0?`WICHTIG – laut QR-Code der Kasse (exakt, maschinenlesbar): Gesamtsumme ${qr.gesamt.toFixed(2)} €${Object.entries(qr.saetze).map(([k,b])=>`, davon zum Steuersatz ${k} %: ${(+b).toFixed(2)} €`).join("")}, Datum ${qr.datum||"?"}. Die Summe der Positionen muss dazu passen; Lebensmittel und Süßigkeiten (meist 7 %) im Baumarkt/Discounter sind fast immer privat.\n\n`:"";
   const form=openForm("ausgaben",null,o.prefill||{},{belegAsset:blob},"KI liest den Beleg und prüft jede Position …",o.hidden||{});
-  const r=await aiJson(`Auf dem Foto ist ein deutscher Kassenbon oder eine Rechnung. Ein Vermieter hat damit Dinge für seine Mietwohnungen gekauft. Es können aber auch private Artikel dabei sein, die steuerlich NICHT als Kosten der Wohnung gelten dürfen.
+  const r=await aiJson(`${qrHint}Auf dem Foto ist ein deutscher Kassenbon oder eine Rechnung. Ein Vermieter hat damit Dinge für seine Mietwohnungen gekauft. Es können aber auch private Artikel dabei sein, die steuerlich NICHT als Kosten der Wohnung gelten dürfen.
 Antworte nur mit einem JSON-Objekt:
 {"datum":"YYYY-MM-DD oder null","haendler":"Name des Geschäfts/Firma","betrag":Gesamtbetrag brutto des ganzen Bons als Zahl,"mwst":enthaltene MwSt des ganzen Bons als Zahl oder null,"positionen":[{"text":"Artikel wie auf dem Bon, Abkürzungen verständlich ausgeschrieben","betrag":Zeilenbetrag brutto als Zahl (Menge × Preis, Rabatt auf den Artikel schon abgezogen),"privat":true/false,"unsicher":true/false,"grund":"kurz, warum privat – nur wenn privat"}],"beschreibung":"kurz, was für die Wohnung gekauft/geleistet wurde (ohne private Artikel)","kategorie":"genau einer aus ${JSON.stringify(KAT)}","umlage":true/false}
 Regeln:
@@ -3282,6 +3286,8 @@ Zusätzlich im selben JSON-Objekt:
   const v=r.v||{};
   const P=(Array.isArray(v.positionen)?v.positionen:[]).map(p=>({text:String(p?.text||"").slice(0,80),betrag:rc2(num(p?.betrag)),privat:!!p?.privat,unsicher:!p?.privat&&!!p?.unsicher,grund:p?.privat?String(p?.grund||"").slice(0,80):""})).filter(p=>p.text||p.betrag);
   const rules=st.bregeln?.r||{}; P.forEach(p=>{ const k=rules[posKey(p.text)]; if(k){ p.privat=k==="p"; p.unsicher=false; if(p.privat&&!p.grund) p.grund="wie beim letzten Mal"; } });
+  if(qr&&qr.gesamt>0){ const alt=num(v.betrag); v.betrag=qr.gesamt; v.mwst=qr.mwst; if(qr.datum) v.datum=qr.datum;
+    toast(`✓ QR-Code: ${eur(qr.gesamt)}${alt!=null&&Math.abs(alt-qr.gesamt)>0.01?" (korrigiert)":""}`); }
   const gesamt=num(v.betrag), mwst=num(v.mwst);
   let betrag=gesamt, mw=mwst;
   if(P.length&&form===F){ form.extra={positionen:P,bonGesamt:gesamt,mwstBon:mwst,privatAbzug:0}; const c=posCalc(P,gesamt); form.extra.privatAbzug=c.pr; betrag=c.w; if(mwst!=null&&c.g>0) mw=rc2(mwst*c.w/c.g); }

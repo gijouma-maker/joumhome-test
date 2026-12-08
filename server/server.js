@@ -192,7 +192,11 @@ const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; cha
 function datei(res, f, extra = {}) {
   fs.stat(f, (e, s) => {
     if (e || !s.isFile()) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("Nicht gefunden"); return; }
-    res.writeHead(200, { "Content-Type": MIME[path.extname(f).toLowerCase()] || "application/octet-stream", "Content-Length": s.size, ...extra });
+    // ETag: der Browser fragt jedes Mal kurz nach („no-cache“) und bekommt nur bei Änderungen die neue Datei → neue Logos/Programmteile sofort sichtbar
+    const etag = '"' + s.size.toString(36) + "-" + Math.floor(s.mtimeMs).toString(36) + '"';
+    const req = res.req;
+    if (req && req.headers["if-none-match"] === etag) { res.writeHead(304, { ETag: etag, ...extra }); return res.end(); }
+    res.writeHead(200, { "Content-Type": MIME[path.extname(f).toLowerCase()] || "application/octet-stream", "Content-Length": s.size, ETag: etag, "Last-Modified": s.mtime.toUTCString(), ...extra });
     fs.createReadStream(f).pipe(res);
   });
 }
@@ -580,7 +584,7 @@ const server = http.createServer(async (req, res) => {
       if (/(^|\/)\./.test(r)) { res.writeHead(404); return res.end(); }
       const f = path.resolve(J4D, r);
       if (!f.startsWith(J4D + path.sep)) { res.writeHead(404); return res.end(); }
-      return datei(res, f, { "Cache-Control": /\.(html|js|webmanifest)$/.test(r) ? "no-cache" : "public, max-age=3600" });
+      return datei(res, f, { "Cache-Control": "no-cache" });
     }
     if (url.pathname === "/app-installieren.js") return datei(res, path.join(HIER, "app-installieren.js"), { "Cache-Control": "no-cache" });
     if (url.pathname === "/anmelden") return fs.readFile(path.join(HIER, "anmelden.html"), "utf8", (e, html) => { // Anmeldeseite: App-Symbol + „Als App installieren?“
@@ -604,7 +608,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }); res.end(html);
       });
     }
-    datei(res, f, { "Cache-Control": rel.endsWith(".html") ? "no-cache" : "public, max-age=3600" });
+    datei(res, f, { "Cache-Control": "no-cache" });
   } catch (e) {
     if (!res.headersSent) json(res, e.code === 413 ? 413 : e.code === 400 ? 400 : 500, { fehler: e.code === 413 ? "Datei zu groß" : e.code === 400 ? e.message : "Serverfehler" });
     if (!e.code) console.error(e);

@@ -35,6 +35,8 @@ const CFG = {
   kiModell: process.env.WN_KI_MODELL || "claude-sonnet-5-5",
   kiUrl: process.env.WN_KI_URL || "https://api.anthropic.com/v1/messages",
   kiLimit: +process.env.WN_KI_LIMIT_TAG || 400,
+  claudeLimit: +process.env.WN_CLAUDE_LIMIT_TAG || 40,     // Claude-Fragen pro freigeschaltetem Vermieter und Tag (Master unbegrenzt bis kiLimit)
+  claudeBilder: process.env.WN_CLAUDE_BILDER === "1",      // Fotos (Belege, Verträge) auch an Claude? Standard: nein, die bleiben bei der eigenen KI
   setupCode: process.env.WN_SETUP_CODE || "",
   https: process.env.WN_HTTPS !== "0",
 };
@@ -117,7 +119,7 @@ CREATE TABLE IF NOT EXISTS mandanten(id TEXT PRIMARY KEY, name TEXT, angelegt TE
 /* Mandanten: mehrere Vermieter auf einem Server, jeder sieht nur seine eigenen Daten.
    ''  = erster Vermieter (bestehende Daten bleiben unverändert). Andere: Sammlung "m_xxx~objekte" usw.
    Rolle "master": eigener Zugang, sieht die Liste aller Vermieter und kann sich in jeden hineinschalten. */
-for (const sql of ["ALTER TABLE nutzer ADD COLUMN mandant TEXT DEFAULT ''", "ALTER TABLE sitzungen ADD COLUMN mandant TEXT", "ALTER TABLE dateien ADD COLUMN mandant TEXT DEFAULT ''"]) { try { db.exec(sql); } catch (e) {} }
+for (const sql of ["ALTER TABLE nutzer ADD COLUMN claude INTEGER DEFAULT 0", "CREATE TABLE IF NOT EXISTS ideen(id TEXT PRIMARY KEY, uid TEXT, name TEXT, mandant TEXT, app TEXT, text TEXT, roh TEXT, datum TEXT, status TEXT DEFAULT 'neu')", "ALTER TABLE nutzer ADD COLUMN mandant TEXT DEFAULT ''", "ALTER TABLE sitzungen ADD COLUMN mandant TEXT", "ALTER TABLE dateien ADD COLUMN mandant TEXT DEFAULT ''"]) { try { db.exec(sql); } catch (e) {} }
 const MC = (m, col) => (m ? m + "~" + col : col);
 const Q = {
   docGet: db.prepare("SELECT data FROM docs WHERE col=? AND id=?"),
@@ -126,8 +128,8 @@ const Q = {
   docDel: db.prepare("DELETE FROM docs WHERE col=? AND id=?"),
   nGet: db.prepare("SELECT * FROM nutzer WHERE id=?"),
   nLogin: db.prepare("SELECT * FROM nutzer WHERE login=?"),
-  nAll: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt,IFNULL(mandant,'') mandant FROM nutzer ORDER BY angelegt"),
-  nAllM: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt,IFNULL(mandant,'') mandant FROM nutzer WHERE IFNULL(mandant,'')=? AND rolle<>'master' ORDER BY angelegt"),
+  nAll: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt,IFNULL(mandant,'') mandant,IFNULL(claude,0) claude FROM nutzer ORDER BY angelegt"),
+  nAllM: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt,IFNULL(mandant,'') mandant,IFNULL(claude,0) claude FROM nutzer WHERE IFNULL(mandant,'')=? AND rolle<>'master' ORDER BY angelegt"),
   nNewM: db.prepare("INSERT INTO nutzer(id,login,name,rolle,hash,aktiv,angelegt,mandant) VALUES(?,?,?,?,?,1,?,?)"),
   mAll: db.prepare("SELECT * FROM mandanten ORDER BY angelegt"),
   mGet: db.prepare("SELECT * FROM mandanten WHERE id=?"),
@@ -296,12 +298,28 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson }) {
     throw e;
   } finally { clearTimeout(t); }
 }
-async function kiAnfrage(u, { prompt, nachrichten, bilder, json: alsJson }) {
+/* Wer darf Claude benutzen? Nur der Master und die Vermieter, die er freischaltet – alle anderen nutzen die eigene KI */
+function darfClaude(u) { if (!CFG.kiKey || CFG.kiArt === "aus" || CFG.kiArt === "lokal-nur") return false; if (u.master) return true; const n = Q.nGet.get(u.id); return !!(n && n.claude); }
+/* Kassenbons/Rechnungen enthalten kaum Personendaten → dürfen zur Auswertung an Claude (gespeichert wird nur hier).
+   Mietverträge, Ausweise, Selbstauskunft, Gehaltsnachweise, Kontoauszüge bleiben immer bei der eigenen KI. */
+function belegFoto(a) {
+  const t = String(a.prompt || "") + " " + (Array.isArray(a.nachrichten) ? a.nachrichten.map(m => typeof m.content === "string" ? m.content : "").join(" ") : "");
+  if (/mietvertrag|ausweis|personalausweis|selbstauskunft|gehalt|lohnabrechnung|kontoauszug|schufa|reisepass|vertrag/i.test(t)) return false;
+  return /kassenbon|rechnung|quittung|beleg/i.test(t);
+}
+async function kiAnfrage(u, a) {
   if (CFG.kiArt === "aus") throw Object.assign(new Error("KI ist ausgeschaltet."), { status: 503, code: "no_key" });
-  if (CFG.kiArt === "lokal") return kiLokal({ prompt, nachrichten, bilder, json: alsJson });
-  if (!CFG.kiKey) throw Object.assign(new Error("KI ist auf dem Server noch nicht eingerichtet (ANTHROPIC_API_KEY fehlt in .env)."), { status: 503, code: "no_key" });
-  const tag = jetzt().slice(0, 10);
-  if ((Q.kiGet.get(u.id, tag)?.anzahl || 0) >= CFG.kiLimit) throw Object.assign(new Error("Tageslimit für KI erreicht."), { status: 429, code: "rate_limited" });
+  const fotos = !!(a.bilder && a.bilder.length);
+  if (darfClaude(u) && (!fotos || CFG.claudeBilder || belegFoto(a))) {
+    try { return await kiClaude(u, a); }
+    catch (e) { if (CFG.kiArt === "anthropic" && !CFG.ollamaUrl) throw e; console.log("Claude nicht möglich (" + e.message + ") – eigene KI übernimmt"); }
+  }
+  if (CFG.kiArt === "anthropic" && !CFG.ollamaUrl) throw Object.assign(new Error("Keine KI für diesen Zugang freigeschaltet."), { status: 403, code: "no_key" });
+  return kiLokal(a);
+}
+async function kiClaude(u, { prompt, nachrichten, bilder, json: alsJson }) {
+  const tag = jetzt().slice(0, 10), limit = u.master ? CFG.kiLimit : Math.min(CFG.claudeLimit, CFG.kiLimit);
+  if ((Q.kiGet.get(u.id, tag)?.anzahl || 0) >= limit) throw Object.assign(new Error("Tageslimit für Claude erreicht."), { status: 429, code: "rate_limited" });
   Q.kiInc.run(u.id, tag);
   const inhalt = [];
   for (const b of (bilder || []).slice(0, 8)) if (b && b.data) inhalt.push({ type: "image", source: { type: "base64", media_type: /^image\/(jpeg|png|gif|webp)$/.test(b.media_type) ? b.media_type : "image/jpeg", data: b.data } });
@@ -348,7 +366,7 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   if (p[0] === "suche" && req.method === "POST") { // Personen suchen (zum Verbinden in der App)
     if (!istTeam(u)) return json(res, 403, { fehler: "Keine Berechtigung." });
     const q = String((await bodyJson(req, 1e5)).q || "").trim().toLowerCase();
@@ -394,6 +412,7 @@ async function api(req, res, url) {
         db.prepare("UPDATE nutzer SET login=? WHERE id=?").run(lg, p[1]); }
       if (d.rolle && ROLLEN.includes(d.rolle)) db.prepare("UPDATE nutzer SET rolle=? WHERE id=?").run(d.rolle, p[1]);
       if (d.pass) { if (String(d.pass).length < 8) return json(res, 400, { fehler: "Passwort: mindestens 8 Zeichen." }); db.prepare("UPDATE nutzer SET hash=? WHERE id=?").run(hashPw(d.pass), p[1]); Q.sDelUid.run(p[1]); }
+      if (typeof d.claude === "boolean") { if (!u.master) return json(res, 403, { fehler: "Claude freischalten darf nur der Master." }); db.prepare("UPDATE nutzer SET claude=? WHERE id=?").run(d.claude ? 1 : 0, p[1]); }
       if (typeof d.aktiv === "boolean") { db.prepare("UPDATE nutzer SET aktiv=? WHERE id=?").run(d.aktiv ? 1 : 0, p[1]); if (!d.aktiv) Q.sDelUid.run(p[1]); }
       return json(res, 200, { ok: true });
     }
@@ -541,6 +560,25 @@ async function api(req, res, url) {
   }
 
   /* KI */
+  /* Ideen-Kasten: Vermieter sprechen Ideen ein, der Master entscheidet (Einbauen / Nein) */
+  if (p[0] === "ideen") {
+    const chef = u.master;
+    if (req.method === "POST") {
+      if (!istOwner(u) && !u.master) return json(res, 403, { fehler: "Nur Vermieter können Ideen einreichen." });
+      const d = await bodyJson(req, 2e4); const roh = String(d.text || "").trim().slice(0, 4000);
+      if (roh.length < 3) return json(res, 400, { fehler: "Bitte die Idee sagen oder schreiben." });
+      const id = neueId("i_");
+      db.prepare("INSERT INTO ideen(id,uid,name,mandant,app,text,roh,datum,status) VALUES(?,?,?,?,?,?,?,?,?)").run(id, u.id, u.name, u.m || "", APP.name, roh, roh, jetzt(), "neu");
+      // im Hintergrund sauber formulieren lassen (Claude, falls freigeschaltet, sonst eigene KI)
+      kiAnfrage(u, { prompt: "Formuliere diese gesprochene Idee für eine App-Funktion als kurzen, klaren Wunsch auf Deutsch (Titel in der ersten Zeile, danach 1–3 Sätze). Nichts erfinden.\n\nIdee: \"\"\"" + roh + "\"\"\"" })
+        .then(t => { t = String(t || "").trim(); if (t) db.prepare("UPDATE ideen SET text=? WHERE id=?").run(t.slice(0, 4000), id); }).catch(() => {});
+      return json(res, 200, { ok: true, id });
+    }
+    if (!chef) return json(res, 403, { fehler: "Nur für den Master." });
+    if (req.method === "GET") return json(res, 200, db.prepare("SELECT i.*, IFNULL(m.name,'') vermieter FROM ideen i LEFT JOIN mandanten m ON m.id=i.mandant ORDER BY datum DESC LIMIT 300").all());
+    if (req.method === "PATCH" && p[1]) { const d = await bodyJson(req, 1e4); const st = ["neu", "einbauen", "nein", "erledigt"].includes(d.status) ? d.status : null;
+      if (st) db.prepare("UPDATE ideen SET status=? WHERE id=?").run(st, p[1]); return json(res, 200, { ok: true }); }
+  }
   if (p[0] === "ki" && req.method === "POST") {
     const d = await bodyJson(req, 30e6);
     try { return json(res, 200, { text: await kiAnfrage(u, d) }); }

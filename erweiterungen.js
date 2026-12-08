@@ -1522,3 +1522,38 @@ Object.assign(ACT,{
 if(typeof HINT2==="object") HINT2.vtVorg=["Vorgaben für Verträge","Preise für Stellplatz, Garage und Zwischenzähler – damit Verträge aus Mieter-Anfragen sofort fertig sind."];
 Object.assign(window,{vtRetry,vtAuto,vtZuSign,vtSigIn,vtSumHtml,vtRemote,vtSignBlock,vtAttention,vtCounter,vtFinish});
 })();
+
+/* ---------- Feste monatliche Ausgaben (z. B. Claude-Abo) ----------
+   config/fixkosten = {items:[{id,name,betrag,anteil,ab,bis}]}. Jeden Monat entsteht automatisch je Haus eine Ausgabe
+   (Betrag × Anteil Vermietung ÷ Anzahl Häuser, Kategorie „Sonstiges“) → landet in Anlage V und im Steuerberater-Export. */
+async function fixLaden(){ try{ const s=await st.db.doc("config/fixkosten").get(); return (s.exists&&s.data()?.items)||[]; }catch(e){ return []; } }
+async function fixBuchen(){
+  if(!isAdmin()||isTenant()||st.preview) return; const items=await fixLaden(); if(!items.length) return;
+  const os=list("objekte"); if(!os.length) return; const ym=curYm(); let n=0;
+  for(const it of items){ let m=String(it.ab||ym).slice(0,7); const bis=String(it.bis||ym).slice(0,7);
+    for(let i=0;i<60&&m<=ym&&m<=bis;i++,m=ymAdd(m,1)){
+      const teil=rc2((Number(it.betrag)||0)*(Number(it.anteil)||0)/100/os.length); if(!(teil>0)) continue;
+      for(const o of os){ const id=`fix_${it.id}_${m}_${o.id}`.replace(/[^A-Za-z0-9_\-]/g,"_"); if(st.data.ausgaben?.[id]) continue;
+        await st.db.collection("ausgaben").doc(id).set({datum:m+"-01",objektId:o.id,wohnungId:"",kategorie:"Sonstiges",kostentraeger:"Vermieter",umlage:false,haendler:it.name,
+          betrag:teil,beschreibung:`${it.name} – Anteil Vermietung ${it.anteil} % von ${eur(it.betrag)}${os.length>1?` ÷ ${os.length} Häuser`:""} (Verwaltung/Software)`,fix:it.id}); n++; } } }
+  if(n) toast(`${n} feste Ausgabe${n>1?"n":""} gebucht (z. B. ${items[0].name})`);
+}
+setTimeout(function w(){ if(st.loaded) setTimeout(fixBuchen,2500); else setTimeout(w,500); },500);
+function fixRow(){ if(!isAdmin()||isTenant()) return ""; return `<div class="fn-lab">Feste Ausgaben</div><div class="fn-group"><button class="fn-row" data-act="fixOpen"><span class="tx"><b>Monatliche Abos & Kosten</b><small>z. B. Claude-Abo – jeden Monat automatisch als Ausgabe, mit Anteil Vermietung</small></span><span aria-hidden="true">›</span></button></div>`; }
+ACT.fixOpen=async()=>{ const items=await fixLaden();
+  const row=it=>`<div class="item"><div class="head"><b>${esc(it.name)}</b><span class="pill">${eur(it.betrag)} / Monat</span></div><div class="meta">Anteil Vermietung ${esc(it.anteil)} % → ${eur(rc2(it.betrag*it.anteil/100))} pro Monat als Werbungskosten · ab ${esc(it.ab)}${it.bis?` bis ${esc(it.bis)}`:""}</div><div class="row"><button class="btn sm" data-act="fixEnde" data-id="${esc(it.id)}">${it.bis?"Wieder aktiv":"Beenden"}</button><button class="btn sm ghost" data-act="fixDel" data-id="${esc(it.id)}">Löschen</button></div></div>`;
+  openSheet(`<div class="spread"><h2>Feste Ausgaben</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+  <p class="small" style="margin:0">Jeden Monat wird automatisch eine Ausgabe gebucht – nur der Anteil, den du für die Vermietung nutzt. Sie erscheint in der Anlage V (sonstige Werbungskosten) und im Steuerberater-Export. Die Rechnung kannst du zusätzlich als Beleg scannen. Kein Steuerberater-Ersatz – den Anteil am besten mit ihm abstimmen.</p>
+  <div class="list">${items.map(row).join("")||emptyBox("Noch keine festen Ausgaben.")}</div>
+  <div class="fields"><div class="field full"><label for="fx_n">Name</label><input id="fx_n" value="Claude Max (Anthropic)"></div>
+  <div class="field"><label for="fx_b">Betrag pro Monat in € (wie auf der Rechnung)</label><input id="fx_b" inputmode="decimal" placeholder="z. B. 107,10"></div>
+  <div class="field"><label for="fx_a">Anteil Vermietung in %</label><input id="fx_a" inputmode="numeric" value="50"></div>
+  <div class="field"><label for="fx_ab">Ab Monat</label><input id="fx_ab" type="month" value="${curYm()}"></div></div>
+  <div class="row end"><button class="btn pri" id="fxSave">Hinzufügen</button></div>`);
+  $("#fxSave").onclick=async()=>{ const zahl=v=>{ v=String(v||"").trim(); if(v.includes(",")) v=v.replace(/\./g,"").replace(",","."); const n=Number(v); return isNaN(n)?0:n; }; const b=zahl($("#fx_b").value), a=Math.max(0,Math.min(100,Math.round(zahl($("#fx_a").value)))), nm=$("#fx_n").value.trim();
+    if(!nm||!(b>0)){ toast("Bitte Name und Betrag eingeben"); return; }
+    const neu=[...items,{id:"f"+Date.now().toString(36),name:nm,betrag:rc2(b),anteil:a,ab:$("#fx_ab").value||curYm(),bis:""}];
+    await st.db.doc("config/fixkosten").set({items:neu}); toast("Gespeichert"); await fixBuchen(); ACT.fixOpen(); };
+};
+ACT.fixEnde=async d=>{ const items=await fixLaden(); const it=items.find(x=>x.id===d.id); if(it) it.bis=it.bis?"":curYm(); await st.db.doc("config/fixkosten").set({items}); ACT.fixOpen(); };
+ACT.fixDel=async d=>{ if(!(await ask("Diese feste Ausgabe löschen? Bereits gebuchte Monate bleiben als Ausgaben erhalten."))) return; const items=(await fixLaden()).filter(x=>x.id!==d.id); await st.db.doc("config/fixkosten").set({items}); ACT.fixOpen(); };

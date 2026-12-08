@@ -148,6 +148,8 @@ dl.kv dt{color:var(--muted)} dl.kv dd{margin:0}
 .mrow{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
 .mrow:first-child{border-top:0}
 .small{font-size:12.5px;color:var(--muted)}
+#tBadge{background:#25D366!important;color:#fff!important;font-size:11px!important;min-width:18px!important;height:18px!important}
+.tkc{flex:none;background:#25D366;color:#fff;border-radius:999px;min-width:22px;height:22px;padding:0 6px;display:grid;place-items:center;font:700 12px/1 Inter,system-ui,sans-serif;margin-left:6px}
 .badge{position:absolute;top:2px;left:calc(50% + 6px);background:var(--hi);color:var(--hi-ink);border-radius:999px;font-size:10px;font-weight:700;min-width:16px;height:16px;padding:0 4px;display:grid;place-items:center}
 .ta-wrap{position:relative}
 .ta-wrap textarea{padding-inline-end:52px!important}
@@ -642,6 +644,7 @@ function openFuncs(){
   <div class="fn-lab">Design</div>
   <div class="th-grid">${cards}</div>
   ${typeof markeRow==="function"?markeRow():""}
+  ${typeof fixRow==="function"?fixRow():""}
   <div class="fn-lab">Anzeige</div>
   <div class="fn-group">
     <button class="fn-row" data-act="toggleBig" aria-pressed="${!!st.big}"><span class="tx"><b>Größere Schrift</b><small>Alles etwas größer lesen</small></span><span class="sw" aria-hidden="true"></span></button>
@@ -2956,7 +2959,7 @@ function initDict(d){
 /* ---------- Sheet / Dialoge ---------- */
 let F=null;
 function openSheet(html){ if(typeof hideTip==="function"&&!(st.speakHints&&st.tts)) hideTip(); $("#sheet").innerHTML=html; markLocks($("#sheet")); $("#bd").classList.add("open"); setTimeout(()=>{const f=$("#sheet").querySelector("input:not([type=file]):not([type=checkbox]),select,textarea"); if(f && matchMedia("(min-width:700px)").matches) f.focus();},50); }
-function closeSheet(){ $("#bd").classList.remove("open"); $("#sheet").innerHTML=""; F=null; if(SCAN_RES){ const r=SCAN_RES; SCAN_RES=null; r(); } }
+function closeSheet(){ if(st.tkOffen){ tkMarkSeen(st.tkOffen[0],st.tkOffen[1]); st.tkOffen=null; setTimeout(()=>{ try{ render(); }catch(e){} },0); } $("#bd").classList.remove("open"); $("#sheet").innerHTML=""; F=null; if(SCAN_RES){ const r=SCAN_RES; SCAN_RES=null; r(); } }
 $("#bd").addEventListener("click",e=>{ if(e.target.id==="bd") closeSheet(); });
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&$("#bd").classList.contains("open")) closeSheet(); });
 function ask(text,okLabel="Löschen"){
@@ -3611,10 +3614,16 @@ function zItem(z){
   return `<div class="item s-${zCls(s)}"><div class="head"><div><b>${esc(fmtYm(z.monat))} · ${esc(m?.name||wohnLabel(z.wohnungId))}</b><div class="meta num">Soll ${eur(z.soll)} · bezahlt ${eur(z.bezahlt)}${z.eingang?` am ${fmtDate(z.eingang)}`:""}</div>${z.notiz?`<div class="meta">${esc(z.notiz)}</div>`:""}</div><span class="pill ${zCls(s)}">${s}</span></div>
   <div class="row">${["Offen","Teilzahlung"].includes(s)?`<button class="btn sm" data-act="paid" data-id="${esc(z.id)}">Bezahlt heute</button>${waBtn(m?.telefon,tmsg(m,"miete",fmtYm(z.monat,mL(m)),eur(rest)),"Erinnern")}<button class="btn sm" data-act="mahnung" data-id="${esc(z.id)}">Brief (PDF)</button>`:""}<button class="btn sm ghost" data-act="edit" data-col="zahlungen" data-id="${esc(z.id)}">Bearbeiten</button></div></div>`;
 }
+/* Ungelesen wie bei WhatsApp: Zahl je Ticket (neue Einträge seit dem letzten Öffnen) und Summe am Tickets-Symbol */
+function tkKey(){ return "jh_tk_seen_"+((window.__wnIch&&window.__wnIch.id)||"x"); }
+function tkSeen(){ let S=null; try{ S=JSON.parse(localStorage.getItem(tkKey())||"null"); }catch(e){} if(!S||!S._ab){ S={_ab:new Date().toISOString()}; try{ localStorage.setItem(tkKey(),JSON.stringify(S)); }catch(e){} } return S; }
+function tkMarkSeen(col,id){ const S=tkSeen(); S[col+"|"+id]=new Date().toISOString(); try{ localStorage.setItem(tkKey(),JSON.stringify(S)); }catch(e){} }
+function tkUnread(col,d){ const S=tkSeen(), k=col+"|"+d.id, seen=S[k]||S._ab; let n=(Array.isArray(d.verlauf)?d.verlauf:[]).filter(v=>v&&v.t&&String(v.t)>seen).length; if(!n&&!S[k]&&tStatus(col,d)==="Neu") n=1; return n; }
+function updTkBadge(TN){ const tb=$("#tBadge"); if(!tb) return; if(TN===undefined) TN=isTenant(); const n=TN||!st.loaded?0:tickets().filter(t=>inMyObj(wohn(t.d.wohnungId)?.objektId)).reduce((x,t)=>x+tkUnread(t.col,t.d),0); tb.textContent=n>99?"99+":n; tb.classList.toggle("hide",!n); }
 function tItem(col,d){
-  const s=tStatus(col,d), m=mieterOf(d.wohnungId), st2=col==="verstoesse"?vStufe(d):null, step=s==="Neu"?1:(s==="In Bearbeitung"?2:3);
+  const tkN=isTenant()?0:tkUnread(col,d), s=tStatus(col,d), m=mieterOf(d.wohnungId), st2=col==="verstoesse"?vStufe(d):null, step=s==="Neu"?1:(s==="In Bearbeitung"?2:3);
   return `<div class="item tap" data-act="openTicket" data-col="${col}" data-id="${esc(d.id)}" role="button" tabindex="0" style="cursor:pointer">
-  <div class="head" style="align-items:center"><span class="tile ${tCls(s)}">${col==="schaeden"?IC.schaden:IC.muell}</span><div style="flex:1;min-width:0"><b>${esc(tTitle(col,d))}</b><div class="meta">${esc(tNr(d))} · ${esc(m?.name||wohnLabel(d.wohnungId))}${s!=="Erledigt"?` · ${esc(ago(d.datum))}`:""}</div></div><span class="pill ${tCls(s)}">${esc(s)}</span>${hwBadge(col,d)}</div>
+  <div class="head" style="align-items:center"><span class="tile ${tCls(s)}">${col==="schaeden"?IC.schaden:IC.muell}</span><div style="flex:1;min-width:0"><b>${esc(tTitle(col,d))}</b><div class="meta">${esc(tNr(d))} · ${esc(m?.name||wohnLabel(d.wohnungId))}${s!=="Erledigt"?` · ${esc(ago(d.datum))}`:""}</div></div><span class="pill ${tCls(s)}">${esc(s)}</span>${hwBadge(col,d)}${tkN?`<span class="tkc" aria-label="${tkN} neu">${tkN>99?"99+":tkN}</span>`:""}</div>
   <div class="prog">${[1,2,3].map(i=>`<span class="${i<=step?"on"+step:""}"></span>`).join("")}</div>
   ${d.prio==="Dringend"||st2?`<div class="row">${d.prio==="Dringend"?`<span class="pill bad">Dringend</span>`:""}${st2?`<span class="pill ${stufeCls(st2)}">${st2}</span>`:""}<span class="small">${esc(wohnFull(d.wohnungId))}</span></div>`:""}</div>`;
 }
@@ -3653,6 +3662,7 @@ ${st.cfg?.name||""}`;
 }
 function openTicket(col,id){
   const d=st.data[col][id]; if(!d) return;
+  tkMarkSeen(col,id); st.tkOffen=[col,id]; setTimeout(()=>{ try{ updTkBadge(); }catch(e){} },0);
   const s=tStatus(col,d), m=mieterOf(d.wohnungId), stufe=col==="verstoesse"?vStufe(d):null;
   const wa = col==="verstoesse" ? vText(d,stufe,m) : tmsg(m,"schaden",d.beschreibung,tr(d.status,mL(m)));
   const verlauf=(Array.isArray(d.verlauf)?d.verlauf:[]).slice().reverse();
@@ -3816,7 +3826,7 @@ function render(){
   const tbn=document.querySelector('nav.tabs [data-tab="tickets"]'); { const tn=[...tbn.childNodes].find(n=>n.nodeType===3&&n.data.trim()), v=TN?"Meldungen":"Tickets"; if(tn){ tn.__o=v; tn.data=tr(v); } }
   $("[data-act=settings]").classList.toggle("hide",!(st.role==="master"||TN));
   if((!isAdmin()||TN)&&(st.tab==="geld"||st.tab==="hw")) st.tab="start";
-  const nNeu=TN?0:st.loaded?tickets().filter(t=>t.s==="Neu"&&inMyObj(wohn(t.d.wohnungId)?.objektId)).length:0, tb=$("#tBadge"); tb.textContent=nNeu; tb.classList.toggle("hide",!nNeu);
+  updTkBadge(TN);
   const TT=TN?MTITLES:TITLES; $("#title").textContent=tr(TT[st.tab][0]); $("#subtitle").textContent=tr(TN?"Mieter":ROLE_LABEL[st.role])+" · "+tr(TT[st.tab][1]);
   let h="";
   if(st.noDb) h=`<div class="note">Speichern ist in dieser Ansicht nicht möglich. Öffne die App in Claude und melde dich an.</div>`;

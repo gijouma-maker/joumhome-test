@@ -175,7 +175,8 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
       "<div style='display:flex;flex-wrap:wrap;gap:8px'>" +
       (ich.master ? "<a href='/zugaenge' style='" + k + "'>Vermieter wechseln</a>" : "") +
       "<a href='/zugaenge' style='" + k + "'>" + (ich.rolle === "owner" ? "Zugänge verwalten" : "Passwort ändern") + "</a>" +
-      "<button type='button' onclick='JH.abmelden()' style='" + k + "'>Abmelden</button></div>" +
+      ((ich.rolle === "owner" || ich.master) ? "<button type='button' onclick='JH.idee()' style='" + k + "'>💡 Idee einreichen</button>" : "") +
+      "<button type='button' onclick='JH.abmelden()' style='" + k + "'>Abmelden</button></div>" + (ich.claude ? "<div style='font-size:13px;opacity:.75'>✓ Claude ist für dich freigeschaltet</div>" : "") +
       (!ich.ki && !ich.ohneKi && ich.rolle === "owner" ? "<div style='color:#FBBF24;font-size:13px'>KI aus – siehe ANLEITUNG.md</div>" : "") + stimmeHtml() + "</div>";
   }
   // Stimme der Ansage wählen (gilt in jeder Sprache; JoumHome hat dafür seinen eigenen Dialog)
@@ -207,8 +208,14 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     document.body.appendChild(p);
     setTimeout(function () { document.addEventListener("click", function zu(ev) { if (!p.contains(ev.target) && ev.target !== anker) { p.remove(); document.removeEventListener("click", zu, true); } }, true); }, 0);
   }
+  async function idee(text) {
+    if (!text) { text = prompt("Deine Idee für die App (wird an den Master geschickt):"); if (!text) return false; }
+    try { await api("ideen", { method: "POST", body: JSON.stringify({ text: String(text) }) }); try { alert("Danke! Deine Idee ist beim Master angekommen."); } catch (e) {} return true; }
+    catch (e) { alert(e.message || "Ging nicht"); return false; }
+  }
   window.JH = {
-    kontoPanel: kontoPanel, stimme: stimme,
+    kontoPanel: kontoPanel, stimme: stimme, idee: idee,
+    ideeStill: function (t) { return api("ideen", { method: "POST", body: JSON.stringify({ text: String(t || "") }) }).then(function () { return true; }); },
     server: true,
     abmelden: async function () { try { await api("logout", { method: "POST" }); } catch (x) {} zurAnmeldung(); },
     // Konto-Karte für „Mein Profil“ (statt der Leiste ganz oben). eigen=true: mit eigenem Aussehen (für Apps ohne JoumHome-Stile)
@@ -223,7 +230,8 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
         "<div class='row' style='flex-wrap:wrap;gap:8px'>" +
         (ich.master ? knopf("/zugaenge", "Vermieter wechseln") : "") +
         (ich.rolle === "owner" ? knopf("/zugaenge", "Zugänge verwalten") : knopf("/zugaenge", "Passwort ändern")) +
-        "<button class='btn ghost' data-act='jhLogout'>Abmelden</button></div>" +
+        ((ich.rolle === "owner" || ich.master) ? "<button class='btn' onclick='JH.idee()'>💡 Idee einreichen</button>" : "") +
+        "<button class='btn ghost' data-act='jhLogout'>Abmelden</button></div>" + (ich.claude ? "<div class='small'>✓ Claude ist für dich freigeschaltet</div>" : "") +
         (!ich.ki && !ich.ohneKi && ich.rolle === "owner" ? "<div class='small' style='color:#FBBF24'>KI aus – siehe ANLEITUNG.md</div>" : "") + "</section>";
     },
     importieren: async function (datei) {

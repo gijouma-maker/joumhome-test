@@ -487,6 +487,14 @@
   }
   function navAntwort(orig){
     var t = low(orig);
+    // Ideen-Kasten: „Ich hab eine Idee: …“ → geht an den Master
+    var im = String(orig).match(/^\s*(ich (hab|habe) (da )?(mal )?(eine|ne) idee|idee|neue idee|vorschlag)\s*[:,.-]?\s*([\s\S]*)$/i);
+    if (im && window.JH && window.JH.ideeStill){
+      var rest = (im[6] || "").trim();
+      if (rest.length < 4){ sag("Erzähl mir deine Idee – zum Beispiel: Ich hab eine Idee, die App soll …"); return true; }
+      window.JH.ideeStill(rest).then(function(){ sag("Danke! Deine Idee ist beim Master angekommen."); }).catch(function(e){ sag("Die Idee konnte nicht gespeichert werden."); });
+      return true;
+    }
     var istFrage = frageArt(t), m = findeMieter(orig);
     var hin = /(zeig|f(ue|ü)hr|geh|(ö|oe)ffne|bring|wechsel|navigier|wo ist|wo sind|mach .* auf|ruf .* auf|zu der|zum|zur)\b/.test(t);
     if (m && (hin || istFrage.length || norm(orig).split(/\s+/).length <= 4)){

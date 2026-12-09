@@ -3099,6 +3099,7 @@ async function saveForm(){
     if(!form.id) Object.assign(data,form.hidden||{});
     if(form.extra&&form.col==="ausgaben"){ const P=form.extra.positionen||[]; Object.assign(data,{positionen:P.map(({korr,...p})=>p),bonGesamt:form.extra.bonGesamt??null,mwstBon:form.extra.mwstBon??null,privatAbzug:posCalc(P,form.extra.bonGesamt).pr}); posLearn(P); }
     if(form.col==="ausgaben"&&form.ki?.roh&&!form.id){ const {_kontrolle,...roh}=form.ki.roh; data.kiRoh=JSON.stringify(roh).slice(0,8000); data.kiGeprueft=true; }
+    if(form.col==="ausgaben"&&form.id&&data.pruefen){ const kf=data.kiFelder; delete data.pruefen; if(kf&&typeof lernMerken==="function") setTimeout(()=>lernMerken({...kf,kasse:""},data).catch(()=>{}),0); if(list("ausgaben").some(a=>a.pruefen&&a.id!==form.id)) setTimeout(()=>{ if(!F) ACT.belegPruefliste&&ACT.belegPruefliste(); },700); }
     await st.db.collection(form.col).doc(id).set(data);
     window.__jhLast={col:form.col,id,neu:!form.id,nr:data.nr||null,t:Date.now()};
     if(form.col==="ausgaben"&&form.ki&&typeof lernMerken==="function") lernMerken(form.ki,data).catch(()=>{});
@@ -3611,6 +3612,7 @@ function vStart(){
   try{ if(typeof vtAttention==="function") vtAttention(att); }catch(e){ console.warn(e); }
   { const fa=finAtt(y).filter(x=>x.c==="bad"); if(fa.length) att.push({c:"bad",t:fa[0].t,s:fa[0].s,a:`<button class="btn sm" data-act="go" data-tab="geld" data-sub="hub">Finanzen öffnen</button>`}); }
   list("wohnungen").filter(w=>inMyObj(w.objektId)&&!st.data.objekte[w.objektId]?.verkauft&&!mieterOf(w.id)).forEach(w=>{ const i=insOf(w.id); att.push({c:"neutral",t:`Wohnung frei: ${w.lage||w.id}`,s:`${st.data.objekte[w.objektId]?.name||""}${i&&i.status!=="Vermietet"?` · Neuvermietung: ${i.status}`:""}`,a:`<button class="btn sm pri" data-act="einziehen" data-w="${esc(w.id)}">Mieter einziehen</button>`}); });
+  try{ if(typeof stapelAufgaben==="function") stapelAufgaben(att); }catch(e){}
   if(st.vjob){ const j=st.vjob, sek=Math.round((Date.now()-(j.t0||Date.now()))/1000);
     if(j.status==="liest") att.unshift({c:"neutral",t:"Vertrag wird im Hintergrund gelesen …",s:`${j.n} Seite${j.n>1?"n":""} · seit ${sek<60?sek+" Sek.":Math.floor(sek/60)+" Min."} – du kannst weiterarbeiten`,a:""});
     else if(j.status==="fehler") att.unshift({c:"bad",t:"Vertrag konnte nicht gelesen werden",s:j.err||"",a:`<button class="btn sm pri" data-act="vjobNochmal">Nochmal lesen</button><button class="btn sm" data-act="vjobHand">Von Hand eintragen</button><button class="btn sm ghost" data-act="vjobWeg">Verwerfen</button>`});

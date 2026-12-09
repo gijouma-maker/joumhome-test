@@ -89,36 +89,91 @@ ACT.lernExport=async()=>{ const d=lernDaten(); const q=x=>`"${String(x??"").repl
   await saveFile(`KI-Lernliste_${new Date().toISOString().slice(0,10)}.csv`,new Blob([csv],{type:"text/csv"})); };
 ACT.lernLeeren=async()=>{ if(!window.confirm("Lern-Speicher wirklich leeren?")) return; L={e:[],n:{},k:{}}; await st.db.doc("config/lernen").set(L); toast("Lern-Speicher geleert"); ACT.lernOpen(); };
 
-/* ---------- Stapel ---------- */
+/* ---------- Stapel: viele Bons auf einmal – komplett im Hintergrund ----------
+   Fotos wählen → sofort weiterarbeiten. Die KI liest einen Bon nach dem anderen und legt jede Ausgabe
+   direkt an (Markierung „bitte prüfen“). Doppelte Bons werden erkannt und übersprungen.
+   Danach unter „Heute“ → „Belege prüfen“: pro Bon „✓ Passt“ oder ändern – Korrekturen lernt die KI. */
 const S={items:[],laeuft:false,geladen:false};
-const ST_TXT={warten:"⏳ wartet",lesen:"🔍 KI liest …",bereit:"✓ bereit zum Prüfen",fehler:"⚠ nicht lesbar",gespeichert:"💾 gespeichert",uebersprungen:"✕ übersprungen"};
-async function sichern(){ try{ await stashSet("stapel",S.items.filter(i=>!["gespeichert","uebersprungen"].includes(i.status)).map(i=>({id:i.id,file:i.file}))); }catch(e){} }
+window.__stapel=S;
+async function sichern(){ try{ await stashSet("stapel",S.items.filter(i=>["warten","lesen"].includes(i.status)).map(i=>({id:i.id,file:i.file}))); }catch(e){} }
 async function laden(){ if(S.geladen) return; S.geladen=true; try{ const l=await stashGet("stapel"); if(Array.isArray(l)&&l.length){ l.forEach(x=>{ if(x&&x.file&&!S.items.some(i=>i.id===x.id)) S.items.push({id:x.id,file:x.file,status:"warten"}); }); } }catch(e){} }
-function neuZeichnen(){ const b=document.getElementById("stapelBox"); if(b) b.innerHTML=boxHtml(); }
-function boxHtml(){ const z=s=>S.items.filter(i=>i.status===s).length, offen=S.items.filter(i=>!["gespeichert","uebersprungen"].includes(i.status));
-  return `<div class="item"><div class="head"><b>${S.items.length} Bons im Stapel</b><span class="pill">${z("bereit")} bereit</span></div><div class="meta">${z("warten")+z("lesen")} warten auf die KI · ${z("gespeichert")} gespeichert${z("fehler")?` · ${z("fehler")} nicht lesbar`:""}</div></div>
-  <div class="row"><button class="btn pri" data-act="stapelPruefen" ${z("bereit")?"":"disabled"}>Nächsten prüfen & speichern</button></div>
-  ${offen.slice(0,60).map((i,n)=>`<div class="item"><div class="head"><b>Bon ${S.items.indexOf(i)+1}${i.pre?.r?.v?.haendler?` · ${esc(i.pre.r.v.haendler)}`:""}</b><span class="pill">${ST_TXT[i.status]}</span></div><div class="meta">${i.pre?.r?.v?`${i.pre.r.v.betrag!=null?eur(num(i.pre.qr?.gesamt??i.pre.r.v.betrag)):""} ${i.pre.r.v.datum?fmtDate(i.pre.qr?.datum||i.pre.r.v.datum):""}${i.pre.qr?" · QR ✓":""}`:""}</div><div class="row"><button class="btn sm ghost" data-act="stapelSkip" data-id="${i.id}">Überspringen</button>${i.status==="fehler"||i.status==="bereit"?`<button class="btn sm" data-act="stapelEinzeln" data-id="${i.id}">Öffnen</button>`:""}</div></div>`).join("")}`; }
-async function arbeiten(){ if(S.laeuft) return; S.laeuft=true;
+const hk=x=>String(x||"").toLowerCase().replace(/[^a-z0-9äöüß]+/g," ").trim().split(" ").slice(0,2).join(" ");
+function ortVorschlag(v){ const h=hk(v.haendler);
+  const fr=h&&list("ausgaben").filter(a=>a.objektId&&hk(a.haendler)===h).sort((a,b)=>String(b.datum||"").localeCompare(String(a.datum||"")))[0];
+  if(S.objekt&&st.data.objekte[S.objekt]) return {objektId:S.objekt,wohnungId:fr&&fr.objektId===S.objekt?fr.wohnungId||"":""};
+  if(fr) return {objektId:fr.objektId,wohnungId:fr.wohnungId||""};
+  const os=list("objekte").filter(o=>!o.verkauft&&(typeof inMyObj!=="function"||inMyObj(o.id))); return os.length===1?{objektId:os[0].id,wohnungId:""}:{objektId:"",wohnungId:""}; }
+function doppelt(d){ return list("ausgaben").some(a=>a.datum===d.datum&&Math.abs((+a.bonGesamt||+a.betrag||0)-(+d.bonGesamt||+d.betrag||0))<0.01&&(!d.haendler||!a.haendler||hk(a.haendler)===hk(d.haendler))); }
+async function anlegen(it){
+  const L=it.pre, qr=L.qr, v={...(L.r.v||{})};
+  if(typeof lernAnwenden==="function") lernAnwenden(v);
+  const P=(Array.isArray(v.positionen)?v.positionen:[]).map(p=>({text:String(p?.text||"").slice(0,80),betrag:rc2(num(p?.betrag)),privat:!!p?.privat,unsicher:!p?.privat&&!!p?.unsicher,grund:p?.privat?String(p?.grund||"").slice(0,80):""})).filter(p=>p.text||p.betrag);
+  const rules=st.bregeln?.r||{}; P.forEach(p=>{ const k=rules[posKey(p.text)]; if(k){ p.privat=k==="p"; p.unsicher=false; if(p.privat&&!p.grund) p.grund="wie beim letzten Mal"; } });
+  if(qr&&qr.gesamt>0){ v.betrag=qr.gesamt; v.mwst=qr.mwst; if(qr.datum) v.datum=qr.datum; }
+  const gesamt=num(v.betrag), mwst=num(v.mwst); let betrag=gesamt, mw=mwst, pr=0;
+  if(P.length){ const c=posCalc(P,gesamt); pr=c.pr; betrag=c.w; if(mwst!=null&&c.g>0) mw=rc2(mwst*c.w/c.g); }
+  if(betrag==null||!v.datum) return {fehler:"Betrag oder Datum nicht erkannt"};
+  const ort=ortVorschlag(v);
+  const d={datum:v.datum,haendler:v.haendler||"",betrag,mwst:mw,kategorie:KAT.includes(v.kategorie)?v.kategorie:"Sonstiges",umlage:!!v.umlage,kostentraeger:"Vermieter",beschreibung:v.beschreibung||"",
+    objektId:ort.objektId,wohnungId:ort.wohnungId,pruefen:true,ausStapel:true,kiFelder:{haendler:v.haendler||"",kategorie:v.kategorie||"",umlage:!!v.umlage,datum:v.datum||"",betrag},kiRoh:JSON.stringify(v).slice(0,8000)};
+  if(P.length) Object.assign(d,{positionen:P.map(({korr,...p})=>p),bonGesamt:gesamt??null,mwstBon:mwst??null,privatAbzug:pr});
+  if(doppelt(d)) return {doppelt:true};
+  try{ const up=await st.assets.upload(L.blob||await compress(it.file)); d.belegAsset=up.id; }catch(e){}
+  Object.keys(d).forEach(k=>{ if(d[k]==null||d[k]==="") delete d[k]; });
+  const id="aus-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  await st.db.collection("ausgaben").doc(id).set(d); return {id};
+}
+async function arbeiten(){ if(S.laeuft) return; S.laeuft=true; S.start=S.start||Date.now();
   try{ let it; while((it=S.items.find(i=>i.status==="warten"))){
     if(!await nutzen("scans")){ paketSperre("scans"); break; }
-    it.status="lesen"; neuZeichnen();
-    try{ const blob=await compress(it.file); it.pre=await belegLesen(it.file,blob,{}); it.status=it.pre?.r?.err?"fehler":"bereit"; }catch(e){ it.status="fehler"; }
-    neuZeichnen();
+    it.status="lesen"; zeig();
+    try{ const blob=await compress(it.file); it.pre=await belegLesen(it.file,blob,{}); it.pre.blob=it.pre.blob||blob;
+      if(it.pre?.r?.err){ it.status="fehler"; it.err=it.pre.r.err; }
+      else { const e=await anlegen(it); it.status=e.doppelt?"doppelt":e.fehler?"fehler":"gespeichert"; it.err=e.fehler||""; it.aid=e.id||""; }
+    }catch(e){ it.status="fehler"; it.err=String(e?.message||e).slice(0,100); }
+    it.pre=null; await sichern(); zeig();
   } }finally{ S.laeuft=false; }
-  const b=S.items.filter(i=>i.status==="bereit").length; if(b&&!document.getElementById("stapelBox")) toast(`Stapel: ${b} Bons fertig gelesen – bitte prüfen`);
+  const z=s=>S.items.filter(i=>i.status===s).length;
+  if(S.items.length&&!S.items.some(i=>["warten","lesen"].includes(i.status))) toast(`Belege fertig: ${z("gespeichert")} angelegt${z("doppelt")?`, ${z("doppelt")} doppelt übersprungen`:""}${z("fehler")?`, ${z("fehler")} nicht lesbar`:""} – unter „Heute“ prüfen`);
+  zeig();
 }
-function oeffne(it){ if(!it) { toast("Stapel fertig ✓"); setTimeout(ACT.stapelOpen,400); return; }
-  scanBeleg({files:[it.file],pre:it.status==="bereit"?it.pre:null,afterSave:async()=>{ it.status="gespeichert"; it.pre=null; await sichern(); setTimeout(()=>oeffne(S.items.find(i=>i.status==="bereit")),700); }}); }
+let zT=0; function zeig(){ clearTimeout(zT); zT=setTimeout(()=>{ try{ if(st.tab==="start"&&!document.getElementById("bd").classList.contains("open")) render(); }catch(e){} },300); }
+/* Für „Heute“: Fortschritt und Prüfaufgabe */
+window.stapelAufgaben=function(att){ try{
+  const z=s=>S.items.filter(i=>i.status===s).length, n=S.items.length, offen=z("warten")+z("lesen");
+  if(offen) att.unshift({c:"neutral",t:`Belege werden im Hintergrund gelesen: ${n-offen} von ${n}`,s:`${z("gespeichert")} angelegt${z("doppelt")?` · ${z("doppelt")} doppelt`:""}${z("fehler")?` · ${z("fehler")} nicht lesbar`:""} – du kannst weiterarbeiten`,a:""});
+  const fe=S.items.filter(i=>i.status==="fehler");
+  if(fe.length&&!offen) att.unshift({c:"bad",t:`${fe.length} Bon${fe.length>1?"s":""} nicht lesbar`,s:fe[0].err||"Bitte einzeln scannen oder von Hand eintragen",a:`<button class="btn sm" data-act="stapelFehler">Ansehen</button><button class="btn sm ghost" data-act="stapelLeeren">Ausblenden</button>`});
+  const pr=list("ausgaben").filter(a=>a.pruefen);
+  if(pr.length) att.unshift({c:"warn",t:pr.length>1?`${pr.length} neue Belege prüfen`:"1 neuer Beleg prüfen",s:`${eur(pr.reduce((x,a)=>x+(+a.betrag||0),0))} · ${pr.filter(a=>!a.objektId).length?`${pr.filter(a=>!a.objektId).length} ohne Objekt · `:""}einmal kurz drüberschauen`,a:`<button class="btn sm pri" data-act="belegPruefliste">Prüfen</button>`});
+}catch(e){} };
+ACT.belegPruefliste=()=>{ const pr=list("ausgaben").filter(a=>a.pruefen).sort((a,b)=>String(b.datum||"").localeCompare(String(a.datum||"")));
+  if(!pr.length){ closeSheet(); toast("Alles geprüft ✓"); render(); return; }
+  openSheet(`<div class="spread"><h2>Belege prüfen (${pr.length})</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+  <div class="small">Stimmt alles? Dann „✓ Passt“. Sonst „Ändern“ – deine Korrektur merkt sich die KI.</div>
+  <div class="row"><button class="btn sm" data-act="belegAllePassen">Alle ohne Fehler übernehmen</button></div>
+  <div class="list">${pr.slice(0,80).map(a=>`<div class="item${a.objektId?"":" s-warn"}"><div class="head" style="align-items:center">${a.belegAsset?`<a href="${esc(assetUrl(a.belegAsset))}" target="_blank" rel="noopener"><img class="thumb" style="width:46px;height:46px;object-fit:cover;border-radius:10px" src="${esc(assetUrl(a.belegAsset))}" alt="Bon"></a>`:""}<div style="flex:1;min-width:0"><b>${esc(a.haendler||"Unbekannt")} · ${esc(eur(a.betrag))}</b><div class="meta">${esc(fmtDate(a.datum))} · ${esc(a.kategorie||"")}${a.privatAbzug?` · − ${esc(eur(a.privatAbzug))} privat`:""} · ${a.objektId?esc(objName(a.objektId)+(a.wohnungId?" · "+(wohn(a.wohnungId)?.lage||""):"")):"<b>Objekt fehlt</b>"}</div></div></div>
+    <div class="row"><button class="btn sm pri" data-act="belegPasst" data-id="${esc(a.id)}" ${a.objektId?"":"disabled"}>✓ Passt</button><button class="btn sm" data-act="belegAendern" data-id="${esc(a.id)}">Ändern</button><button class="btn sm ghost" data-act="belegWeg" data-id="${esc(a.id)}">Löschen</button></div>${a.objektId?"":`<div class="row"><span class="small">Für welches Haus?</span>${list("objekte").filter(o=>!o.verkauft).map(o=>`<button class="btn sm" data-act="belegObj" data-id="${esc(a.id)}" data-o="${esc(o.id)}">${esc(o.name||o.id)}</button>`).join("")}</div>`}</div>`).join("")}</div>`); };
+ACT.belegObj=async d=>{ const a=st.data.ausgaben[d.id]; if(!a) return; const {id:_i,...r}=a; r.objektId=d.o; await st.db.collection("ausgaben").doc(d.id).set(r); setTimeout(ACT.belegPruefliste,150); };
+async function passt(id,still){ const a=st.data.ausgaben[id]; if(!a) return; const {id:_i,...r}=a; delete r.pruefen; await st.db.collection("ausgaben").doc(id).set(r);
+  if(typeof lernMerken==="function"&&a.kiFelder){ try{ await lernMerken({...a.kiFelder,kasse:""},r); }catch(e){} } if(!still) setTimeout(ACT.belegPruefliste,150); }
+ACT.belegPasst=d=>passt(d.id);
+ACT.belegAllePassen=async()=>{ const l=list("ausgaben").filter(a=>a.pruefen&&a.objektId); for(const a of l) await passt(a.id,true); toast(`${l.length} übernommen`); setTimeout(ACT.belegPruefliste,200); };
+ACT.belegAendern=d=>{ closeSheet(); setTimeout(()=>openForm("ausgaben",d.id),60); };
+ACT.belegWeg=async d=>{ if(!await ask("Diesen Beleg wieder löschen?")) return; await st.db.collection("ausgaben").doc(d.id).delete(); setTimeout(ACT.belegPruefliste,150); };
+ACT.stapelFehler=()=>{ const fe=S.items.filter(i=>i.status==="fehler"); openSheet(`<div class="spread"><h2>Nicht lesbare Bons</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="list">${fe.map(i=>`<div class="item"><div class="head"><b>${esc(i.file?.name||"Foto")}</b></div><div class="meta">${esc(i.err||"")}</div><div class="row"><button class="btn sm pri" data-act="stapelEinzeln" data-id="${i.id}">Einzeln scannen</button><button class="btn sm ghost" data-act="stapelSkip" data-id="${i.id}">Weg</button></div></div>`).join("")}</div>`); };
+ACT.stapelLeeren=()=>{ S.items=S.items.filter(i=>["warten","lesen"].includes(i.status)); render(); };
+ACT.stapelEinzeln=d=>{ const it=S.items.find(i=>i.id===d.id); if(!it) return; closeSheet(); it.status="uebersprungen"; setTimeout(()=>scanBeleg({files:[it.file]}),80); };
+ACT.stapelSkip=d=>{ const it=S.items.find(i=>i.id===d.id); if(it) it.status="uebersprungen"; ACT.stapelFehler(); if(!S.items.some(i=>i.status==="fehler")) closeSheet(); render(); };
+ACT.stapelPruefen=()=>ACT.belegPruefliste();
 ACT.stapelOpen=async()=>{ await laden();
   openSheet(`<div class="spread"><h2>Viele Bons auf einmal</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
-  <p class="muted">Fotografiere deine Bons vorher mit der Handy-Kamera (ein Bon pro Foto, QR-Code mit drauf) und wähle hier alle auf einmal aus – bis zu 200. Die KI liest sie nacheinander im Hintergrund (eigene KI ca. ½–1 Min. pro Bon). Du prüfst jeden kurz und speicherst – jede Korrektur landet im Lern-Speicher.</p>
-  <label class="btn" style="display:block;text-align:center;margin:8px 0">📷 Fotos auswählen<input id="stapelIn" type="file" accept="image/*" multiple hidden></label>
-  <div id="stapelBox">${boxHtml()}</div>`);
-  const inp=document.getElementById("stapelIn"); if(inp) inp.onchange=async()=>{ const fs=[...inp.files].slice(0,200); fs.forEach((f,n)=>S.items.push({id:Date.now().toString(36)+n+Math.random().toString(36).slice(2,5),file:f,status:"warten"})); await sichern(); neuZeichnen(); toast(`${fs.length} Bons im Stapel – KI liest …`); arbeiten(); };
+  <p class="muted">Wähle alle Bon-Fotos oder Screenshots auf einmal aus (bis zu 200, ein Bon pro Foto). Danach kannst du sofort weiterarbeiten: Die KI liest im Hintergrund, legt jede Ausgabe an und erkennt doppelte Bons. Unter „Heute“ prüfst du am Ende alles mit „✓ Passt“.</p>
+  ${list("objekte").filter(o=>!o.verkauft).length>1?`<label class="small" for="stapelObj">Für welches Haus? (optional)</label><select id="stapelObj"><option value="">Automatisch erkennen</option>${list("objekte").filter(o=>!o.verkauft).map(o=>`<option value="${esc(o.id)}"${S.objekt===o.id?" selected":""}>${esc(o.name||o.id)}</option>`).join("")}</select>`:""}
+  <label class="btn pri" style="display:block;text-align:center;margin:8px 0">📷 Fotos auswählen<input id="stapelIn" type="file" accept="image/*" multiple hidden></label>
+  ${S.items.some(i=>["warten","lesen"].includes(i.status))?`<div class="small">Gerade in Arbeit: ${S.items.filter(i=>["warten","lesen"].includes(i.status)).length} Bons.</div>`:""}`);
+  const so=document.getElementById("stapelObj"); if(so) so.onchange=()=>{ S.objekt=so.value||""; };
+  const inp=document.getElementById("stapelIn"); if(inp) inp.onchange=async()=>{ const fs=[...inp.files].slice(0,200); if(!fs.length) return; if(so) S.objekt=so.value||""; S.start=Date.now(); fs.forEach((f,n)=>S.items.push({id:Date.now().toString(36)+n+Math.random().toString(36).slice(2,5),file:f,status:"warten"})); await sichern(); closeSheet(); st.tab="start"; render(); toast(`${fs.length} Bons übernommen – die KI liest im Hintergrund, du kannst weiterarbeiten`); arbeiten(); };
   if(S.items.some(i=>i.status==="warten")) arbeiten(); };
-ACT.stapelPruefen=()=>oeffne(S.items.find(i=>i.status==="bereit"));
-ACT.stapelEinzeln=d=>oeffne(S.items.find(i=>i.id===d.id));
-ACT.stapelSkip=async d=>{ const it=S.items.find(i=>i.id===d.id); if(it){ it.status="uebersprungen"; it.pre=null; await sichern(); neuZeichnen(); } };
-setTimeout(async()=>{ try{ if(isAdmin()&&!isTenant()){ await laden(); if(S.items.length){ toast(`${S.items.length} Bons im Stapel – KI liest weiter`); arbeiten(); } } }catch(e){} },5000);
+setTimeout(async()=>{ try{ if(isAdmin()&&!isTenant()){ await laden(); if(S.items.length){ toast(`${S.items.length} Bons warten noch – KI liest im Hintergrund weiter`); arbeiten(); } } }catch(e){} },5000);
 })();

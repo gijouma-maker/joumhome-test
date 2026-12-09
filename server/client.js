@@ -152,7 +152,9 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
       document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") pruef(false); });
       setInterval(function () { if (document.visibilityState === "visible") pruef(false); }, 3 * 60000);
     })();
-    if (ich && ich.rolle === "master") { location.href = "/zugaenge"; return; } // Master ohne gewählten Vermieter → Übersicht
+    if (ich && ich.rolle === "master") { // Master ohne gewählten Vermieter: direkt ins eigene Vermieter-Profil (Startprofil), sonst Übersicht
+      if (ich.mandanten) { try { var r = await fetch("/api/mandant-wahl", { method: "POST", credentials: "same-origin", headers: { "x-wn": "1", "content-type": "application/json" }, body: JSON.stringify({ id: ich.stamm != null ? ich.stamm : "", stamm: ich.stamm != null }) }); if (r.ok) { location.reload(); return; } } catch (e) {} }
+      location.href = "/zugaenge"; return; }
     window.__wnKiLangsam = ich.kiArt === "lokal"; // eigene KI ohne Grafikkarte: Zusatzschritte sparen
     verbinde();
   })();

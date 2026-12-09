@@ -30,7 +30,7 @@ button{padding:11px 14px;border:0;border-radius:10px;background:#2563EB;color:#f
     <label>Name</label><input id="nn" placeholder="z. B. Ali Yılmaz">
     <label>Benutzername</label><input id="nl" autocapitalize="none" placeholder="z. B. ali">
     <label>Start-Passwort (mind. 8 Zeichen)</label><input id="np">
-    <div id="uw" hidden><label>Ist diese Person aus der Claude-Version (Daten übernehmen)</label><select id="nu"><option value="">– neue Person –</option></select></div>
+    <div id="uw" hidden><label>Für wen? (Mieter oder Handwerker aus der App – dann ist der Zugang gleich verbunden)</label><select id="nu"><option value="">– neue Person –</option></select></div>
     <label>Rolle</label><select id="nr"></select>
     <button id="nb">Zugang anlegen</button><div class="m" id="nm"></div>
     <div class="s">Danach dem Mitarbeiter Adresse, Benutzername und Passwort geben. Er meldet sich an und ist danach in der App sichtbar (z. B. im Team aufnehmen oder beim Mieter/Handwerker „Verbinden“).</div>
@@ -71,7 +71,7 @@ nu.onchange=()=>{const o=nu.selectedOptions[0];if(o&&o.dataset.r)nr.value=o.data
  if(chefUI()){document.getElementById("idk").hidden=false;ideen()}
  if(ich.master){document.getElementById("master").hidden=false;master()}
  if(ich.rolle==="owner"){document.getElementById("chef").hidden=false;liste();if(ich.master&&ich.gewaehlt)document.querySelector("#chef h2").textContent="Neuer Zugang für "+ich.mandantName}
- if(ich.rolle==="master"){zur.hidden=true;zurM.hidden=false}})();
+ if(ich.rolle==="master"){zur.textContent="← zur App (mein Vermieter-Profil)"}})();
 abm.onclick=async()=>{try{await api("logout",{method:"POST"})}catch(e){}location.href="/anmelden"};
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
   try{

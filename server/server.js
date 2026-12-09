@@ -153,7 +153,7 @@ const neueId = (p = "") => p + Date.now().toString(36) + crypto.randomBytes(5).t
    Rollen: owner (Chef/Vermieter) ⊃ admin (Mitarbeiter/Verwaltung) ⊃ interact (Kunde/Mieter/Handwerker)
    Regel-Pfade: "" = alles andere, "sammlung", "sammlung/{self}" = nur das eigene Dokument (id = eigene Nutzer-ID) */
 const ROLLEN = ["owner", "admin", "interact"];
-const ALT = { chef: "owner", mitarbeiter: "admin" };
+const ALT = { chef: "owner", mitarbeiter: "admin", mieter: "interact", handwerker: "interact", vermieter: "owner", verwaltung: "admin" };
 const normRolle = r => ALT[r] || (ROLLEN.includes(r) ? r : "interact");
 const STUFE = { owner: 3, admin: 2, interact: 1, view: 1 };
 const REGELN = {}; for (const r of APP.rechte || []) REGELN[r.path] = r;
@@ -373,7 +373,7 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? null) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   if (p[0] === "suche" && req.method === "POST") { // Personen suchen (zum Verbinden in der App)
     if (!istTeam(u)) return json(res, 403, { fehler: "Keine Berechtigung." });
     const q = String((await bodyJson(req, 1e5)).q || "").trim().toLowerCase();
@@ -396,20 +396,27 @@ async function api(req, res, url) {
   if (p[0] === "nutzer") {
     if (!istOwner(u)) return json(res, 403, { fehler: "Nur für den Inhaber." });
     const darfMaster = APP.mandanten && (u.master || u.m === "");
-    if (req.method === "GET") return json(res, 200, Q.nAllM.all(u.m).map(n => ({ ...n, rolle: normRolle(n.rolle) })).concat(darfMaster ? Q.nAll.all().filter(n => n.rolle === "master").map(n => ({ ...n, rolle: "master" })) : []));
+    if (req.method === "GET") return json(res, 200, Q.nAllM.all(u.m).map(n => ({ ...n, rolle: normRolle(n.rolle) })).concat(u.master ? Q.nAll.all().filter(n => n.rolle === "master").map(n => ({ ...n, rolle: "master" })) : []));
     if (req.method === "POST") {
       const d = await bodyJson(req, 1e5); const login = String(d.login || "").trim().toLowerCase();
       if (!/^[a-z0-9._@-]{3,40}$/.test(login)) return json(res, 400, { fehler: "Benutzername: 3–40 Zeichen, nur Buchstaben, Zahlen, Punkt, Strich." });
       if (String(d.pass || "").length < 8) return json(res, 400, { fehler: "Passwort: mindestens 8 Zeichen." });
       if (Q.nLogin.get(login)) return json(res, 409, { fehler: "Diesen Benutzernamen gibt es schon." });
       let id = neueId("u_");
-      if (d.uebernehmen) { if (!ID_OK.test(d.uebernehmen) || Q.nGet.get(d.uebernehmen)) return json(res, 400, { fehler: "Diese Person hat schon einen Zugang." }); id = d.uebernehmen; }
-      const rolle = d.rolle === "master" && darfMaster ? "master" : ROLLEN.includes(d.rolle) ? d.rolle : "admin";
+      let verkn = null; // Datensatz (z. B. Mieter), der mit dem neuen Zugang verbunden wird
+      const dm = typeof d.uebernehmen === "string" && d.uebernehmen.match(/^doc:([a-z]+):([A-Za-z0-9_.-]+)$/);
+      if (dm) { const qq = (APP.personen || []).find(x => x.col === dm[1]); const z = qq && Q.docGet.get(MC(u.m, dm[1]), dm[2]); if (!z) return json(res, 400, { fehler: "Diese Person gibt es nicht mehr." }); const dd = JSON.parse(z.data); if (dd[qq.id]) return json(res, 400, { fehler: "Diese Person hat schon einen Zugang." }); verkn = { qq, col: MC(u.m, dm[1]), docId: dm[2], data: dd }; }
+      else if (d.uebernehmen) { if (!ID_OK.test(d.uebernehmen) || Q.nGet.get(d.uebernehmen)) return json(res, 400, { fehler: "Diese Person hat schon einen Zugang." }); id = d.uebernehmen; }
+      const rw = ALT[d.rolle] || d.rolle; // unbekannte Rolle nie stillschweigend zu „Verwaltung“ machen
+      if (!(rw === "master" && darfMaster) && !ROLLEN.includes(rw)) return json(res, 400, { fehler: "Bitte eine Rolle auswählen." });
+      const rolle = rw === "master" ? "master" : rw;
       Q.nNewM.run(id, login, String(d.name || login).trim(), rolle, hashPw(d.pass), jetzt(), rolle === "master" ? "" : u.m);
+      if (verkn) { const nd = { ...verkn.data, [verkn.qq.id]: id }; Q.docSet.run(verkn.col, verkn.docId, JSON.stringify(nd), jetzt(), u.id); try { melde(u.m, verkn.qq.col, verkn.docId, nd); } catch (e) {} }
       return json(res, 200, { ok: true, id });
     }
     if (req.method === "PATCH" && p[1]) {
       const d = await bodyJson(req, 1e5); const n = Q.nGet.get(p[1]); if (!n) return json(res, 404, { fehler: "Unbekannt." });
+      if (n.rolle === "master" && !u.master) return json(res, 403, { fehler: "Den Master-Zugang kann nur der Master selbst ändern." });
       if (n.rolle === "master" ? !darfMaster : (n.mandant || "") !== u.m) return json(res, 403, { fehler: "Keine Berechtigung." });
       if (p[1] === u.id && (d.aktiv === false || (d.rolle && d.rolle !== "owner"))) return json(res, 400, { fehler: "Den eigenen Inhaber-Zugang kann man nicht sperren." });
       if (d.name) db.prepare("UPDATE nutzer SET name=? WHERE id=?").run(String(d.name).trim(), p[1]);
@@ -442,7 +449,9 @@ async function api(req, res, url) {
     if (!istOwner(u)) return json(res, 403, { fehler: "Nur für den Inhaber." });
     const l = [], schon = new Set();
     for (const qq of APP.personen || []) for (const z of Q.docAll.all(MC(u.m, qq.col))) {
-      const d = JSON.parse(z.data); const id = qq.id === "$id" ? z.id : d[qq.id];
+      const d = JSON.parse(z.data); let id = qq.id === "$id" ? z.id : d[qq.id];
+      // In der App angelegte Mieter/Handwerker haben noch keine userId → trotzdem anbieten, Zugang wird mit dem Datensatz verknüpft
+      if (!id && qq.id !== "$id" && d.aktiv !== false && !d.auszug) id = "doc:" + qq.col + ":" + z.id;
       if (!id || typeof id !== "string" || schon.has(id) || Q.nGet.get(id)) continue;
       schon.add(id); l.push({ id, name: d[qq.name || "name"] || d.userName || id, rolle: qq.rolle || "admin", art: qq.art || "" });
     }

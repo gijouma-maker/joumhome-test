@@ -10,8 +10,9 @@ label{display:block;font-size:13px;color:#9FB0C8;margin:10px 0 4px}input,select{
 button{padding:11px 14px;border:0;border-radius:10px;background:#2563EB;color:#fff;font:600 14px Inter;cursor:pointer;margin-top:12px}button.g{background:#1E293B}
 .z{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #1E293B}.z:first-child{border-top:0}
 .s{color:#9FB0C8;font-size:12.5px}.m{font-size:13.5px;margin-top:8px;min-height:18px}.ok{color:#86EFAC}.f{color:#FCA5A5}.aus{opacity:.5}
-</style></head><body><main>
-<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><a href="/" id="zur">← zurück zur App</a><span id="zurM" class="s" hidden>👇 Unten bei einem Vermieter „Ansehen“ tippen, dann öffnet sich die App.</span><button class="g" id="abm" style="margin-top:0">Abmelden</button></div>
+</style><style>.zurapp{display:inline-flex;align-items:center;gap:10px;padding:5px 16px 5px 5px;border-radius:999px;border:1px solid rgba(128,128,128,.35);color:inherit!important;text-decoration:none!important;font-weight:600;font-size:15px;line-height:1}.zurapp img{width:32px;height:32px;border-radius:9px;background:#fff;object-fit:contain;display:block}.zurapp:active{transform:scale(.98)}.znav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(92vw,480px);display:flex;justify-content:space-around;background:#141414;border:1px solid rgba(128,128,128,.25);border-radius:999px;padding:8px 6px;z-index:50}.znav a,.znav button{all:unset;cursor:pointer;display:flex!important;flex-direction:column;align-items:center;gap:3px;font-size:12px!important;color:#9a9a9a!important;background:none!important;border:0!important;padding:0!important;min-width:56px;text-decoration:none!important;box-shadow:none!important}.znav [hidden]{display:none!important}.znav svg{width:22px;height:22px}.znav .on{color:#e0b040!important}body{padding-bottom:110px!important}</style>
+</head><body><main>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><a href="__START__" id="zur" class="zurapp" aria-label="Zur App"><img src="__LOGO__" alt="" onerror="this.remove()"><span>Zur App</span></a><span id="zurM" class="s" hidden>👇 Unten bei einem Vermieter „Ansehen“ tippen, dann öffnet sich die App.</span><button class="g" id="abm" style="margin-top:0">Abmelden</button></div>
 <h1>Zugänge</h1>
 <div class="k" id="idk" hidden><h2>💡 Ideen der Vermieter</h2><div class="s">Was deine Vermieter einsprechen oder schreiben. Du entscheidest: einbauen oder nicht. Was du einbauen willst, gibst du im Chat an Claude weiter.</div><div id="idl">…</div></div>
 <div id="master" hidden>
@@ -59,7 +60,8 @@ const msg=(id,t,ok)=>{const e=document.getElementById(id);e.className="m "+(ok?"
 let ich;
 async function frei(){const l=await api("ohnezugang");const s=document.getElementById("nu");s.innerHTML='<option value="">– neue Person –</option>'+l.map(p=>`<option value="${esc(p.id)}" data-r="${esc(p.rolle)}">${esc(p.name)}${p.art?" · "+esc(p.art):""}</option>`).join("");document.getElementById("uw").hidden=!l.length}
 async function sich(){const s=await api("sicherung");document.getElementById("si").innerHTML=`Automatisch ${s.zeiten.length===24?"jede Stunde":s.zeiten.length+"× täglich ("+s.zeiten.map(z=>z+" Uhr").join(", ")+")"} · alle Sicherungen ${s.tage} Tage, danach 1 pro Tag für immer · Belege & Fotos werden nie gelöscht · ${s.anzahl} Sicherungen vorhanden${s.kopie?" · zusätzliche Kopie außerhalb: an":" · zusätzliche Kopie außerhalb: <b>aus</b>"}<br>Neueste: ${esc(s.neueste[0]||"–")}`}
-async function master(){const l=await api("mandanten");document.getElementById("mak").innerHTML=ich.gewaehlt?`Du siehst gerade: <b>${esc(ich.mandantName)}</b>`:"Du bist in der Master-Übersicht. Wähle einen Vermieter, um seine App zu sehen.";mx.hidden=!ich.gewaehlt;
+function znVm(){var v=document.getElementById("znVm");if(v)v.hidden=false}
+async function master(){znVm();const l=await api("mandanten");document.getElementById("mak").innerHTML=ich.gewaehlt?`Du siehst gerade: <b>${esc(ich.mandantName)}</b>`:"Du bist in der Master-Übersicht. Wähle einen Vermieter, um seine App zu sehen.";mx.hidden=!ich.gewaehlt;
  document.getElementById("ml").innerHTML=l.map(m=>`<div class="z"><div><b>${esc(m.name)}</b><div class="s">${esc(m.inhaber.join(", ")||"noch kein Inhaber")} · ${m.zugaenge} Zugänge · ${m.eintraege} Einträge</div></div><div><button class="g" data-mr="${esc(m.id)}" data-mnm="${esc(m.name)}">Umbenennen</button> <button data-mw="${esc(m.id)}">Ansehen</button></div></div>`).join("")}
 function chefUI(){return !!(ich&&(ich.master||ich.chef))}
 async function ideen(){const l=await api("ideen");const S={neu:"neu",einbauen:"✓ einbauen",nein:"✗ nein",erledigt:"✓ eingebaut"};
@@ -71,7 +73,7 @@ nu.onchange=()=>{const o=nu.selectedOptions[0];if(o&&o.dataset.r)nr.value=o.data
  if(chefUI()){document.getElementById("idk").hidden=false;ideen()}
  if(ich.master){document.getElementById("master").hidden=false;master()}
  if(ich.rolle==="owner"){document.getElementById("chef").hidden=false;liste();if(ich.master&&ich.gewaehlt)document.querySelector("#chef h2").textContent="Neuer Zugang für "+ich.mandantName}
- if(ich.rolle==="master"){zur.textContent="← zur App (mein Vermieter-Profil)"}})();
+ })();
 abm.onclick=async()=>{try{await api("logout",{method:"POST"})}catch(e){}location.href="/anmelden"};
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
   try{
@@ -93,4 +95,5 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
     if(b.id==="sd"){location.href="/api/sicherung/herunterladen"}
     if(b.id==="pb"){await api("passwort",{method:"POST",body:JSON.stringify({alt:pa.value,neu:pn.value})});msg("pm","Passwort geändert",1);pa.value=pn.value=""}
   }catch(x){if(x)(b.id==="pb"?msg("pm",x.message):b.id==="nb"?msg("nm",x.message):b.id==="mb"?msg("mm",x.message):b.id==="ib"?msg("im",x.message):b.id==="sj"?msg("sm",x.message):alert(x.message))}});
-</script></body></html>
+</script><nav class="znav" aria-label="Menü"><a href="__START__"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/></svg>App</a><a href="#" class="on" onclick="scrollTo({top:0,behavior:'smooth'});return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 15c3 0 5 2 5 5"/></svg>Zugänge</a><a href="#" id="znVm" hidden onclick="var e=document.getElementById('ml');if(e)e.closest('.k').scrollIntoView({behavior:'smooth'});return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/></svg>Vermieter</a><button type="button" onclick="document.getElementById('abm').click()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h11"/></svg>Abmelden</button></nav>
+</body></html>

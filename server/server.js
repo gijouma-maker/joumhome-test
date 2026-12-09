@@ -693,7 +693,7 @@ const server = http.createServer(async (req, res) => {
     });
     if (url.pathname === "/zugaenge") return fs.readFile(path.join(HIER, "zugaenge.html"), "utf8", (e, html) => {
       if (e) { res.writeHead(404); return res.end(); }
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }); res.end(html.replace(/<\/head>/i, stilCss() + "</head>"));
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }); res.end(html.replace(/__START__/g, APP.start || "/").replace(/__LOGO__/g, APP.logo || "/icon-192.png").replace(/<\/head>/i, stilCss() + "</head>"));
     });
     let rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
     if (rel === "" || rel.endsWith("/")) rel += "index.html";

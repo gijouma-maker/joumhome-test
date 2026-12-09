@@ -593,6 +593,10 @@ const st = {
   role:"master", myId:null, user:null, objekt:null, mieter:null, lang:(()=>{try{return localStorage.getItem("hv_lang")||"de"}catch(e){return "de"}})(), dict:null, year:String(new Date().getFullYear()), fObj:"", kwObj:"", q:""
 };
 
+/* Ansicht merken: Handy/Claude-App laden die Seite beim Zurückkehren oft neu – dann geht es genau dort weiter, wo man war */
+try{ const a=JSON.parse(sessionStorage.getItem("jh_ansicht")||localStorage.getItem("jh_ansicht")||"null"); if(a&&Date.now()-a.t<6*3600e3){ ["tab","objekt","mieter","osub"].forEach(k=>{ if(a[k]!=null) st[k]=a[k]; }); if(a.sub) Object.assign(st.sub,a.sub); st.__scrollY=a.y||0; } }catch(e){}
+function ansichtMerken(){ try{ const a=JSON.stringify({t:Date.now(),tab:st.tab,sub:st.sub,objekt:st.objekt,mieter:st.mieter,osub:st.osub||null,y:Math.round(window.scrollY)}); sessionStorage.setItem("jh_ansicht",a); localStorage.setItem("jh_ansicht",a); }catch(e){} }
+addEventListener("pagehide",ansichtMerken); document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") ansichtMerken(); });
 /* ---------- Helfer ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -3970,6 +3974,8 @@ function render(){
   else if(TN) h={start:vMStart,haeuser:vMNachr,tickets:vMTickets,gemein:vMGemein}[st.tab]();
   else h={start:vStart,haeuser:vHaeuser,geld:vGeld,tickets:vTickets,gemein:vGemein,mehr:vMehr,hw:()=>hat("hw")?vHw():lockView("hw")}[st.tab]();
   const main=$("#main"); const y=window.scrollY; main.innerHTML=h; markLocks(main); window.scrollTo(0,y);
+  if(st.loaded&&st.__scrollY!=null){ const sy=st.__scrollY; st.__scrollY=null; setTimeout(()=>window.scrollTo(0,sy),60); }
+  if(st.loaded) ansichtMerken();
   updBadges(); if(isAdmin()&&!st.preview) syncPortals();
   const q=$("#qMieter"); if(q){ q.oninput=()=>{ st.q=q.value; const pos=q.selectionStart; render(); const n=$("#qMieter"); n.focus(); n.setSelectionRange(pos,pos); }; }
 }

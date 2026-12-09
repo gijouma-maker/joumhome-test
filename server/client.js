@@ -181,7 +181,7 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
       "<div style='display:flex;flex-wrap:wrap;gap:8px'>" +
       (ich.master ? "<a href='/zugaenge' style='" + k + "'>Vermieter wechseln</a>" : "") +
       "<a href='/zugaenge' style='" + k + "'>" + (ich.rolle === "owner" ? "Zugänge verwalten" : "Passwort ändern") + "</a>" +
-      ((ich.rolle === "owner" || ich.master) ? "<button type='button' onclick='JH.idee()' style='" + k + "'>💡 Idee einreichen</button>" : "") +
+      ((ich.rolle === "owner" || ich.master) ? "<button type='button' onclick='JH.wunsch()' style='" + k + "'>💡 Wunsch oder Problem</button>" : "") +
       "<button type='button' onclick='JH.abmelden()' style='" + k + "'>Abmelden</button></div>" + (ich.claude ? "<div style='font-size:13px;opacity:.75'>✓ Claude ist für dich freigeschaltet</div>" : "") +
       (!ich.ki && !ich.ohneKi && ich.rolle === "owner" ? "<div style='color:#FBBF24;font-size:13px'>KI aus – siehe ANLEITUNG.md</div>" : "") + stimmeHtml() + "</div>";
   }
@@ -214,13 +214,52 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     document.body.appendChild(p);
     setTimeout(function () { document.addEventListener("click", function zu(ev) { if (!p.contains(ev.target) && ev.target !== anker) { p.remove(); document.removeEventListener("click", zu, true); } }, true); }, 0);
   }
+  /* Warum geht die KI nicht? Klartext statt fehlendem Knopf */
+  async function kiCheck(still) {
+    var t;
+    try { var o = await api("kistatus");
+      if (o.art === "aus") t = "Die KI ist auf dem Server ausgeschaltet (WN_KI=aus in der .env auf dem Lenovo).";
+      else if (o.art === "anthropic" && !o.schluessel) t = "Claude ist eingestellt, aber kein Schlüssel in der .env auf dem Lenovo.";
+      else if (o.ollama === false) t = "Die eigene KI auf dem Lenovo antwortet nicht. Ist der Lenovo an und läuft Ollama? (Ollama-Symbol unten rechts in der Taskleiste – sonst Lenovo neu starten.)";
+      else if (o.ollama && o.modell && o.modelle.indexOf(o.modell) < 0 && !o.modelle.some(function (m) { return m.indexOf(o.modell.split(":")[0]) === 0; })) t = "Das KI-Modell " + o.modell + " fehlt auf dem Lenovo. Dort in PowerShell: ollama pull " + o.modell;
+      else t = "Die KI ist bereit" + (o.claude ? " (mit Claude)" : " (eigene KI auf dem Lenovo)") + ".";
+    } catch (e) { t = "Der Server ist gerade nicht erreichbar – ist der Lenovo an und mit dem Internet verbunden?"; }
+    if (!still) { try { alert(t); } catch (e) {} }
+    return t;
+  }
+  /* Wunsch oder Problem melden – mit Auswahl, Text und Diktat */
+  function wunsch(art) {
+    var bg = document.createElement("div");
+    bg.style.cssText = "position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center";
+    bg.innerHTML = "<div style='all:initial;font:15px/1.45 system-ui,sans-serif;background:#161616;color:#eee;width:100%;max-width:560px;border-radius:22px 22px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));box-sizing:border-box'>" +
+      "<div style='font-weight:700;font-size:18px;margin-bottom:10px'>💡 Wunsch oder Problem</div>" +
+      "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px'><button data-a='idee' style='all:unset;cursor:pointer;padding:9px 14px;border-radius:999px;border:1px solid #444'>Ich möchte gern …</button><button data-a='problem' style='all:unset;cursor:pointer;padding:9px 14px;border-radius:999px;border:1px solid #444'>Etwas geht nicht</button></div>" +
+      "<textarea id='wuT' rows='5' placeholder='Beschreibe kurz, was du möchtest oder was nicht geht …' style='all:unset;display:block;width:100%;box-sizing:border-box;min-height:110px;padding:12px;border-radius:12px;background:#0d0d0d;border:1px solid #333;white-space:pre-wrap'></textarea>" +
+      "<div id='wuI' style='font-size:13px;color:#aaa;margin-top:8px'></div>" +
+      "<div style='display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:12px'><button data-a='mic' aria-label='Sprechen' style='all:unset;cursor:pointer;padding:10px 12px;border-radius:999px;border:1px solid #444;margin-right:auto'>🎤</button><button data-a='zu' style='all:unset;cursor:pointer;padding:10px 14px;border-radius:999px;border:1px solid #444'>Abbrechen</button><button data-a='los' style='all:unset;cursor:pointer;padding:10px 16px;border-radius:999px;background:#e0b040;color:#111;font-weight:700'>Senden</button></div></div>";
+    document.body.appendChild(bg);
+    var typ = art || "idee", ta = bg.querySelector("#wuT"), info = bg.querySelector("#wuI");
+    function mark() { bg.querySelectorAll("[data-a=idee],[data-a=problem]").forEach(function (b) { var on = b.getAttribute("data-a") === typ; b.style.background = on ? "#e0b040" : "transparent"; b.style.color = on ? "#111" : "#eee"; }); info.textContent = typ === "problem" ? "Ich prüfe gleich mit, ob die KI und der Server erreichbar sind, und hänge das an." : "Landet in der Ideen-Liste beim Master – dort entscheidest du: einbauen oder nicht."; }
+    mark(); setTimeout(function () { ta.focus(); }, 50);
+    bg.addEventListener("click", async function (e) {
+      var b = e.target.closest ? e.target.closest("[data-a]") : null; if (e.target === bg) return bg.remove(); if (!b) return;
+      var a = b.getAttribute("data-a");
+      if (a === "idee" || a === "problem") { typ = a; mark(); }
+      if (a === "zu") bg.remove();
+      if (a === "mic") { var SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) { info.textContent = "Sprechen geht in diesem Browser nicht – bitte tippen."; return; } var r = new SR(); r.lang = "de-DE"; r.interimResults = false; info.textContent = "Ich höre zu …"; r.onresult = function (ev) { ta.value = (ta.value ? ta.value + " " : "") + ev.results[0][0].transcript; info.textContent = ""; }; r.onerror = function () { info.textContent = "Nicht verstanden – bitte nochmal."; }; r.start(); }
+      if (a === "los") { var t = ta.value.trim(); if (!t) { info.textContent = "Bitte kurz beschreiben."; return; } b.textContent = "…";
+        if (typ === "problem") { var k = await kiCheck(true); t = "[Problem] " + t + "\n(App: " + location.host + location.pathname + " · KI-Check: " + k + ")"; }
+        try { await api("ideen", { method: "POST", body: JSON.stringify({ text: t }) }); bg.remove(); try { alert(typ === "problem" ? "Danke! Das Problem ist gemeldet." : "Danke! Dein Wunsch ist beim Master angekommen."); } catch (x) {} }
+        catch (x) { info.textContent = x.message || "Ging nicht"; b.textContent = "Senden"; } }
+    });
+  }
   async function idee(text) {
-    if (!text) { text = prompt("Deine Idee für die App (wird an den Master geschickt):"); if (!text) return false; }
+    if (!text) { wunsch("idee"); return true; }
     try { await api("ideen", { method: "POST", body: JSON.stringify({ text: String(text) }) }); try { alert("Danke! Deine Idee ist beim Master angekommen."); } catch (e) {} return true; }
     catch (e) { alert(e.message || "Ging nicht"); return false; }
   }
   window.JH = {
-    kontoPanel: kontoPanel, stimme: stimme, idee: idee,
+    kontoPanel: kontoPanel, stimme: stimme, idee: idee, wunsch: wunsch, kiCheck: kiCheck,
     ideeStill: function (t) { return api("ideen", { method: "POST", body: JSON.stringify({ text: String(t || "") }) }).then(function () { return true; }); },
     server: true,
     abmelden: async function () { try { await api("logout", { method: "POST" }); } catch (x) {} zurAnmeldung(); },
@@ -236,7 +275,7 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
         "<div class='row' style='flex-wrap:wrap;gap:8px'>" +
         (ich.master ? knopf("/zugaenge", "Vermieter wechseln") : "") +
         (ich.rolle === "owner" ? knopf("/zugaenge", "Zugänge verwalten") : knopf("/zugaenge", "Passwort ändern")) +
-        ((ich.rolle === "owner" || ich.master) ? "<button class='btn' onclick='JH.idee()'>💡 Idee einreichen</button>" : "") +
+        ((ich.rolle === "owner" || ich.master) ? "<button class='btn' onclick='JH.wunsch()'>💡 Wunsch oder Problem</button>" : "") +
         "<button class='btn ghost' data-act='jhLogout'>Abmelden</button></div>" + (ich.claude ? "<div class='small'>✓ Claude ist für dich freigeschaltet</div>" : "") +
         (!ich.ki && !ich.ohneKi && ich.rolle === "owner" ? "<div class='small' style='color:#FBBF24'>KI aus – siehe ANLEITUNG.md</div>" : "") + "</section>";
     },

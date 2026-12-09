@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS mandanten(id TEXT PRIMARY KEY, name TEXT, angelegt TE
 /* Mandanten: mehrere Vermieter auf einem Server, jeder sieht nur seine eigenen Daten.
    ''  = erster Vermieter (bestehende Daten bleiben unverändert). Andere: Sammlung "m_xxx~objekte" usw.
    Rolle "master": eigener Zugang, sieht die Liste aller Vermieter und kann sich in jeden hineinschalten. */
-for (const sql of ["ALTER TABLE nutzer ADD COLUMN claude INTEGER DEFAULT 0", "ALTER TABLE nutzer ADD COLUMN stamm TEXT", "CREATE TABLE IF NOT EXISTS ideen(id TEXT PRIMARY KEY, uid TEXT, name TEXT, mandant TEXT, app TEXT, text TEXT, roh TEXT, datum TEXT, status TEXT DEFAULT 'neu')", "ALTER TABLE nutzer ADD COLUMN mandant TEXT DEFAULT ''", "ALTER TABLE sitzungen ADD COLUMN mandant TEXT", "ALTER TABLE dateien ADD COLUMN mandant TEXT DEFAULT ''"]) { try { db.exec(sql); } catch (e) {} }
+for (const sql of ["ALTER TABLE nutzer ADD COLUMN claude INTEGER DEFAULT 0", "ALTER TABLE nutzer ADD COLUMN stamm TEXT", "ALTER TABLE nutzer ADD COLUMN mastermit INTEGER DEFAULT 0", "CREATE TABLE IF NOT EXISTS ideen(id TEXT PRIMARY KEY, uid TEXT, name TEXT, mandant TEXT, app TEXT, text TEXT, roh TEXT, datum TEXT, status TEXT DEFAULT 'neu')", "ALTER TABLE nutzer ADD COLUMN mandant TEXT DEFAULT ''", "ALTER TABLE sitzungen ADD COLUMN mandant TEXT", "ALTER TABLE dateien ADD COLUMN mandant TEXT DEFAULT ''"]) { try { db.exec(sql); } catch (e) {} }
 const MC = (m, col) => (m ? m + "~" + col : col);
 const Q = {
   docGet: db.prepare("SELECT data FROM docs WHERE col=? AND id=?"),
@@ -129,7 +129,7 @@ const Q = {
   nGet: db.prepare("SELECT * FROM nutzer WHERE id=?"),
   nLogin: db.prepare("SELECT * FROM nutzer WHERE login=?"),
   nAll: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt,IFNULL(mandant,'') mandant,IFNULL(claude,0) claude FROM nutzer ORDER BY angelegt"),
-  nAllM: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt,IFNULL(mandant,'') mandant,IFNULL(claude,0) claude FROM nutzer WHERE IFNULL(mandant,'')=? AND rolle<>'master' ORDER BY angelegt"),
+  nAllM: db.prepare("SELECT id,login,name,rolle,aktiv,angelegt,IFNULL(mandant,'') mandant,IFNULL(claude,0) claude, IFNULL(mastermit,0) mastermit FROM nutzer WHERE IFNULL(mandant,'')=? AND rolle<>'master' ORDER BY angelegt"),
   nNewM: db.prepare("INSERT INTO nutzer(id,login,name,rolle,hash,aktiv,angelegt,mandant) VALUES(?,?,?,?,?,1,?,?)"),
   mAll: db.prepare("SELECT * FROM mandanten ORDER BY angelegt"),
   mGet: db.prepare("SELECT * FROM mandanten WHERE id=?"),
@@ -186,6 +186,10 @@ function nutzerAus(req) {
   if (u.rolle === "master") { // Master: ohne Auswahl nur Übersicht, mit Auswahl wie der Vermieter dieses Mandanten
     const m = s.mandant == null ? null : String(s.mandant);
     return { id: u.id, name: u.name, rolle: m === null ? "master" : "owner", master: true, m: m ?? "", gewaehlt: m !== null, login: u.login, token: t };
+  }
+  if (APP.mandanten && u.mastermit && normRolle(u.rolle) === "owner") { // Vermieter mit Master-Rechten: ein Zugang für beides
+    const ueb = s.mandant === "*", m = s.mandant == null ? (u.mandant || "") : ueb ? "" : String(s.mandant);
+    return { id: u.id, name: u.name, rolle: ueb ? "master" : "owner", master: true, m, gewaehlt: !ueb, login: u.login, token: t, eigen: u.mandant || "" };
   }
   return { id: u.id, name: u.name, rolle: normRolle(u.rolle), master: false, m: u.mandant || "", login: u.login, token: t };
 }
@@ -373,7 +377,7 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? null) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   if (p[0] === "suche" && req.method === "POST") { // Personen suchen (zum Verbinden in der App)
     if (!istTeam(u)) return json(res, 403, { fehler: "Keine Berechtigung." });
     const q = String((await bodyJson(req, 1e5)).q || "").trim().toLowerCase();
@@ -417,6 +421,7 @@ async function api(req, res, url) {
     if (req.method === "PATCH" && p[1]) {
       const d = await bodyJson(req, 1e5); const n = Q.nGet.get(p[1]); if (!n) return json(res, 404, { fehler: "Unbekannt." });
       if (n.rolle === "master" && !u.master) return json(res, 403, { fehler: "Den Master-Zugang kann nur der Master selbst ändern." });
+      if (typeof d.mastermit === "boolean") { if (!u.master || !APP.mandanten) return json(res, 403, { fehler: "Master-Rechte vergibt nur der Master." }); if (normRolle(n.rolle) !== "owner") return json(res, 400, { fehler: "Master-Rechte gibt es nur für Vermieter." }); if (!d.mastermit && n.id === u.id) return json(res, 400, { fehler: "Eigene Master-Rechte bitte über einen anderen Master-Zugang entfernen." }); db.prepare("UPDATE nutzer SET mastermit=? WHERE id=?").run(d.mastermit ? 1 : 0, n.id); }
       if (n.rolle === "master" ? !darfMaster : (n.mandant || "") !== u.m) return json(res, 403, { fehler: "Keine Berechtigung." });
       if (p[1] === u.id && (d.aktiv === false || (d.rolle && d.rolle !== "owner"))) return json(res, 400, { fehler: "Den eigenen Inhaber-Zugang kann man nicht sperren." });
       if (d.name) db.prepare("UPDATE nutzer SET name=? WHERE id=?").run(String(d.name).trim(), p[1]);
@@ -547,7 +552,7 @@ async function api(req, res, url) {
     if (p[0] === "mandant-wahl" && req.method === "POST") {
       const d = await bodyJson(req, 1e4); const id = d.id === null || d.id === undefined ? null : String(d.id);
       if (id !== null && id !== "" && !Q.mGet.get(id)) return json(res, 404, { fehler: "Unbekannter Vermieter." });
-      db.prepare("UPDATE sitzungen SET mandant=? WHERE token=?").run(id, u.token);
+      db.prepare("UPDATE sitzungen SET mandant=? WHERE token=?").run(id === null && u.eigen !== undefined ? "*" : id, u.token); // Vermieter+Master: Übersicht = "*"
       if (id !== null && d.stamm !== false) db.prepare("UPDATE nutzer SET stamm=? WHERE id=?").run(id, u.id); // zuletzt gewählter Vermieter = Startprofil
       return json(res, 200, { ok: true, start: id === null ? "/zugaenge" : APP.start });
     }
@@ -595,6 +600,12 @@ async function api(req, res, url) {
     if (req.method === "GET") return json(res, 200, db.prepare("SELECT i.*, IFNULL(m.name,'') vermieter FROM ideen i LEFT JOIN mandanten m ON m.id=i.mandant ORDER BY datum DESC LIMIT 300").all());
     if (req.method === "PATCH" && p[1]) { const d = await bodyJson(req, 1e4); const st = ["neu", "einbauen", "nein", "erledigt"].includes(d.status) ? d.status : null;
       if (st) db.prepare("UPDATE ideen SET status=? WHERE id=?").run(st, p[1]); return json(res, 200, { ok: true }); }
+  }
+  /* KI-Check: warum ist die KI nicht da? (für den Hinweis in der App) */
+  if (p[0] === "kistatus" && req.method === "GET") {
+    const o = { art: CFG.kiArt, an: kiAn(), claude: darfClaude(u), schluessel: !!CFG.kiKey, ollama: null, modelle: [], modell: CFG.ollamaModell || null };
+    if (CFG.kiArt !== "aus" && CFG.ollamaUrl) { try { const r = await fetch(CFG.ollamaUrl + "/api/tags", { signal: AbortSignal.timeout(2500) }); const j = await r.json(); o.ollama = r.ok; o.modelle = (j.models || []).map(m => m.name); } catch (e) { o.ollama = false; } }
+    return json(res, 200, o);
   }
   if (p[0] === "ki" && req.method === "POST") {
     const d = await bodyJson(req, 30e6);

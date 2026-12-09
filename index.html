@@ -648,6 +648,7 @@ function openFuncs(){
   ${typeof fixRow==="function"?fixRow():""}
   ${typeof gerRow==="function"?gerRow():""}
   ${typeof lernRow==="function"?lernRow():""}
+  ${window.JH&&window.JH.wunsch&&isAdmin()&&!isTenant()?`<div class="fn-group"><button class="fn-row" onclick="JH.wunsch()"><span class="tx"><b>💡 Wunsch oder Problem melden</b><small>Was soll die App noch können – oder was geht nicht?</small></span><span aria-hidden="true">›</span></button></div>`:""}
   <div class="fn-lab">Anzeige</div>
   <div class="fn-group">
     <button class="fn-row" data-act="toggleBig" aria-pressed="${!!st.big}"><span class="tx"><b>Größere Schrift</b><small>Alles etwas größer lesen</small></span><span class="sw" aria-hidden="true"></span></button>
@@ -3881,7 +3882,7 @@ const MTITLES={start:["JoumHome","Meine Wohnung"],haeuser:["Nachrichten","Mit de
 function render(){
   const navEl=document.querySelector("nav.tabs");
   if(isHw()&&st.loaded){ $("#sbar").classList.add("hide"); document.body.classList.remove("hasS"); navEl.classList.add("hide"); $("[data-act=settings]").classList.add("hide"); $("#kiFab").classList.add("hide"); $("#title").textContent="JoumHome"; $("#subtitle").textContent=tr("Handwerker")+" · "+tr("Meine Aufträge"); const main=$("#main"), y=window.scrollY; main.innerHTML=vHwApp(); window.scrollTo(0,y); return; }
-  navEl.classList.remove("hide"); if(st.sample) $("#kiFab").classList.remove("hide");
+  navEl.classList.remove("hide"); if(st.sample||(window.JH&&window.JH.server)) $("#kiFab").classList.remove("hide");
   { const sOn=st.loaded&&isAdmin()&&!isTenant(); $("#sbar").classList.toggle("hide",!sOn); document.body.classList.toggle("hasS",sOn); }
   document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab===st.tab?"page":"false"));
   const TN=isTenant();
@@ -3932,7 +3933,7 @@ const ACT={
   vtrDel:async d=>{ if(!await ask("Diesen Vertrag endgültig löschen?")) return; await st.db.collection("vertraege").doc(d.id).delete(); closeSheet(); toast("Gelöscht"); },
   speed:()=>runSpeed(), speedSave:()=>saveSpeed(),
   speedDetails:()=>{ openSheet(`<div class="spread"><h2>Speedtest</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>${speedCard()}`); },
-  chat:()=>openChat(), chatSend:()=>sendChat(), chatChip:d=>{ const t=$("#chatTxt"); if(t){ t.value=d.q; sendChat(); } }, chatSpk:()=>{ st.chatSpeak=!st.chatSpeak; try{localStorage.setItem("hv_chatspk",st.chatSpeak?"1":"0")}catch(e){} const b=$("#chatSpkBtn"); if(b) b.classList.toggle("on",st.chatSpeak); if(!st.chatSpeak&&st.tts) st.tts.stop().catch(()=>{}); },
+  chat:()=>{ if(!st.sample&&window.JH&&window.JH.kiCheck) return window.JH.kiCheck(); openChat(); }, chatSend:()=>sendChat(), chatChip:d=>{ const t=$("#chatTxt"); if(t){ t.value=d.q; sendChat(); } }, chatSpk:()=>{ st.chatSpeak=!st.chatSpeak; try{localStorage.setItem("hv_chatspk",st.chatSpeak?"1":"0")}catch(e){} const b=$("#chatSpkBtn"); if(b) b.classList.toggle("on",st.chatSpeak); if(!st.chatSpeak&&st.tts) st.tts.stop().catch(()=>{}); },
   chatClear:()=>{ st.chat=[]; openChat(); },
   medienAdd:d=>openMedienAdd(d.o||st.objekt),
   medienOpen:d=>openMedien(d.id),
@@ -5500,7 +5501,7 @@ fetch("logo-mark-dark.png?v=3").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDat
   if(!C||!C.use){ if(window.__webTts){ st.tts=window.__webTts; $("#ttsBtn").classList.remove("hide"); } st.noDb=true; render(); return; }
   const [db,assets,sample,dl,dict]=await Promise.all([C.use("db"),C.use("assets").catch(()=>null),C.use("sample").catch(()=>null),C.use("downloads").catch(()=>null),C.use("dictation").catch(()=>null)]);
   st.assets=assets; st.sample=sample; st.dl=dl; st.dict=dict||window.__webDict||null; if(st.dict) initDict(st.dict);
-  $("#kiFab").classList.toggle("hide",!sample);
+  $("#kiFab").classList.toggle("hide",!sample&&!(window.JH&&window.JH.server)); // eigener Server: Knopf immer zeigen, sonst erklärt er, warum die KI fehlt
   st.tts=await C.use("tts").catch(()=>null); if(!st.tts&&window.__webTts) st.tts=window.__webTts; $("#ttsBtn").classList.toggle("hide",!st.tts); $("#ttsBtn").classList.toggle("on",!!st.speakHints);
   const user=await C.use("user").catch(()=>null); st.user=user;
   if(user){ const [own,ed,id]=await Promise.all([user.isOwner(),user.canEdit(),user.id()]); st.myId=id; st.role=own?"master":(ed?"admin":"mitarbeiter"); }

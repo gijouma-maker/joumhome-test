@@ -1255,7 +1255,7 @@ function tick(){const d=new Date();const h=d.getHours();$('#greet').textContent=
 // ===== Neuer Aufbau: Navigation, Anzeigen, Suche, KI & Sprache, Kamera =====
 const VIEWS=['haus','raeume','kamera','szenen','mehr'];
 let VIEW='haus';
-function nav(v){VIEW=v;VIEWS.forEach(x=>$('#v-'+x).hidden=x!==v);document.querySelectorAll('.bnav button').forEach(b=>{if(b.dataset.nav===v)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});window.scrollTo(0,0);if(v==='kamera')camRender();if(v==='heizung')hzRender()}
+function nav(v){if(VIEW!==v&&!window.__navPop){try{history.pushState({jl:1,v},'')}catch(e){}}VIEW=v;window.__view=v;VIEWS.forEach(x=>$('#v-'+x).hidden=x!==v);document.querySelectorAll('.bnav button').forEach(b=>{if(b.dataset.nav===v)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});window.scrollTo(0,0);if(v==='kamera')camRender();if(v==='heizung')hzRender()}
 const SHORT={kg:'Keller',eg:'EG',og:'OG',dg:'DG',sb:'Spitzboden',garten:'Garten'};
 function floorUi(){document.querySelectorAll('#floorSeg button').forEach(b=>{if(SHORT[b.dataset.floor]&&b.textContent!==SHORT[b.dataset.floor])b.textContent=SHORT[b.dataset.floor]});
  $('#rFloor').textContent=fName(CUR);dateLine()}
@@ -2023,6 +2023,25 @@ favRender();renderTiles();
 setTimeout(()=>{const sp=$('#splash');if(sp){sp.classList.add('hide');setTimeout(()=>sp.remove(),600)}},1300);
 dateLine();heatRender();apStartRender();scStartRender();
 }
+
+/* Zurück-Taste (Android) / Wischen (iPhone): erst Fenster schließen, dann vorherige Ansicht – statt App zu schließen */
+(function(){
+  let ign=0,offen=0;
+  const sichtbar=el=>el&&el.isConnected&&!el.hidden&&getComputedStyle(el).display!=='none';
+  const liste=()=>[...document.querySelectorAll('.ov')].filter(sichtbar).concat([...document.querySelectorAll('.sheet-bg')].filter(sichtbar));
+  try{history.replaceState({jl:1,v:window.__view||'haus'},'')}catch(e){}
+  const pruef=()=>{const n=liste().length;
+    if(n>offen){for(let i=offen;i<n;i++){try{history.pushState({jl:1,v:window.__view||'haus',ov:1},'')}catch(e){}}}
+    else if(n<offen&&!window.__ovPop){for(let i=n;i<offen;i++){if(history.state&&history.state.ov){ign++;try{history.back()}catch(e){ign--}}}}
+    offen=n};
+  new MutationObserver(()=>setTimeout(pruef,0)).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','style','class']});
+  addEventListener('popstate',e=>{if(ign){ign--;return}
+    const l=liste();if(l.length){const top=l[l.length-1];window.__ovPop=true;
+      try{if(top.classList.contains('ov')){const c=top.querySelector('[data-close]');if(c)c.click();else top.hidden=true}
+        else{top.dispatchEvent(new MouseEvent('click',{bubbles:true}));if(top.isConnected&&sichtbar(top))top.remove()}}
+      finally{setTimeout(()=>{offen=liste().length;window.__ovPop=false},0)}return}
+    const v=e.state&&e.state.v;if(v&&typeof nav==='function'){window.__navPop=true;try{nav(v)}finally{window.__navPop=false}}});
+})();
 </script>
 </body>
 </html>

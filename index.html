@@ -3002,8 +3002,22 @@ function initDict(d){
 
 /* ---------- Sheet / Dialoge ---------- */
 let F=null;
-function openSheet(html){ if(typeof hideTip==="function"&&!(st.speakHints&&st.tts)) hideTip(); $("#sheet").innerHTML=html; markLocks($("#sheet")); $("#bd").classList.add("open"); setTimeout(()=>{const f=$("#sheet").querySelector("input:not([type=file]):not([type=checkbox]),select,textarea"); if(f && matchMedia("(min-width:700px)").matches) f.focus();},50); }
-function closeSheet(){ if(st.tkOffen){ tkMarkSeen(st.tkOffen[0],st.tkOffen[1]); st.tkOffen=null; setTimeout(()=>{ try{ render(); }catch(e){} },0); } $("#bd").classList.remove("open"); $("#sheet").innerHTML=""; F=null; if(SCAN_RES){ const r=SCAN_RES; SCAN_RES=null; r(); } }
+function openSheet(html){ navSheetAuf(); if(typeof hideTip==="function"&&!(st.speakHints&&st.tts)) hideTip(); $("#sheet").innerHTML=html; markLocks($("#sheet")); $("#bd").classList.add("open"); setTimeout(()=>{const f=$("#sheet").querySelector("input:not([type=file]):not([type=checkbox]),select,textarea"); if(f && matchMedia("(min-width:700px)").matches) f.focus();},50); }
+/* Zurück-Taste (Android) / Wischen (iPhone): einen Schritt zurück statt App schließen */
+let NAV_LAST="", NAV_POP=false, NAV_IGN=0;
+const navKey=()=>JSON.stringify({t:st.tab,s:st.sub[st.tab]||null,o:st.objekt||null,m:st.mieter||null,os:st.objekt?(st.osub||null):null});
+function navPush(){ if(NAV_POP) return; const k=navKey(); if(k===NAV_LAST) return; const first=!NAV_LAST; NAV_LAST=k;
+  try{ if(first){ const heim=JSON.stringify({t:"start",s:null,o:null,m:null,os:null}); if(k!==heim){ history.replaceState({jh:1,k:heim},""); history.pushState({jh:1,k},""); } else history.replaceState({jh:1,k},""); }
+    else history.pushState({jh:1,k},""); }catch(e){} }
+function navSheetAuf(){ try{ if(!history.state?.sheet) history.pushState({jh:1,k:NAV_LAST,sheet:1},""); }catch(e){} }
+addEventListener("popstate",e=>{
+  if(NAV_IGN){ NAV_IGN--; return; }
+  if($("#bd")?.classList.contains("open")){ NAV_POP=true; try{ closeSheet(); }finally{ NAV_POP=false; } return; }
+  const k=e.state?.k; if(!k) return;
+  try{ const v=JSON.parse(k); st.tab=v.t; if(v.s!=null) st.sub[v.t]=v.s; st.objekt=v.o; st.mieter=v.m; if(v.os) st.osub=v.os; }catch(err){ return; }
+  NAV_LAST=k; NAV_POP=true; try{ render(); window.scrollTo(0,0); }finally{ NAV_POP=false; }
+});
+function closeSheet(){ if(!NAV_POP&&history.state?.sheet&&$("#bd")?.classList.contains("open")){ NAV_IGN++; try{ history.back(); }catch(e){ NAV_IGN--; } } if(st.tkOffen){ tkMarkSeen(st.tkOffen[0],st.tkOffen[1]); st.tkOffen=null; setTimeout(()=>{ try{ render(); }catch(e){} },0); } $("#bd").classList.remove("open"); $("#sheet").innerHTML=""; F=null; if(SCAN_RES){ const r=SCAN_RES; SCAN_RES=null; r(); } }
 $("#bd").addEventListener("click",e=>{ if(e.target.id==="bd") closeSheet(); });
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&$("#bd").classList.contains("open")) closeSheet(); });
 function ask(text,okLabel="Löschen"){
@@ -3976,7 +3990,7 @@ function render(){
   else h={start:vStart,haeuser:vHaeuser,geld:vGeld,tickets:vTickets,gemein:vGemein,mehr:vMehr,hw:()=>hat("hw")?vHw():lockView("hw")}[st.tab]();
   const main=$("#main"); const y=window.scrollY; main.innerHTML=h; markLocks(main); window.scrollTo(0,y);
   if(st.loaded&&st.__scrollY!=null){ const sy=st.__scrollY; st.__scrollY=null; setTimeout(()=>window.scrollTo(0,sy),60); }
-  if(st.loaded) ansichtMerken();
+  if(st.loaded){ ansichtMerken(); navPush(); }
   updBadges(); if(isAdmin()&&!st.preview) syncPortals();
   const q=$("#qMieter"); if(q){ q.oninput=()=>{ st.q=q.value; const pos=q.selectionStart; render(); const n=$("#qMieter"); n.focus(); n.setSelectionRange(pos,pos); }; }
 }

@@ -2042,8 +2042,8 @@ async function fixScan(oid){
     let img=null; if(f.type==="application/pdf"){ img=await pdfFirstPage(f); } else { img=(await docFix(f)).blob; img=await compress(img); }
     let v={}; if(img&&st.sample){ stEl.textContent="Claude liest die Kosten aus …"; const r=await aiJson(`Das Dokument ist eine Rechnung, ein Bescheid, ein Abschlagsplan oder ein Kreditvertrag zu laufenden Kosten eines Mietshauses in Deutschland. Antworte nur mit JSON:
 {"anbieter":"Firma/Behörde","kategorie":"genau einer aus ${JSON.stringify(FIXKAT)}","betrag":regelmäßiger Betrag in Euro als Zahl (Abschlag bzw. Rate, nicht Jahressumme, außer es gibt nur eine Jahressumme),"intervall":"genau einer aus ${JSON.stringify(Object.keys(FIXINT))}","seit":"YYYY-MM-DD oder null","bis":"YYYY-MM-DD oder null","umlage":true wenn nach Betriebskostenverordnung auf Mieter umlegbar (z. B. Wasser, Müll, Grundsteuer, Versicherung, Reinigung), sonst false,"notiz":"kurz, z. B. Vertrags- oder Kundennummer"}
-Bei einer Kreditrate: monatliche Rate (Zins + Tilgung).`,[img]); v=r.v||{}; if(r.err) toast(r.err); }
-    openFix(oid,null,{anbieter:v.anbieter||"",kategorie:FIXKAT.includes(v.kategorie)?v.kategorie:"Sonstiges",betrag:num(v.betrag),intervall:FIXINT[v.intervall]?v.intervall:"monatlich",seit:v.seit||"",bis:v.bis||"",umlage:!!v.umlage,notiz:v.notiz||""},f);
+Bei einer Kreditrate: monatliche Rate (Zins + Tilgung). Bei Kreditvertrag oder Tilgungsplan zusätzlich: "darlehen":Darlehensbetrag bzw. Restschuld zum Datum "seit" als Zahl,"zinssatz":Sollzins in Prozent pro Jahr als Zahl,"zinsbindung":Ende der Sollzinsbindung YYYY-MM-DD oder null.`,[img]); v=r.v||{}; if(r.err) toast(r.err); }
+    openFix(oid,null,{anbieter:v.anbieter||"",kategorie:FIXKAT.includes(v.kategorie)?v.kategorie:"Sonstiges",betrag:num(v.betrag),intervall:FIXINT[v.intervall]?v.intervall:"monatlich",seit:v.seit||"",bis:v.bis||"",umlage:!!v.umlage,notiz:v.notiz||"",darlehen:num(v.darlehen),zinssatz:num(v.zinssatz),zinsbindung:v.zinsbindung||""},f);
   };
   $("#fxCam").onchange=e=>go(e.target); $("#fxFile").onchange=e=>go(e.target);
 }
@@ -2058,15 +2058,21 @@ function openFix(oid,id,pre={},file=null){
    <div class="field"><label for="fx_i">Zeitraum</label><select id="fx_i">${Object.keys(FIXINT).map(k=>`<option value="${k}"${x.intervall===k?" selected":""}>${k}</option>`).join("")}</select></div>
    <div class="field"><label for="fx_s">Seit</label><input id="fx_s" type="date" value="${esc(x.seit||"")}"></div>
    <div class="field"><label for="fx_e">Bis (leer = laufend)</label><input id="fx_e" type="date" value="${esc(x.bis||"")}"></div>
+   <div class="field" data-kr><label for="fx_d">Darlehen / Restschuld €</label><input id="fx_d" type="number" step="any" inputmode="decimal" value="${x.darlehen==null?"":esc(x.darlehen)}" placeholder="zum Datum „Seit“"></div>
+   <div class="field" data-kr><label for="fx_z">Sollzins % p. a.</label><input id="fx_z" type="text" inputmode="decimal" value="${x.zinssatz==null?"":esc(String(x.zinssatz).replace(".",","))}" placeholder="z. B. 3,45"></div>
+   <div class="field full" data-kr><label for="fx_zb">Zinsbindung bis</label><input id="fx_zb" type="date" value="${esc(x.zinsbindung||"")}"></div>
+   <div class="small full" data-kr style="grid-column:1/-1">Mit Darlehen, Zins und Rate rechnet die App den Tilgungsplan selbst: Zinsen pro Jahr (für Steuer & Cashflow), Restschuld, Ende der Zinsbindung. Den ganzen Plan der Bank musst du nicht abfotografieren.</div>
    <div class="field chk full"><input type="checkbox" id="fx_u"${x.umlage?" checked":""}><label for="fx_u">Auf Mieter umlegbar (Nebenkosten)</label></div>
    <div class="field full"><label for="fx_n">Notiz</label><input id="fx_n" type="text" value="${esc(x.notiz||"")}"></div></div>
   ${x.dokAsset?`<a class="btn sm" href="${esc(assetUrl(x.dokAsset))}" target="_blank" rel="noopener">Dokument öffnen</a>`:""}
   <div class="small" id="fx_m"></div>
-  <div class="row end">${id?`<button class="btn danger" id="fxDel">Löschen</button>`:""}<button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="fxSave">Speichern</button></div>`);
+  <div class="row end">${id&&x.kategorie==="Kreditrate Bank"&&x.darlehen?`<button class="btn" data-act="kreditPlan" data-id="${esc(id)}">Tilgungsplan</button>`:""}${id?`<button class="btn danger" id="fxDel">Löschen</button>`:""}<button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="fxSave">Speichern</button></div>`);
   const upd=()=>{ const b=Number(String($("#fx_b").value).replace(",","."))||0; $("#fx_m").textContent=b?`= ${eur(b/(FIXINT[$("#fx_i").value]||1))} pro Monat`:""; }; $("#fx_b").oninput=upd; $("#fx_i").onchange=upd; upd();
+  const kr=()=>document.querySelectorAll("[data-kr]").forEach(e=>e.style.display=$("#fx_k").value==="Kreditrate Bank"?"":"none"); $("#fx_k").addEventListener("change",kr); kr();
   $("#fxSave").onclick=async()=>{ const betrag=Number(String($("#fx_b").value).replace(",",".")); if(!betrag){ toast("Bitte Betrag eintragen"); return; }
     const b=$("#fxSave"); b.disabled=true; b.textContent="Speichert …";
     try{ const doc={objektId:oid,kategorie:$("#fx_k").value,anbieter:$("#fx_a").value.trim(),betrag,intervall:$("#fx_i").value,seit:$("#fx_s").value,bis:$("#fx_e").value,umlage:$("#fx_u").checked,notiz:$("#fx_n").value.trim(),dokAsset:x.dokAsset||null};
+      if(doc.kategorie==="Kreditrate Bank"){ const dz=Number(String($("#fx_d").value).replace(/\./g,"").replace(",","."))||null, zs=Number(String($("#fx_z").value).replace(",","."))||null; doc.darlehen=dz; doc.zinssatz=zs; doc.zinsbindung=$("#fx_zb").value||""; if(dz&&zs&&!doc.seit){ toast("Bitte „Seit“ eintragen (Stand der Restschuld)"); b.disabled=false; b.textContent="Speichern"; return; } }
       if(file&&st.assets){ doc.dokAsset=(await st.assets.upload(file.type==="application/pdf"?file:await compress(file,2000))).id; }
       await st.db.collection("fixkosten").doc(id||("fix-"+Date.now().toString(36))).set(doc); closeSheet(); toast("Gespeichert"); }
     catch(e){ console.error(e); toast("Speichern fehlgeschlagen"); b.disabled=false; b.textContent="Speichern"; } };
@@ -2117,7 +2123,7 @@ function steuerCalc(oid,y,nur){
   }
   const as=list("ausgaben").filter(a=>a.objektId===oid&&String(a.datum||"").startsWith(y));
   const vm=as.filter(a=>!isMK(a)), k=sumB(vm), u=sumB(vm.filter(a=>a.umlage)), nu=k-u, er=sumB(as.filter(a=>isMK(a)&&a.erstattet));
-  const afa=afaJahr(b,y), zins=num(o?.kauf?.zinsen?.[y]), z=zins||0;
+  const afa=afaJahr(b,y), zinsM=num(o?.kauf?.zinsen?.[y]), zins=zinsM!=null?zinsM:(window.kreditZinsenJahr?kreditZinsenJahr(oid,y):null), z=zins||0;
   const abz=afa+z+nu, erg=ein+er-k-afa-z;
   if(nur) return {erg};
   const B=typeof ekBasis==="function"&&st.role==="master"?ekBasis(y):null;
@@ -2446,7 +2452,7 @@ function finAtt(y){
   if(!hat("afa")) return att;
   finObjs().forEach(o=>{ const g=grenze15(o.id); if(g&&g.aktiv&&g.r>=0.8) att.push({c:g.r>1?"bad":"warn",t:g.r>1?"15-%-Grenze überschritten":"15-%-Grenze fast erreicht",s:`${o.name} · ${eur(g.netto)} von ${eur(g.lim)} netto bis ${fmtDate(g.ende)}`,a:`<button class="btn sm" data-act="finHaus" data-o="${esc(o.id)}">Ansehen</button>`}); });
   const ok=finObjs().filter(o=>!o.kauf?.kaufpreis); if(ok.length) att.push({c:"neutral",t:`Kaufdaten fehlen bei ${ok.length} Haus${ok.length>1?"/Häusern":""}`,s:ok.map(o=>o.name).join(", ")+" – Kaufvertrag fotografieren, dann rechnet die App die Abschreibung.",a:hat("steuer")?`<button class="btn sm" data-act="scanKauf">Kaufvertrag scannen</button>`:`<button class="btn sm" data-act="kaufOpen" data-o="${esc(ok[0].id)}">Kaufdaten eintragen</button>`});
-  const nz=finObjs().filter(o=>o.kauf?.kaufpreis&&o.kauf?.zinsen?.[y]==null); if(nz.length) att.push({c:"neutral",t:`Kreditzinsen ${y} fehlen`,s:nz.map(o=>o.name).join(", "),a:nz.slice(0,3).map(o=>`<button class="btn sm" data-act="kaufZins" data-o="${esc(o.id)}" data-y="${esc(y)}">${esc(o.name)}</button>`).join("")});
+  const nz=finObjs().filter(o=>o.kauf?.kaufpreis&&o.kauf?.zinsen?.[y]==null&&!(window.kreditZinsenJahr&&kreditZinsenJahr(o.id,y)!=null)); if(window.kreditBindungen) kreditBindungen().forEach(({f,tage})=>att.push({c:tage<=90?"bad":"warn",t:`Zinsbindung endet ${tage<0?"– abgelaufen":"in "+tage+" Tagen"}: ${f.anbieter||"Kredit"}`,s:`${st.data.objekte[f.objektId]?.name||""} · ${fmtDate(f.zinsbindung)} – Anschlussfinanzierung rechtzeitig vergleichen`,a:`<button class="btn sm" data-act="kreditPlan" data-id="${esc(f.id)}">Tilgungsplan</button>`})); if(nz.length) att.push({c:"neutral",t:`Kreditzinsen ${y} fehlen`,s:nz.map(o=>o.name).join(", "),a:nz.slice(0,3).map(o=>`<button class="btn sm" data-act="kaufZins" data-o="${esc(o.id)}" data-y="${esc(y)}">${esc(o.name)}</button>`).join("")});
   if(st.role==="master"&&hat("steuer")&&!ekHat(y)) att.push({c:"neutral",t:`Einkommen ${y} fehlt`,s:"Gehaltsabrechnung oder Lohnsteuerbescheinigung hochladen – dann rechnet die App deine echte Steuer und Erstattung.",a:`<button class="btn sm" data-act="ekScan" data-p="ich">Hochladen</button>`});
   return att;
 }
@@ -5554,6 +5560,7 @@ fetch("logo-mark-dark.png?v=3").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDat
 <script src="qr.js"></script>
 <script src="erweiterungen.js"></script>
 <script src="beleg-lernen.js"></script>
+<script src="kredit.js"></script>
 <script src="joum-apps.js"></script>
 </body>
 </html>

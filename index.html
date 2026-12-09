@@ -2512,7 +2512,7 @@ function vFinHub(){
   let ein=0,aus=0,ges=0,cf=0; os.forEach(o=>{ const c=steuerCalc(o.id,y); ein+=c.ein; aus+=c.k; ges+=c.gespart; cf+=cashflow(o.id).plus; });
   const B=st.role==="master"?ekBasis(y):null; const att=finAtt(y);
   const istM=list("zahlungen").filter(z=>String(z.monat).startsWith(y)).reduce((s,z)=>s+(Number(z.bezahlt)||0),0);
-  const row=(sub,ic,t,s)=>`<button class="vrow" data-act="finSub" data-v="${sub}"><span class="tile">${ic}</span><span class="vt"><b>${esc(t)}</b><small class="vk">${s}</small></span><span class="chev">›</span></button>`;
+  const P=PROFI(); const row=(sub,ic,t,s,pf)=>pf&&!P?"":`<button class="vrow" data-act="finSub" data-v="${sub}"><span class="tile">${ic}</span><span class="vt"><b>${esc(t)}</b><small class="vk">${s}</small></span><span class="chev">›</span></button>`;
   return `<div class="spread"><span class="small">Übersicht für das Jahr</span><select data-change="year" aria-label="Jahr">${yearOpts()}</select></div>
   <section class="card stx">${!hat("steuer")?`<div class="stx-big"><span class="small">Ergebnis Vermietung ${esc(y)}</span><div>${esc(eur(os.reduce((s,o)=>s+steuerCalc(o.id,y,true).erg,0)))}</div><span class="small">${PKLOCK} Steuerersparnis in Euro: Premium oder Steuer-Plus</span></div>`:`<div class="stx-big"><span class="small">${B?`Deine Vermietung ${B.effekt>=0?"spart dir":"kostet dich"} ${esc(y)} ca.`:`Deine Häuser sparen dir ${esc(y)} ca.`}</span><div>${esc(eur(B?Math.abs(B.effekt):ges))}</div><span class="small">Steuern${B?(B.einbeh?` · voraussichtlich ${B.erstattung>=0?"Erstattung":"Nachzahlung"} ${esc(eur(Math.abs(B.erstattung)))}`:""):" (geschätzt – Gehalt hochladen für genaue Zahl)"}</span></div>`}
   <div class="kpis"><div class="kpi"><div class="v">${eur(ein)}</div><div class="l">Mieteinnahmen ${esc(y)}</div></div><div class="kpi"><div class="v">${eur(aus)}</div><div class="l">Ausgaben ${esc(y)}</div></div><div class="kpi ${cf<0?"bad":""}"><div class="v">${cf>=0?"+":"−"}${eur(Math.abs(cf))}</div><div class="l">Cashflow / Monat</div></div><div class="kpi"><div class="v">${os.filter(o=>o.kauf?.kaufpreis).length}/${os.length}</div><div class="l">Kaufdaten erfasst</div></div></div></section>
@@ -2520,23 +2520,23 @@ function vFinHub(){
   <section class="list"><div class="sec-title"><h2>Laufend</h2></div><div class="card mehrg">
    ${row("ausgaben",IC.beleg,"Ausgaben & Belege",`${esc(eur(aus))} in ${esc(y)} · nach Kategorie, umlagefähig`)}
    ${row("miete",FSVG.miete,"Mieteingänge",`${esc(eur(istM))} eingegangen · Rückstände, Bankabgleich`)}
-   ${row("sepa",FSVG.miete,"Miete per Lastschrift (SEPA)",`Mandate · Monatsdatei für die Bank`)}
+   ${row("sepa",FSVG.miete,"Miete per Lastschrift (SEPA)",`Mandate · Monatsdatei für die Bank`,1)}
   </div></section>
-  <section class="list"><div class="sec-title"><h2>Häuser & Vermögen</h2></div><div class="card mehrg">
+  <section class="list"><div class="sec-title"><h2>${P?"Häuser & Vermögen":"Häuser"}</h2></div><div class="card mehrg">
    ${row("haus",FSVG.haus,"Finanzierung, Kauf & Steuer je Haus",`Cashflow, Kredite, Kaufvertrag, Abschreibung, 15-%-Grenze`)}
-   ${row("rendite",FSVG.haus,"Rendite je Wohnung",`Welche Wohnung lohnt sich · Leerstand · Cashflow`)}
-   ${row("wert",FSVG.haus,"Wert & Vermögen",`Wert, Restschuld und Eigenkapital je Haus`)}
+   ${row("rendite",FSVG.haus,"Rendite je Wohnung",`Welche Wohnung lohnt sich · Leerstand · Cashflow`,1)}
+   ${row("wert",FSVG.haus,"Wert & Vermögen",`Wert, Restschuld und Eigenkapital je Haus`,1)}
   </div></section>
   <section class="list"><div class="sec-title"><h2>Einmal im Jahr</h2></div><div class="card mehrg">
    ${row("nk",FSVG.haus,"Nebenkostenabrechnung",`Je Haus und Jahr · Verteilerschlüssel · PDF je Mieter`)}
-   ${row("mietanp",FSVG.miete,"Miete anpassen",`Mietspiegel, Kappungsgrenze, Indexmiete · Brief`)}
+   ${row("mietanp",FSVG.miete,"Miete anpassen",`Mietspiegel, Kappungsgrenze, Indexmiete · Brief`,1)}
    ${row("jahr",FSVG.jahr,"Jahresabschluss",`Ergebnis je Haus, Anlage V, Steuer-Effekt`)}
-   ${row("anlv",FSVG.stb,"Anlage V & Grundsteuer",`Werte für ELSTER je Haus · Grundsteuerbescheid`)}
+   ${row("anlv",FSVG.stb,"Anlage V & Grundsteuer",`Werte für ELSTER je Haus · Grundsteuerbescheid`,1)}
    ${st.role==="master"?row("steuer",FSVG.lohn,"Einkommen & Steuer",B?`Grenzsteuersatz ${esc(pctF(B.grenz))} · Steuer mit Vermietung ${esc(eur(B.mit.sum))}`:"Gehalt hochladen → echte Steuer und Erstattung"):""}
   </div></section>
   <section class="list"><div class="sec-title"><h2>Steuerberater</h2></div><div class="card mehrg">
    <button class="vrow" data-act="stb"><span class="tile">${FSVG.stb}</span><span class="vt"><b>Unterlagen senden</b><small class="vk">PDF mit Übersicht, Mieten, Ausgaben, AfA und Belegen + Excel per E-Mail</small></span><span class="chev">›</span></button>
-   ${row("export",FSVG.stb,"Export als CSV",`Buchungsliste und Einnahmen-Überschuss`)}
+   ${row("export",FSVG.stb,"Export als CSV",`Buchungsliste und Einnahmen-Überschuss`,1)}
   </div></section>
   <p class="small">Alle Steuerzahlen sind Schätzungen, keine Steuerberatung.</p>`;
 }
@@ -2832,6 +2832,9 @@ const HINT2={
  mScore:["Mein Mieter-Score","Zeigt, wie dein Score entsteht: pünktliche Mietzahlungen und Hausordnung."],
  mZahl:["Zahlungsverlauf","Alle Mietzahlungen der letzten Monate mit Status."],
  mZugang:["App-Zugang","Zugang für den Mieter anlegen oder neues Passwort schicken – per WhatsApp."],
+ mMehr:["Mehr zum Mieter","Vertrag, Kündigung, Übergabe, App-Zugang und Mieter-Ansicht."],
+ einstellungen:["Einstellungen","Profil, Datensicherung und der Schalter „Alle Funktionen zeigen“."],
+ profi:["Alle Funktionen","Zeigt oder versteckt selten gebrauchte Bereiche wie Neuvermietung, Rendite, Anlage V, Wartung und WLAN."],
  mPreview:["Mieter-Ansicht","Zeigt dir genau, was dieser Mieter in der App sieht. Es wird nichts gesendet."],
  mPreviewEnd:["Vorschau beenden","Zurück zu deiner Ansicht als Vermieter."],
  msgOpen:["Nachrichten","Nachrichten-Verlauf mit diesem Mieter öffnen. Alles wird mit Datum und Uhrzeit gespeichert."],
@@ -3727,7 +3730,7 @@ function vObjekt(oid){
   const tk=objTickets(oid), open=tk.filter(t=>t.s!=="Erledigt").length;
   const med=list("medien").filter(x=>x.objektId===oid), prot=list("protokolle").filter(p=>p.objektId===oid);
   const cov=coverOf(oid), sub=st.osub||"uebersicht";
-  const tabs=`<div class="seg" role="group">${[["uebersicht","Übersicht"],["mieter","Mieter"],["tickets",`Tickets (${open})`],["medien",`Fotos & Videos (${med.length})`],["dokumente",`Dokumente (${dokAll(oid).length})`],["inventar",`Inventar (${list("inventar").filter(x=>x.objektId===oid).length})`],["protokolle",`Protokolle (${prot.length})`],["wartung","Wartung"],["begehung","Begehung"],["wlan","WLAN"],["verlauf","Verlauf"]].filter(([v],i)=>i<3||st.osubMehr||sub===v).map(([v,l])=>`<button data-act="osub" data-v="${v}" aria-pressed="${sub===v}">${esc(l)}</button>`).join("")}<button data-act="osubMehr" aria-pressed="false">${st.osubMehr?"Weniger ‹":"Mehr ›"}</button></div>`;
+  const tabs=`<div class="seg" role="group">${[["uebersicht","Übersicht"],["mieter","Mieter"],["tickets",`Tickets (${open})`],["medien",`Fotos & Videos (${med.length})`],["dokumente",`Dokumente (${dokAll(oid).length})`],["inventar",`Inventar (${list("inventar").filter(x=>x.objektId===oid).length})`],["protokolle",`Protokolle (${prot.length})`],["wartung","Wartung"],["begehung","Begehung"],["wlan","WLAN"],["verlauf","Verlauf"]].filter(([v],i)=>i<3||sub===v||(st.osubMehr&&(["medien","dokumente","protokolle"].includes(v)||PROFI()))).map(([v,l])=>`<button data-act="osub" data-v="${v}" aria-pressed="${sub===v}">${esc(l)}</button>`).join("")}<button data-act="osubMehr" aria-pressed="false">${st.osubMehr?"Weniger ‹":"Mehr ›"}</button></div>`;
   let body="";
   if(sub==="mieter"){
     body=`<div class="row"><button class="btn pri" data-act="einziehen" data-o="${esc(oid)}">+ Mieter einziehen</button></div>
@@ -3784,7 +3787,7 @@ function vMieter(mid){
   return `<button class="back" data-act="backMieter">‹ Zurück</button>
   <div class="card"><div class="spread"><div><h2>${esc(m.name)}</h2><div class="small">${esc(wohnFull(m.wohnungId))}</div></div><span class="pill ${scoreCls(sc.score)}">Stufe ${scoreLevel(sc.score)[0]}</span></div>
   <div class="score-wrap" style="margin-top:12px">${scoreRing(sc,124)}<div class="legend"><b style="font-family:var(--font-display);font-size:19px;font-weight:400">${esc(scoreLevel(sc.score)[1])}</b><span><i style="background:var(--hi)"></i>Mieter-Score ${sc.score}</span><span><i style="background:#6f6f6f"></i>Zahlung pünktlich ${sc.rate} %</span><span><i style="background:var(--muted)"></i>Hausordnung ${Math.round(Math.max(0,1-0.25*sc.v)*100)} %</span></div></div>
-  <div class="row acts" style="margin:12px 0">${waBtn(m.telefon,tmsg(m,"chat"),"WhatsApp")}<button class="btn sm" data-act="edit" data-col="mieter" data-id="${esc(m.id)}">Bearbeiten</button>${m.vertragAsset?`<a class="btn sm" href="${esc(assetUrl(m.vertragAsset))}" target="_blank" rel="noopener">Mietvertrag (PDF)</a>`:`<button class="btn sm" data-act="vertragFor" data-id="${esc(m.id)}">Vertrag fotografieren</button>`}<button class="btn sm" data-act="vtrFor" data-id="${esc(m.id)}">Neuer Vertrag</button><button class="btn sm" data-act="msgOpen" data-id="${esc(m.id)}">Nachrichten${(()=>{const n=list("nachrichten").filter(x=>x.mieterId===m.id&&x.von==="mieter"&&!x.gelesenAdmin).length;return n?` (${n})`:""})()}</button><button class="btn sm ${m.userId?"":"ghost"}" data-act="mZugang" data-id="${esc(m.id)}">${m.userId?"App-Zugang ✓":"App-Zugang einrichten"}</button><button class="btn sm ghost" data-act="mPreview" data-id="${esc(m.id)}">Mieter-Ansicht</button></div>
+  <div class="row acts" style="margin:12px 0">${waBtn(m.telefon,tmsg(m,"chat"),"WhatsApp")}<button class="btn sm" data-act="msgOpen" data-id="${esc(m.id)}">Nachrichten${(()=>{const n=list("nachrichten").filter(x=>x.mieterId===m.id&&x.von==="mieter"&&!x.gelesenAdmin).length;return n?` (${n})`:""})()}</button><button class="btn sm" data-act="edit" data-col="mieter" data-id="${esc(m.id)}">Bearbeiten</button><button class="btn sm" data-act="mMehr" data-id="${esc(m.id)}">⋯ Mehr</button></div>
   ${list("vertraege").filter(v=>v.mieterId===m.id).length?`<div class="row" style="margin-bottom:10px">${list("vertraege").filter(v=>v.mieterId===m.id).map(v=>`<button class="btn sm ghost" data-act="vtrOpen" data-id="${esc(v.id)}">${esc(v.titel)} · ${esc(v.status)}</button>`).join("")}</div>`:""}
   <dl class="kv">
     <dt>Telefon</dt><dd>${esc(m.telefon||"–")}</dd><dt>E-Mail</dt><dd>${esc(m.email||"–")}</dd>
@@ -4039,15 +4042,19 @@ function render(){
 
 /* ---------- Aktionen ---------- */
 const prefillFrom=ds=>{ const p={}; if(ds.preObjektId) p.objektId=ds.preObjektId; if(ds.preWohnungId){ p.wohnungId=ds.preWohnungId; const w=wohn(ds.preWohnungId); if(w) p.objektId=w.objektId; } return p; };
+const PROFI=()=>{ try{ return localStorage.getItem("jh_profi")==="1"; }catch(e){ return false; } };
+/* Mehr: 4. Feld "p" = nur bei „Alle Funktionen zeigen“ */
 const MEHR=[
- ["Häuser & Mieter",[["Alle Mieter","Liste mit Suche",()=>goView("haeuser","mieter")],["Neuvermietung","Freie Wohnung inserieren, Bewerber",()=>S_FN.find(x=>x[0]==="Neuvermietung")[3]()],["Verträge & Vorlagen","Mietvertrag, Stellplatz, Bescheinigungen",()=>ACT.vtrMuster()],["Kündigung","Kündigung oder Mietaufhebung",()=>ACT.vtrKuend()],["Übergabeprotokoll","Einzug / Auszug",()=>ACT.protNew({})],["Zählerstände","Strom, Wasser, Gas, Heizung",()=>goView("haeuser","zaehler")],["Mieter-Bewertung","Score aller Mieter",()=>goView("haeuser","bewertung")]]],
- ["Tickets & Aufträge",[["Tickets","Schäden und Verstöße",()=>goView("tickets","offen")],["Mahnungen","Offene Miete, Kaution, Kosten",()=>goView("tickets","zahlungen")],["Handwerker & Anwalt","Aufträge und Kontakte",()=>goView("hw","auftraege")]]],
- ["Belege",[["Belege & Rechnungen hinzufügen","Fotografieren oder Fotos/PDFs wählen",()=>ACT.belegeNeu()],["Belege prüfen","Neu gelesene Bons bestätigen",()=>ACT.belegPruefliste()],["Für Claude zum Gegenprüfen","ZIP mit Bon-Fotos und Ergebnissen",()=>ACT.belegExportClaude()],["Lern-Speicher der KI","Was die KI sich gemerkt hat",()=>ACT.lernOpen()]]],
- ["Gemeinschaft",[["Kehrwoche","Putzplan",()=>goView("gemein","kehrwoche")],["Garten","Reservierungen",()=>goView("gemein","garten")],["Schwarzes Brett","Aushänge an Mieter",()=>goView("gemein","brett")]]],
- ["App",[["Fristen & Termine","In den Handy-Kalender",()=>ACT.fristen()],["Speedtest","Internet messen",()=>ACT.speed()],["KI-Assistent","Frage stellen",()=>ACT.chat()],["Datensicherung","Sichern und wiederherstellen",()=>ACT.bkOpen()],["Pakete","Dein Paket",()=>openPakete()],["Datenschutzhinweise","Muster für Mieter",()=>ACT.dsInfo()],["Mein Profil","IBAN, Anschrift, Rollen",()=>ACT.settings()]]]
+ ["Häuser & Mieter",[["Alle Mieter","Liste mit Suche",()=>goView("haeuser","mieter")],["Verträge & Vorlagen","Mietvertrag, Kündigung, Bescheinigungen",()=>ACT.vtrMuster()],["Übergabeprotokoll","Einzug / Auszug",()=>ACT.protNew({})],["Zählerstände","Strom, Wasser, Gas, Heizung",()=>goView("haeuser","zaehler")],["Neuvermietung","Freie Wohnung inserieren, Bewerber",()=>S_FN.find(x=>x[0]==="Neuvermietung")[3](),"p"],["Kündigung","Kündigung oder Mietaufhebung",()=>ACT.vtrKuend(),"p"],["Mieter-Bewertung","Score aller Mieter",()=>goView("haeuser","bewertung"),"p"]]],
+ ["Tickets & Aufträge",[["Tickets","Schäden, Verstöße, offene Zahlungen",()=>goView("tickets","offen")],["Handwerker & Anwalt","Aufträge und Kontakte",()=>goView("hw","auftraege")],["Mahnungen","Offene Miete, Kaution, Kosten",()=>goView("tickets","zahlungen"),"p"]]],
+ ["Belege",[["Belege & Rechnungen","Fotografieren oder Fotos/PDFs wählen",()=>ACT.belegeNeu()],["Belege prüfen","Neu gelesene Bons bestätigen",()=>ACT.belegPruefliste()]]],
+ ["Haus & App",[["Gemeinschaft","Kehrwoche, Garten, Schwarzes Brett",()=>goView("gemein","kehrwoche")],["Einstellungen","Profil, Sicherung, alle Funktionen",()=>ACT.einstellungen()]]]
 ];
+function einstellItems(){ return [["Mein Profil","IBAN, Anschrift, Rollen",()=>ACT.settings()],[PROFI()?"✓ Alle Funktionen werden gezeigt":"Alle Funktionen zeigen",PROFI()?"Tippen für die einfache Ansicht":"Neuvermietung, Rendite, Anlage V, Wartung, WLAN …",()=>ACT.profi()],["Datensicherung","Sichern und wiederherstellen",()=>ACT.bkOpen()],["Fristen & Termine","In den Handy-Kalender",()=>ACT.fristen()],["KI-Assistent","Frage stellen",()=>ACT.chat()],["Belege für Claude zum Gegenprüfen","ZIP mit Bon-Fotos und Ergebnissen",()=>ACT.belegExportClaude()],["Lern-Speicher der KI","Was die KI sich gemerkt hat",()=>ACT.lernOpen()],["Pakete","Dein Paket",()=>openPakete()],["Speedtest","Internet messen",()=>ACT.speed()],["Datenschutzhinweise","Muster für Mieter",()=>ACT.dsInfo()]]; }
+
 function vMehr(){
-  return MEHR.map(([g,its],gi)=>`<section class="list"><div class="sec-title"><h2>${esc(g)}</h2></div><div class="card mehrg">${its.map(([t,sub],i)=>`<button class="mehr-row" data-act="mehrGo" data-g="${gi}" data-i="${i}"><span><b>${esc(t)}</b><small>${esc(sub)}</small></span><span class="chev">›</span></button>`).join("")}</div></section>`).join("")+`<div class="small" style="text-align:center;margin:10px 0 90px">Geld, Steuer und Bank findest du unter <b>Finanzen</b>.${window.__wnIch?.stand?`<br>Version auf dem Server: <b>${esc(String(window.__wnIch.stand).split("-")[0])}</b>`:""}</div>`;
+  const pr=PROFI();
+  return MEHR.map(([g,its],gi)=>`<section class="list"><div class="sec-title"><h2>${esc(g)}</h2></div><div class="card mehrg">${its.map(([t,sub,,fl],i)=>fl==="p"&&!pr?"":`<button class="mehr-row" data-act="mehrGo" data-g="${gi}" data-i="${i}"><span><b>${esc(t)}</b><small>${esc(sub)}</small></span><span class="chev">›</span></button>`).join("")}</div></section>`).join("")+`<div class="small" style="text-align:center;margin:10px 0 90px">Geld, Steuer und Bank findest du unter <b>Finanzen</b>.${window.__wnIch?.stand?`<br>Version auf dem Server: <b>${esc(String(window.__wnIch.stand).split("-")[0])}</b>`:""}</div>`;
 }
 function plusSheet(items,titel){
   openSheet(`<div class="spread"><h2>${esc(titel)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="card mehrg">${items.map((x,i)=>`<button class="mehr-row" data-act="plusGo" data-i="${i}"><span><b>${esc(x[0])}</b>${x[1]?`<small>${esc(x[1])}</small>`:""}</span><span class="chev">›</span></button>`).join("")}</div>`);
@@ -4055,6 +4062,8 @@ function plusSheet(items,titel){
 }
 const ACT={
   mehrGo:d=>{ const f=MEHR[+d.g]?.[1]?.[+d.i]; if(f){ closeSheet(); f[2](); } },
+  einstellungen:()=>plusSheet(einstellItems(),"Einstellungen"),
+  profi:()=>{ const an=!PROFI(); try{ localStorage.setItem("jh_profi",an?"1":"0"); }catch(e){} closeSheet(); render(); toast(an?"Alle Funktionen werden gezeigt":"Einfache Ansicht – weniger Knöpfe"); },
   plusGo:d=>{ const f=(window.__plusItems||[])[+d.i]; if(f){ closeSheet(); setTimeout(f[2],60); } },
   osubMehr:()=>{ st.osubMehr=!st.osubMehr; render(); },
   hzWarte:()=>{ st.hzW=!st.hzW; render(); },
@@ -4085,7 +4094,7 @@ const ACT={
     plusSheet(it,"Anträge & Verträge"); },
   plus:()=>{ if(isTenant()){ const p=pm(); const it=[["Schaden melden","Etwas ist kaputt",()=>ACT.mNew({t:"schaden"})],["Verstoß melden","Gegen die Hausordnung",()=>ACT.mNew({t:"verstoss"})],["Zählerstand","Zähler fotografieren",()=>ACT.mNew({t:"zaehler"})],["Aushang","Schwarzes Brett",()=>ACT.mNew({t:"brett"})]]; if(p?.wohnung?.garten) it.push(["Garten reservieren","",()=>ACT.mNew({t:"garten"})]); it.push(["Antrag oder Vertrag","Stellplatz, Bescheinigung, Kündigung …",()=>ACT.mAntraege()]); it.splice(3,0,["Beleg einreichen","Selbst bezahlt (z. B. Ersatzteil) – Geld zurück",()=>ACT.mNew({t:"beleg"})]); return plusSheet(it,"Was möchtest du tun?"); }
     const oid=st.objekt||"";
-    const it=[["Belege & Rechnungen","Fotografieren oder Fotos/PDFs wählen – auch viele auf einmal",()=>ACT.belegeNeu()],["Mieter einziehen","Vertrag scannen, erstellen oder von Hand",()=>ACT.einziehen({o:oid})],["Ticket","Schaden oder Verstoß",()=>ACT.plusTicket({o:oid})],["Zählerstand","Zähler fotografieren",()=>ACT.scanZaehler({})],["Laufende Kosten / Kredit","Vertrag oder Bescheid hochladen",()=>ACT.finKosten()],["Kaufvertrag","Kaufpreis, Übergabe, Baujahr",()=>ACT.scanKauf({o:oid})],...(st.role==="master"?[["Gehalt / Lohnsteuer","Für die echte Steuerberechnung",()=>ACT.ekScan({p:"ich"})]]:[]),["Aushang","Schwarzes Brett",()=>ACT.new({col:"brett"})]];
+    const it=[["Belege & Rechnungen","Fotografieren oder Fotos/PDFs wählen – auch viele auf einmal",()=>ACT.belegeNeu()],["Mieter einziehen","Vertrag scannen, erstellen oder von Hand",()=>ACT.einziehen({o:oid})],["Ticket","Schaden oder Verstoß",()=>ACT.plusTicket({o:oid})],["Zählerstand","Zähler fotografieren",()=>ACT.scanZaehler({})],["Laufende Kosten / Kredit","Vertrag oder Bescheid hochladen",()=>ACT.finKosten()],...(PROFI()?[["Kaufvertrag","Kaufpreis, Übergabe, Baujahr",()=>ACT.scanKauf({o:oid})]]:[]),...(st.role==="master"?[["Gehalt / Lohnsteuer","Für die echte Steuerberechnung",()=>ACT.ekScan({p:"ich"})]]:[]),["Aushang","Schwarzes Brett",()=>ACT.new({col:"brett"})]];
     if(oid) it.push(["Wohnung anlegen","In diesem Haus",()=>ACT.new({col:"wohnungen",preObjektId:oid})]); else it.push(["Haus anlegen","Neues Objekt mit Adresse",()=>ACT.new({col:"objekte"})]);
     plusSheet(it,oid?`Neu in ${st.data.objekte[oid]?.name||"diesem Haus"}`:"Neu anlegen"); },
   einziehen:d=>{ const w=d.w&&wohn(d.w);
@@ -4146,6 +4155,7 @@ const ACT={
   backMieter:()=>{ st.mieter=null; render(); },
   mNew:d=>openMForm(d.t), mKuend:()=>openMKuend(), mVollm:()=>openMVollm(),
   kuendOk:async d=>{ await st.db.collection("vertraege").doc(d.id).update({gesehen:new Date().toISOString()}); toast("Erledigt"); }, mScore:()=>openMScore(), mZahl:()=>openMZahl(),
+  mMehr:d=>{ const m=st.data.mieter[d.id]; if(!m) return; const it=[[m.userId?"App-Zugang ✓":"App-Zugang einrichten",m.userId?"Neues Passwort per WhatsApp":"Benutzername + Passwort per WhatsApp",()=>openZugang(m.id)],m.vertragAsset?["Mietvertrag (PDF)","Ansehen",()=>window.open(assetUrl(m.vertragAsset),"_blank","noopener")]:["Vertrag fotografieren","Foto, Screenshot oder PDF",()=>ACT.vertragFor({id:m.id})],["Neuer Vertrag","Aus Vorlage erstellen",()=>ACT.vtrFor({id:m.id})],["Kündigung","Mit Frist oder Mietaufhebung",()=>ACT.vtrKuendM({m:m.id})],["Übergabeprotokoll","Einzug oder Auszug",()=>ACT.protNew({w:m.wohnungId})],["Mieter-Ansicht","So sieht der Mieter die App",()=>ACT.mPreview({id:m.id})]]; plusSheet(it,m.name||"Mieter"); },
   mZugang:d=>openZugang(d.id), msgOpen:d=>openMsg(d.id),
   mPreview:d=>{ closeSheet(); st.preview=d.id; st.pvSeen={}; st.tab="start"; render(); window.scrollTo(0,0); },
   mPreviewEnd:()=>{ const id=st.preview; st.preview=null; st.tab="haeuser"; st.mieter=id; render(); window.scrollTo(0,0); },

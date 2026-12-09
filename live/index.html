@@ -20,7 +20,7 @@
    COLOUR black and white like the JUNG HOME app, warm light only in the house picture
    TYPE Inter Tight + Inter
    LAYOUT tablet: top status bar, scenes | house | lights, devices row below; phone: stacked */
-:root{color-scheme:light dark;--bg:light-dark(#f2f2f0,#000);--p:light-dark(#fff,#0f0f0f);--p2:light-dark(#f2f2f0,#1a1a1a);--line:light-dark(#e3e3e0,#262626);--ink:light-dark(#0a0a0a,#f4f4f4);--mut:light-dark(#6e6e6e,#8f8f8f);--acc:light-dark(#0a0a0a,#f4f4f4);--onacc:light-dark(#fff,#000);--acc2:light-dark(#555,#bbb);--warm:#ffc45e;--ok:light-dark(#0a0a0a,#f4f4f4);--bad:#e5484d}
+:root{color-scheme:light dark;--bg:light-dark(#f2f2f0,#000);--p:light-dark(#fff,#0f0f0f);--p2:light-dark(#f2f2f0,#1a1a1a);--line:light-dark(#e3e3e0,#262626);--ink:light-dark(#0a0a0a,#f4f4f4);--mut:light-dark(#6e6e6e,#8f8f8f);--acc:light-dark(#0a0a0a,#f4f4f4);--onacc:light-dark(#fff,#000);--acc2:light-dark(#555,#bbb);--warm:#ffc45e;--ok:light-dark(#0a0a0a,#f4f4f4);--bad:#d2695e;--alarm:#e0a53e}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -469,9 +469,9 @@ main{padding-bottom:210px}
 .gauge .gv{position:absolute;left:0;right:0;top:40%;text-align:center;font:300 clamp(28px,8vw,42px)/1 Jost,Inter,sans-serif}
 .gs{color:var(--mut);font-size:13.5px;text-align:center;margin-top:auto;padding-top:6px}
 .gowrap{width:min(150px,100%);aspect-ratio:1;border-radius:50%;border:10px solid #262626;display:grid;place-items:center;margin:12px auto 0;transition:.3s}
-.gowrap.armed{border-color:#e5484d}
+.gowrap.armed{border-color:var(--alarm)}
 .gobtn{width:78%;aspect-ratio:1;border-radius:50%;border:0;background:#fff;color:#000;font:500 clamp(17px,4.6vw,22px) Jost,Inter,sans-serif;letter-spacing:.5px}
-.gowrap.armed .gobtn{background:#e5484d;color:#fff}
+.gowrap.armed .gobtn{background:#1a1712;color:var(--alarm);box-shadow:inset 0 0 0 1px rgba(224,165,62,.35)}
 .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
 .mini{background:var(--p);border:0;border-radius:24px;padding:16px 10px;color:var(--ink);text-align:center}
 .mini b{display:block;font:300 clamp(24px,6.5vw,32px)/1.1 Jost,Inter,sans-serif}
@@ -502,7 +502,7 @@ input[type=range]{accent-color:var(--gold)}
 .sfield svg{width:22px;height:22px;flex:none;color:#bbb}
 .sb{width:52px;height:52px;border-radius:50%;border:0;background:#222;color:#fff;display:grid;place-items:center;flex:none}
 .sb svg{width:24px;height:24px}
-.sb.rec{background:#e5484d;animation:fp .6s infinite alternate}
+.sb.rec{background:var(--bad);animation:fp .6s infinite alternate}
 .bnav{display:flex;background:rgba(14,14,14,.95);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #262626;border-radius:999px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
 .bnav button{flex:1;border:0;background:none;color:#9a9a9a;border-radius:999px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px;font:400 13px Jost,Inter,sans-serif;min-height:60px}
 .bnav svg{width:24px;height:24px}
@@ -529,7 +529,7 @@ input[type=range]{accent-color:var(--gold)}
 .camL{position:relative;border-radius:24px;overflow:hidden;aspect-ratio:16/10;background:#111}
 .camL svg,.camL img,.camL video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .camL .live{position:absolute;top:12px;left:12px;font-size:13px;color:#fff;background:rgba(0,0,0,.55);padding:4px 10px;border-radius:999px;z-index:1}
-.camL .live::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#e5484d;margin-right:6px}
+.camL .live::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--bad);margin-right:6px}
 .camL .fs{position:absolute;right:12px;bottom:12px;background:#fff;color:#000;border:0;border-radius:999px;padding:8px 14px;font-weight:600;z-index:1}
 #camfs .camL{border-radius:0;aspect-ratio:auto;flex:1}
 .cbar{display:flex;gap:8px;flex-wrap:wrap;padding:12px 14px calc(14px + env(safe-area-inset-bottom))}
@@ -673,7 +673,7 @@ body.kiosk main{padding-bottom:20px}
  <div class="g3">
   <button class="mini hl" data-nav="raeume"><b id="mLights">0</b><small>Lichter an</small></button>
   <button class="mini" data-nav="mehr"><b id="mPow">–</b><small>Strom</small></button>
-  <button class="mini" data-cam="fs"><b style="color:#e5484d">●</b><small>Kamera live</small></button>
+  <button class="mini" data-cam="fs"><b style="display:flex;justify-content:center;position:relative"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg><i style="position:absolute;top:2px;left:calc(50% + 9px);width:7px;height:7px;border-radius:50%;background:var(--bad)"></i></b><small>Kamera live</small></button>
  </div>
  <div id="favSec" hidden><div class="sec">Favoriten</div><div class="aps" id="favStart"></div></div>
  <div class="sec">Heizung · <span id="hFloor"></span></div><div id="heatStart"></div>
@@ -886,7 +886,7 @@ function renderDevs(){
  const a=D.ac,v=D.vac,d=D.dy,m=D.music;
  const vt={dock:'In der Station',clean:'Saugt gerade'}[v.st];
  $('#sTemp').textContent=String(a.t.toFixed(1)).replace('.',',')+' °C';
- $('#secTxt').textContent=D.alarm?'Alarm scharf':'Alarm aus';$('#secIco').style.color=D.alarm?'var(--bad)':'';
+ $('#secTxt').textContent=D.alarm?'Alarm scharf':'Alarm aus';$('#secIco').style.color=D.alarm?'var(--alarm)':'';
  $('#secSub').textContent=D.cam.motion?'Bewegung erkannt!':'Kamera online';
  $('#devs').innerHTML=`
  <div class="panel dev"><h3>FERNSEHER</h3><div class="lbl">Wohnzimmer · getrennt von TV-LED</div>
@@ -907,7 +907,7 @@ function renderDevs(){
   <div class="dr"><span class="pill run">PM2.5 ${d.pm}</span><button class="btn ${d.on?'pri':''}" data-dy="p">${d.on?'An':'Aus'}</button></div></div>
  ${D.hc.map(apCard).join('')}
  <div class="panel dev"><h3>EINGANG</h3>
-  <div class="cam"><svg viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice"><rect width="320" height="200" fill="#141414"/><rect y="150" width="320" height="50" fill="#1e1e1e"/><rect x="125" y="50" width="70" height="105" fill="#262626" stroke="#555" stroke-width="3"/><circle cx="185" cy="105" r="4" fill="#ffc45e"/>${D.cam.motion?'<rect x="215" y="85" width="30" height="66" rx="13" fill="none" stroke="#ff6b7a" stroke-width="3"/><circle cx="230" cy="76" r="9" fill="none" stroke="#ff6b7a" stroke-width="3"/>':''}</svg><span class="live">Live · iCSee</span></div>
+  <div class="cam"><svg viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice"><rect width="320" height="200" fill="#141414"/><rect y="150" width="320" height="50" fill="#1e1e1e"/><rect x="125" y="50" width="70" height="105" fill="#262626" stroke="#555" stroke-width="3"/><circle cx="185" cy="105" r="4" fill="#ffc45e"/>${D.cam.motion?'<rect x="215" y="85" width="30" height="66" rx="13" fill="none" stroke="#e0a53e" stroke-width="3"/><circle cx="230" cy="76" r="9" fill="none" stroke="#e0a53e" stroke-width="3"/>':''}</svg><span class="live">Live · iCSee</span></div>
   <div class="dr"><span class="lbl">${D.cam.motion?'Bewegung gerade':'Ruhig'}</span><button class="btn ${D.alarm?'pri':''}" data-al="1">${D.alarm?'Alarm aus':'Alarm an'}</button></div></div>`;
 }
 function renderOut(){
@@ -1278,7 +1278,7 @@ new MutationObserver(gauges).observe($('#legacy'),{subtree:true,childList:true,c
 
 // ---- Kamera ----
 let CAMURL='';try{CAMURL=localStorage.getItem('cam-url')||''}catch(e){}
-const camSvg=()=>`<svg viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice"><rect width="320" height="200" fill="#16191d"/><rect y="150" width="320" height="50" fill="#1f2226"/><rect x="125" y="50" width="70" height="105" fill="#262a2f" stroke="#555" stroke-width="3"/><circle cx="185" cy="105" r="4" fill="#ffc45e"/>${D.cam.motion?'<rect x="215" y="85" width="30" height="66" rx="13" fill="none" stroke="#ff6b7a" stroke-width="3"/><circle cx="230" cy="76" r="9" fill="none" stroke="#ff6b7a" stroke-width="3"/>':''}</svg>`;
+const camSvg=()=>`<svg viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice"><rect width="320" height="200" fill="#16191d"/><rect y="150" width="320" height="50" fill="#1f2226"/><rect x="125" y="50" width="70" height="105" fill="#262a2f" stroke="#555" stroke-width="3"/><circle cx="185" cy="105" r="4" fill="#ffc45e"/>${D.cam.motion?'<rect x="215" y="85" width="30" height="66" rx="13" fill="none" stroke="#e0a53e" stroke-width="3"/><circle cx="230" cy="76" r="9" fill="none" stroke="#e0a53e" stroke-width="3"/>':''}</svg>`;
 function camHtml(fs){const src=CAMURL?(/\.(m3u8|mp4)(\?|$)/i.test(CAMURL)?`<video src="${esc(CAMURL)}" autoplay muted playsinline></video>`:`<img src="${esc(CAMURL)}" alt="Kamera Eingang live">`):camSvg();
  return src+`<span class="live">Live · Eingang${CAMURL?'':' (Beispielbild)'}</span>`+(fs?'':'<button class="fs" data-cam="fs">Vollbild ▸</button>')}
 function camRender(){const k=CAMURL+'|'+D.cam.motion;const b=$('#camBox');if(b&&!$('#v-kamera').hidden&&b.dataset.u!==k){b.innerHTML=camHtml(false);b.dataset.u=k}

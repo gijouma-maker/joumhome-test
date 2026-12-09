@@ -355,7 +355,7 @@ input[type=range]{accent-color:var(--hi);width:100%}
 .hwb.done{background:var(--surface2);color:var(--ink);border-color:var(--hi)}
 .hwb.prob{background:var(--hi);color:var(--hi-ink);border-color:var(--hi);box-shadow:0 0 0 3px color-mix(in srgb,var(--hi) 35%,transparent);animation:hwp 1.6s ease-in-out infinite}
 @keyframes hwp{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--hi) 8%,transparent)}}
-.mehrg{padding:0;overflow:hidden}.mehr-row{display:flex;width:100%;align-items:center;gap:10px;padding:13px 16px;background:none;border:0;border-top:1px solid var(--line,rgba(255,255,255,.08));color:inherit;text-align:start;font:inherit;cursor:pointer}.mehr-row:first-child{border-top:0}.mehr-row span:first-child{flex:1;display:flex;flex-direction:column;gap:2px}.mehr-row small{opacity:.65;font-size:12.5px}.mehr-row .chev{opacity:.5;font-size:20px}
+.mehrg{padding:0;overflow:hidden}.mehr-row{display:flex;width:100%;align-items:center;gap:10px;padding:13px 16px;background:none;border:0;border-top:1px solid var(--line,rgba(255,255,255,.08));color:inherit;text-align:start;font:inherit;cursor:pointer}.mehr-row:first-child{border-top:0}.mehrg .vrow{border:0;border-radius:0;margin:0;border-top:1px solid var(--line,rgba(255,255,255,.08));background:none}.mehrg .vrow:first-child{border-top:0}.mehr-row span:first-child{flex:1;display:flex;flex-direction:column;gap:2px}.mehr-row small{opacity:.65;font-size:12.5px}.mehr-row .chev{opacity:.5;font-size:20px}
 nav.tabs .in.six button{font-size:9.5px;letter-spacing:-.01em}
 nav.tabs .in.six button svg{width:20px;height:20px}
 nav.tabs button svg.dual{width:38px!important;height:20px}
@@ -2503,33 +2503,31 @@ function vFinHub(){
   const B=st.role==="master"?ekBasis(y):null; const att=finAtt(y);
   const istM=list("zahlungen").filter(z=>String(z.monat).startsWith(y)).reduce((s,z)=>s+(Number(z.bezahlt)||0),0);
   const row=(sub,ic,t,s)=>`<button class="vrow" data-act="finSub" data-v="${sub}"><span class="tile">${ic}</span><span class="vt"><b>${esc(t)}</b><small class="vk">${s}</small></span><span class="chev">›</span></button>`;
-  return `<div class="spread"><h1 style="font-size:26px;margin:0">Finanzen</h1><select data-change="year" aria-label="Jahr">${yearOpts()}</select></div>
+  return `<div class="spread"><span class="small">Übersicht für das Jahr</span><select data-change="year" aria-label="Jahr">${yearOpts()}</select></div>
   <section class="card stx">${!hat("steuer")?`<div class="stx-big"><span class="small">Ergebnis Vermietung ${esc(y)}</span><div>${esc(eur(os.reduce((s,o)=>s+steuerCalc(o.id,y,true).erg,0)))}</div><span class="small">${PKLOCK} Steuerersparnis in Euro: Premium oder Steuer-Plus</span></div>`:`<div class="stx-big"><span class="small">${B?`Deine Vermietung ${B.effekt>=0?"spart dir":"kostet dich"} ${esc(y)} ca.`:`Deine Häuser sparen dir ${esc(y)} ca.`}</span><div>${esc(eur(B?Math.abs(B.effekt):ges))}</div><span class="small">Steuern${B?(B.einbeh?` · voraussichtlich ${B.erstattung>=0?"Erstattung":"Nachzahlung"} ${esc(eur(Math.abs(B.erstattung)))}`:""):" (geschätzt – Gehalt hochladen für genaue Zahl)"}</span></div>`}
   <div class="kpis"><div class="kpi"><div class="v">${eur(ein)}</div><div class="l">Mieteinnahmen ${esc(y)}</div></div><div class="kpi"><div class="v">${eur(aus)}</div><div class="l">Ausgaben ${esc(y)}</div></div><div class="kpi ${cf<0?"bad":""}"><div class="v">${cf>=0?"+":"−"}${eur(Math.abs(cf))}</div><div class="l">Cashflow / Monat</div></div><div class="kpi"><div class="v">${os.filter(o=>o.kauf?.kaufpreis).length}/${os.length}</div><div class="l">Kaufdaten erfasst</div></div></div></section>
-  <div class="quick">
-    <button data-act="scanBeleg">${IC.beleg}Beleg scannen</button><button data-act="stapelOpen">${IC.beleg}Viele Bons</button>
-    <button data-act="scanKauf">${IC.vertrag}Kaufvertrag</button>
-    ${st.role==="master"?`<button data-act="ekScan" data-p="ich">${FSVG.lohn}Gehalt hochladen</button>`:""}
-    <button data-act="finKosten">${FSVG.kredit}Kredit & Kosten</button>
-    <button data-act="stb">${FSVG.stb}An Steuerberater</button>
-    ${isAdmin()?`<button data-act="bank">${FSVG.bank}Bankabgleich</button>`:""}
-  </div>
   ${att.length?`<section class="list"><div class="sec-title"><h2>Zu erledigen</h2><span>${att.length}</span></div>${att.map(x=>`<div class="item s-${x.c}"><div class="head"><div><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div></div><div class="row">${x.a}</div></div>`).join("")}</section>`:""}
-  <section class="list"><div class="sec-title"><h2>Bereiche</h2></div>
+  <section class="list"><div class="sec-title"><h2>Laufend</h2></div><div class="card mehrg">
    ${row("ausgaben",IC.beleg,"Ausgaben & Belege",`${esc(eur(aus))} in ${esc(y)} · nach Kategorie, umlagefähig`)}
    ${row("miete",FSVG.miete,"Mieteingänge",`${esc(eur(istM))} eingegangen · Rückstände, Bankabgleich`)}
-   ${row("haus",FSVG.haus,"Häuser: Finanzierung, Kauf & Steuer",`Cashflow, Kredite, Kaufvertrag, Abschreibung, 15-%-Grenze`)}
-   ${st.role==="master"?row("steuer",FSVG.lohn,"Einkommen & Steuer",B?`Grenzsteuersatz ${esc(pctF(B.grenz))} · Steuer mit Vermietung ${esc(eur(B.mit.sum))}`:"Gehalt hochladen → echte Steuer und Erstattung"):""}
+   ${row("sepa",FSVG.miete,"Miete per Lastschrift (SEPA)",`Mandate · Monatsdatei für die Bank`)}
+  </div></section>
+  <section class="list"><div class="sec-title"><h2>Häuser & Vermögen</h2></div><div class="card mehrg">
+   ${row("haus",FSVG.haus,"Finanzierung, Kauf & Steuer je Haus",`Cashflow, Kredite, Kaufvertrag, Abschreibung, 15-%-Grenze`)}
+   ${row("rendite",FSVG.haus,"Rendite je Wohnung",`Welche Wohnung lohnt sich · Leerstand · Cashflow`)}
+   ${row("wert",FSVG.haus,"Wert & Vermögen",`Wert, Restschuld und Eigenkapital je Haus`)}
+  </div></section>
+  <section class="list"><div class="sec-title"><h2>Einmal im Jahr</h2></div><div class="card mehrg">
    ${row("nk",FSVG.haus,"Nebenkostenabrechnung",`Je Haus und Jahr · Verteilerschlüssel · PDF je Mieter`)}
    ${row("mietanp",FSVG.miete,"Miete anpassen",`Mietspiegel, Kappungsgrenze, Indexmiete · Brief`)}
    ${row("jahr",FSVG.jahr,"Jahresabschluss",`Ergebnis je Haus, Anlage V, Steuer-Effekt`)}
    ${row("anlv",FSVG.stb,"Anlage V & Grundsteuer",`Werte für ELSTER je Haus · Grundsteuerbescheid`)}
-   ${row("rendite",FSVG.haus,"Rendite je Wohnung",`Welche Wohnung lohnt sich · Leerstand · Cashflow`)}
-   ${row("wert",FSVG.haus,"Wert & Vermögen",`Wert, Restschuld und Eigenkapital je Haus`)}
-   ${row("sepa",FSVG.miete,"Miete per Lastschrift (SEPA)",`Mandate · Monatsdatei für die Bank`)}
-   ${row("export",FSVG.stb,"Export für Steuerberater",`Buchungsliste und Einnahmen-Überschuss als CSV`)}
-   <button class="vrow" data-act="stb"><span class="tile">${FSVG.stb}</span><span class="vt"><b>Steuerberater</b><small class="vk">PDF mit Übersicht, Mieteinnahmen, Ausgaben, AfA und Belegen + Excel – per E-Mail senden</small></span><span class="chev">›</span></button>
-  </section>
+   ${st.role==="master"?row("steuer",FSVG.lohn,"Einkommen & Steuer",B?`Grenzsteuersatz ${esc(pctF(B.grenz))} · Steuer mit Vermietung ${esc(eur(B.mit.sum))}`:"Gehalt hochladen → echte Steuer und Erstattung"):""}
+  </div></section>
+  <section class="list"><div class="sec-title"><h2>Steuerberater</h2></div><div class="card mehrg">
+   <button class="vrow" data-act="stb"><span class="tile">${FSVG.stb}</span><span class="vt"><b>Unterlagen senden</b><small class="vk">PDF mit Übersicht, Mieten, Ausgaben, AfA und Belegen + Excel per E-Mail</small></span><span class="chev">›</span></button>
+   ${row("export",FSVG.stb,"Export als CSV",`Buchungsliste und Einnahmen-Überschuss`)}
+  </div></section>
   <p class="small">Alle Steuerzahlen sind Schätzungen, keine Steuerberatung.</p>`;
 }
 function vFinHaus(){
@@ -3826,7 +3824,7 @@ function vGeld(){
   const ks=Object.entries(byK).sort((a,b)=>b[1]-a[1]), mx=ks[0]?.[1]||1;
   return `${finBack(st.sub.geld)}${filt}
   <div class="kpis"><div class="kpi"><div class="v">${eur(sum)}</div><div class="l">Ausgaben ${esc(st.year)}</div></div><div class="kpi"><div class="v">${eur(uml)}</div><div class="l">umlagefähig</div></div><div class="kpi"><div class="v">${eur(sum-uml)}</div><div class="l">nicht umlagefähig</div></div><div class="kpi ${mkOpen?"warn":""}"><div class="v">${eur(mkOpen)}</div><div class="l">Vom Mieter zu erstatten</div></div></div>
-  <div class="row"><button class="btn pri" data-act="scanBeleg">Beleg scannen</button><button class="btn" data-act="new" data-col="ausgaben">Manuell erfassen</button><button class="btn" data-act="stb">An Steuerberater senden</button></div>
+  <div class="row"><button class="btn pri" data-act="scanBeleg">Beleg scannen</button><button class="btn" data-act="new" data-col="ausgaben">Von Hand</button></div>
   ${ks.length?`<div class="card bars">${ks.map(([k,v])=>`<div class="bar"><span>${esc(k)}</span><div class="track"><div class="fill" style="width:${Math.max(2,v/mx*100)}%"></div></div><span class="amt num">${eur(v)}</span></div>`).join("")}</div>`:""}
   <div class="list">${as.length?as.map(a=>`<div class="item s-${a.umlage?"ok":"neutral"}"><div class="head"><div><b>${esc(a.beschreibung||a.haendler||a.kategorie)}</b><div class="meta">${esc(fmtDate(a.datum))} · ${esc(objName(a.objektId))}${a.wohnungId?` · ${esc(wohn(a.wohnungId)?.lage||a.wohnungId)}`:" · ganzes Haus"}${a.haendler?` · ${esc(a.haendler)}`:""}</div></div><b class="num">${eur(a.betrag)}</b></div>
     <div class="row">${a.belegAsset?`<a href="${esc(assetUrl(a.belegAsset))}" target="_blank" rel="noopener"><img class="thumb" src="${esc(assetUrl(a.belegAsset))}" alt="Beleg"></a>`:""}<span class="pill neutral">${esc(a.kategorie||"")}</span>${isMK(a)?`<span class="pill ${a.erstattet?"ok":"warn"}">${a.erstattet?"erstattet":"trägt Mieter"}</span>`:(a.umlage?`<span class="pill ok">umlagefähig</span>`:"")}${a.privatAbzug>0?`<span class="pill warn">− ${eur(a.privatAbzug)} privat aussortiert</span>`:""}${a.mitBeleg?`<span class="pill neutral">gehört zu: ${esc(a.mitBeleg)}</span>`:""}${a.ticketId&&st.data[a.ticketCol]?.[a.ticketId]?`<button class="btn sm" data-act="openTicket" data-col="${esc(a.ticketCol)}" data-id="${esc(a.ticketId)}">Ticket ${esc(tNr(st.data[a.ticketCol][a.ticketId]))}</button>`:""}<button class="btn sm ghost" data-act="edit" data-col="ausgaben" data-id="${esc(a.id)}">Bearbeiten</button></div></div>`).join(""):emptyBox("Noch keine Ausgaben. Fotografiere deinen ersten Kassenbon mit „Beleg scannen“.")}</div>`;
@@ -3974,7 +3972,7 @@ const ACT={
   plusGo:d=>{ const f=(window.__plusItems||[])[+d.i]; if(f){ closeSheet(); setTimeout(f[2],60); } },
   osubMehr:()=>{ st.osubMehr=!st.osubMehr; render(); },
   plus:()=>{ const oid=st.objekt||"";
-    const it=[["Beleg oder Rechnung","Foto, Screenshot oder PDF",()=>ACT.scanBeleg()],["Viele Bons auf einmal","Stapel hochladen",()=>ACT.stapelOpen()],["Mieter einziehen","Vertrag scannen, erstellen oder von Hand",()=>ACT.einziehen({o:oid})],["Ticket","Schaden oder Verstoß",()=>plusSheet([["Schaden","Etwas ist kaputt",()=>ACT.new({col:"schaeden",preObjektId:oid||undefined})],["Verstoß","Gegen die Hausordnung",()=>ACT.new({col:"verstoesse",preObjektId:oid||undefined})]],"Neues Ticket")],["Zählerstand","Zähler fotografieren",()=>ACT.scanZaehler({})],["Laufende Kosten / Kredit","Vertrag oder Bescheid hochladen",()=>ACT.finKosten()],["Aushang","Schwarzes Brett",()=>ACT.new({col:"brett"})]];
+    const it=[["Beleg oder Rechnung","Foto, Screenshot oder PDF",()=>ACT.scanBeleg()],["Viele Bons auf einmal","Stapel hochladen",()=>ACT.stapelOpen()],["Mieter einziehen","Vertrag scannen, erstellen oder von Hand",()=>ACT.einziehen({o:oid})],["Ticket","Schaden oder Verstoß",()=>plusSheet([["Schaden","Etwas ist kaputt",()=>ACT.new({col:"schaeden",preObjektId:oid||undefined})],["Verstoß","Gegen die Hausordnung",()=>ACT.new({col:"verstoesse",preObjektId:oid||undefined})]],"Neues Ticket")],["Zählerstand","Zähler fotografieren",()=>ACT.scanZaehler({})],["Laufende Kosten / Kredit","Vertrag oder Bescheid hochladen",()=>ACT.finKosten()],["Kaufvertrag","Kaufpreis, Übergabe, Baujahr",()=>ACT.scanKauf({o:oid})],...(st.role==="master"?[["Gehalt / Lohnsteuer","Für die echte Steuerberechnung",()=>ACT.ekScan({p:"ich"})]]:[]),["Aushang","Schwarzes Brett",()=>ACT.new({col:"brett"})]];
     if(oid) it.push(["Wohnung anlegen","In diesem Haus",()=>ACT.new({col:"wohnungen",preObjektId:oid})]); else it.push(["Haus anlegen","Neues Objekt mit Adresse",()=>ACT.new({col:"objekte"})]);
     plusSheet(it,oid?`Neu in ${st.data.objekte[oid]?.name||"diesem Haus"}`:"Neu anlegen"); },
   einziehen:d=>{ const w=d.w&&wohn(d.w);

@@ -529,14 +529,14 @@ async function api(req, res, url) {
     const dd = JSON.parse(z.data), name = dd[qq.name || "name"] || "";
     if (dd[qq.id] && Q.nGet.get(dd[qq.id])) {
       const n = Q.nGet.get(dd[qq.id]);
-      if (d.neu) { const pass = startPasswort(); db.prepare("UPDATE nutzer SET hash=?, pwneu=1 WHERE id=?").run(hashPw(pass), n.id); Q.sDelUid.run(n.id); return json(res, 200, { ok: true, neuesPw: true, login: n.login, pass, name, telefon: dd.telefon || "" }); }
-      return json(res, 200, { ok: true, schon: true, login: n.login, name, telefon: dd.telefon || "" });
+      if (d.neu) { const pass = startPasswort(); db.prepare("UPDATE nutzer SET hash=?, pwneu=1 WHERE id=?").run(hashPw(pass), n.id); Q.sDelUid.run(n.id); return json(res, 200, { ok: true, neuesPw: true, login: n.login, pass, name, telefon: dd.telefon || String(d.telefon || "") }); }
+      return json(res, 200, { ok: true, schon: true, login: n.login, name, telefon: dd.telefon || String(d.telefon || "") });
     }
     const login = loginVorschlag(name), pass = startPasswort(), id = neueId("u_");
     Q.nNewM.run(id, login, String(name || login).trim(), qq.rolle || "interact", hashPw(pass), jetzt(), u.m);
     db.prepare("UPDATE nutzer SET pwneu=1 WHERE id=?").run(id);
     const nd = { ...dd, [qq.id]: id }; Q.docSet.run(col, d.id, JSON.stringify(nd), jetzt(), u.id); try { melde(u.m, qq.col, d.id, nd); } catch (e) {}
-    return json(res, 200, { ok: true, login, pass, name, telefon: dd.telefon || "" });
+    return json(res, 200, { ok: true, login, pass, name, telefon: dd.telefon || String(d.telefon || "") });
   }
   if (p[0] === "ki-status" && req.method === "GET") return json(res, 200, kiStatus());
   if (p[0] === "zugang-vorschlag" && req.method === "GET") { if (!istOwner(u) && !u.master) return json(res, 403, { fehler: "Nur für den Vermieter." }); return json(res, 200, { login: loginVorschlag(url.searchParams.get("name") || ""), pass: startPasswort() }); }

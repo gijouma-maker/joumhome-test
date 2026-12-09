@@ -288,11 +288,11 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
       "<div style='display:flex;gap:8px;justify-content:flex-end;margin-top:14px'><button data-a='zu' style='all:unset;cursor:pointer;padding:10px 14px;border-radius:999px;border:1px solid #444'>Schließen</button>" +
       (o.pass ? "<button data-a='wa' style='all:unset;cursor:pointer;padding:10px 16px;border-radius:999px;background:#25D366;color:#062;font-weight:700'>Per WhatsApp schicken</button>" : (o.col && o.id ? "<button data-a='neu' style='all:unset;cursor:pointer;padding:10px 16px;border-radius:999px;background:#25D366;color:#062;font-weight:700'>Neues Passwort + WhatsApp</button>" : "")) + "</div></div>";
     document.body.appendChild(bg);
-    bg.addEventListener("click", function (ev) { var b = ev.target.closest ? ev.target.closest("[data-a]") : null; if (ev.target === bg || (b && b.getAttribute("data-a") === "zu")) bg.remove(); if (b && b.getAttribute("data-a") === "wa") whatsapp(o); if (b && b.getAttribute("data-a") === "neu") { bg.remove(); zugangAuto(o.col, o.id, false, true).catch(function (x) { alert(x.message || "Ging nicht"); }); } });
+    bg.addEventListener("click", function (ev) { var b = ev.target.closest ? ev.target.closest("[data-a]") : null; if (ev.target === bg || (b && b.getAttribute("data-a") === "zu")) bg.remove(); if (b && b.getAttribute("data-a") === "wa") whatsapp(o); if (b && b.getAttribute("data-a") === "neu") { bg.remove(); zugangAuto(o.col, o.id, false, true, o.telefon).catch(function (x) { alert(x.message || "Ging nicht"); }); } });
   }
   /* Mieter/Handwerker bekommt automatisch einen Zugang (z. B. nach Vertrags-Unterschrift) */
-  async function zugangAuto(col, id, still, neu) {
-    var o = await api("zugang-auto", { method: "POST", body: JSON.stringify({ col: col, id: id, neu: !!neu }) });
+  async function zugangAuto(col, id, still, neu, telefon) {
+    var o = await api("zugang-auto", { method: "POST", body: JSON.stringify({ col: col, id: id, neu: !!neu, telefon: telefon || "" }) });
     o.col = col; o.id = id; if (!still) zugangZeigen(o); return o;
   }
   async function idee(text) {

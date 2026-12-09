@@ -94,7 +94,7 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     var bilder = [];
     for (var i of ((opts && opts.images) || [])) { var d = await bildDaten(i); if (d) bilder.push(d); }
     var nachr = Array.isArray(prompt) ? prompt : null;
-    var koerper = JSON.stringify({ prompt: nachr ? "" : String(prompt), nachrichten: nachr, bilder: bilder, json: !!alsJson, pruefen: !!(bilder.length && alsJson && window.__wnPruefen && window.__wnPruefen()) });
+    var koerper = JSON.stringify({ prompt: nachr ? "" : String(prompt), nachrichten: nachr, bilder: bilder, json: !!alsJson, pruefen: !!(bilder.length && alsJson && window.__wnPruefen && window.__wnPruefen()), schnell: !!(opts && opts.schnell) });
     if (!bilder.length) return api("ki", { method: "POST", body: koerper });
     // Fotos/Verträge: als Hintergrund-Auftrag – kein Abbruch bei langer KI-Arbeit, kurzem Funkloch oder App im Hintergrund
     var auftrag = null;

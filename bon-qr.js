@@ -45,23 +45,104 @@
     return null;
   }
 
-  /* Foto für die KI aufbereiten: Graustufen + Kontrast strecken (hilft bei blassem Thermopapier, Schatten, schlechtem Licht).
-     Das Original bleibt als Beleg gespeichert – nur die KI bekommt die aufbereitete Fassung. */
-  async function aufbereiten(blob) {
+  /* Foto für die KI aufbereiten (Stand 10.12.2026). Das Original bleibt als Beleg gespeichert (GoBD) – nur die KI bekommt diese Fassung.
+     Schritte, wie sie bei Beleg-OCR üblich sind:
+     1. Zuschneiden: nur das helle Papier, Tisch/Hintergrund weg.
+     2. Licht ausgleichen: Schatten, Knicke und ungleiches Licht herausrechnen (Bild ÷ geschätzter Papier-Hintergrund).
+     3. Kontrast strecken + blasse Thermoschrift abdunkeln (Gamma).
+     4. Leicht nachschärfen.
+     Bewusst KEIN hartes Schwarz-Weiß: DeepSeek-OCR und Qwen3-VL lesen Graustufen besser, harte Schwellen zerstören blasse Ziffern.
+     opt.fein = größere Auflösung für schwer lesbare Bons (2. Durchgang). */
+  function grauVon(img, maxSeite) {
+    var sc = Math.min(1, maxSeite / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * sc)), h = Math.max(1, Math.round(img.height * sc));
+    var c = document.createElement("canvas"); c.width = w; c.height = h; var g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0, w, h); var p = g.getImageData(0, 0, w, h).data, G = new Float32Array(w * h), S = new Uint8Array(w * h);
+    for (var i = 0, k = 0; i < p.length; i += 4, k++) { var r = p[i], gg = p[i + 1], b = p[i + 2]; G[k] = (r * 299 + gg * 587 + b * 114) / 1000; S[k] = Math.max(r, gg, b) - Math.min(r, gg, b); }
+    return { w: w, h: h, G: G, S: S };
+  }
+  /* Papier-Hintergrund je Block schätzen (helles Perzentil), dann glätten */
+  function hintergrund(B, bs) {
+    var bw = Math.ceil(B.w / bs), bh = Math.ceil(B.h / bs), H = new Float32Array(bw * bh), sat = new Float32Array(bw * bh), hist = new Uint32Array(256);
+    for (var by = 0; by < bh; by++) for (var bx = 0; bx < bw; bx++) {
+      hist.fill(0); var n = 0, ss = 0;
+      for (var y = by * bs; y < Math.min(B.h, (by + 1) * bs); y++) for (var x = bx * bs; x < Math.min(B.w, (bx + 1) * bs); x++) { var k = y * B.w + x; hist[B.G[k] | 0]++; ss += B.S[k]; n++; }
+      var ziel = n * 0.1, acc = 0, v = 255; while (v > 0 && (acc += hist[v]) < ziel) v--; // 90. Perzentil = Papier, nicht Schrift
+      H[by * bw + bx] = v; sat[by * bw + bx] = ss / Math.max(1, n);
+    }
+    for (var r = 0; r < 2; r++) { var T = H.slice(); for (var y2 = 0; y2 < bh; y2++) for (var x2 = 0; x2 < bw; x2++) { var s = 0, m = 0; for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) { var yy = y2 + dy, xx = x2 + dx; if (yy < 0 || xx < 0 || yy >= bh || xx >= bw) continue; s += T[yy * bw + xx]; m++; } H[y2 * bw + x2] = s / m; } }
+    return { bw: bw, bh: bh, H: H, sat: sat, roh: null };
+  }
+  /* Papierfläche finden: helle, wenig bunte Blöcke → größter zusammenhängender Streifen in Zeilen und Spalten */
+  function papierRahmen(B, bs) {
+    var bw = Math.ceil(B.w / bs), bh = Math.ceil(B.h / bs), hell = new Uint8Array(bw * bh), werte = [];
+    var mit = new Float32Array(bw * bh), sat = new Float32Array(bw * bh);
+    for (var by = 0; by < bh; by++) for (var bx = 0; bx < bw; bx++) { var s = 0, q = 0, n = 0; for (var y = by * bs; y < Math.min(B.h, (by + 1) * bs); y += 2) for (var x = bx * bs; x < Math.min(B.w, (bx + 1) * bs); x += 2) { var k = y * B.w + x; s += B.G[k]; q += B.S[k]; n++; } mit[by * bw + bx] = s / n; sat[by * bw + bx] = q / n; werte.push(s / n); }
+    werte.sort(function (a, b) { return a - b; }); var schw = (werte[Math.floor(werte.length * 0.25)] + werte[Math.floor(werte.length * 0.95)]) / 2;
+    for (var i = 0; i < hell.length; i++) hell[i] = mit[i] > schw && sat[i] < 45 ? 1 : 0;
+    function lauf(anz, len, get) { var best = [0, -1], a = -1; for (var i = 0; i <= anz; i++) { var ok = i < anz && get(i) / len > 0.12; if (ok && a < 0) a = i; if ((!ok || i === anz) && a >= 0) { var e = ok ? i : i - 1; if (e - a > best[1] - best[0]) best = [a, e]; a = -1; } } return best; }
+    var zr = lauf(bh, bw, function (y) { var c = 0; for (var x = 0; x < bw; x++) c += hell[y * bw + x]; return c; });
+    var sr = lauf(bw, bh, function (x) { var c = 0; for (var y = zr[0]; y <= zr[1]; y++) c += hell[y * bw + x]; return c; });
+    if (zr[1] < 0 || sr[1] < 0) return null;
+    var x0 = Math.max(0, (sr[0] - 1) * bs), y0 = Math.max(0, (zr[0] - 1) * bs), x1 = Math.min(B.w, (sr[1] + 2) * bs), y1 = Math.min(B.h, (zr[1] + 2) * bs);
+    var anteil = (x1 - x0) * (y1 - y0) / (B.w * B.h);
+    return anteil > 0.12 && anteil < 0.92 ? { x: x0 / B.w, y: y0 / B.h, w: (x1 - x0) / B.w, h: (y1 - y0) / B.h } : null;
+  }
+  async function aufbereiten(blob, opt) {
+    opt = opt || {};
     try {
       var img = await bild(blob); if (!img) return blob;
-      var sc = Math.min(1, 2000 / Math.max(img.width, img.height)), w = Math.round(img.width * sc), h = Math.round(img.height * sc);
+      // 1. Zuschneiden (auf kleiner Vorschau gesucht)
+      var V = grauVon(img, 600), rahmen = null; try { rahmen = papierRahmen(V, 20); } catch (e) {}
+      var sx = 0, sy = 0, sw = img.width, sh = img.height;
+      if (rahmen) { sx = Math.round(rahmen.x * img.width); sy = Math.round(rahmen.y * img.height); sw = Math.round(rahmen.w * img.width); sh = Math.round(rahmen.h * img.height); }
+      var maxS = opt.fein ? 2600 : 2000, sc = Math.min(opt.fein ? 2 : 1.5, maxS / Math.max(sw, sh)); // kleine Fotos etwas vergrößern
+      var w = Math.round(sw * sc), h = Math.round(sh * sc);
       var c = document.createElement("canvas"); c.width = w; c.height = h; var g = c.getContext("2d", { willReadFrequently: true });
-      g.drawImage(img, 0, 0, w, h); var d = g.getImageData(0, 0, w, h), p = d.data, hist = new Uint32Array(256), n = w * h;
-      for (var i = 0; i < p.length; i += 4) { var y = (p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000 | 0; p[i] = y; hist[y]++; }
-      var lo = 0, hi = 255, acc = 0; while (lo < 255 && (acc += hist[lo]) < n * 0.01) lo++; acc = 0; while (hi > 0 && (acc += hist[hi]) < n * 0.05) hi--;
-      if (hi - lo < 30) return blob;
-      var f = 255 / (hi - lo);
-      for (var j = 0; j < p.length; j += 4) { var v = (p[j] - lo) * f; v = v < 0 ? 0 : v > 255 ? 255 : v; v = 255 * Math.pow(v / 255, 1.15); p[j] = p[j + 1] = p[j + 2] = v; }
+      g.imageSmoothingQuality = "high"; g.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+      var d = g.getImageData(0, 0, w, h), p = d.data, n = w * h, G = new Float32Array(n), S = new Uint8Array(n);
+      for (var i = 0, k = 0; i < p.length; i += 4, k++) { G[k] = (p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000; }
+      // 2. Licht ausgleichen
+      var bs = Math.max(16, Math.round(Math.max(w, h) / 40)), HG = hintergrund({ w: w, h: h, G: G, S: S }, bs);
+      var bw = HG.bw, bh = HG.bh, Hb = HG.H, hist = new Uint32Array(256);
+      for (var y = 0; y < h; y++) {
+        var fy = Math.min(bh - 1, Math.max(0, (y + 0.5) / bs - 0.5)), y0 = Math.floor(fy), y1 = Math.min(bh - 1, y0 + 1), ty = fy - y0;
+        for (var x = 0; x < w; x++) {
+          var fx = Math.min(bw - 1, Math.max(0, (x + 0.5) / bs - 0.5)), x0 = Math.floor(fx), x1 = Math.min(bw - 1, x0 + 1), tx = fx - x0;
+          var bg = (Hb[y0 * bw + x0] * (1 - tx) + Hb[y0 * bw + x1] * tx) * (1 - ty) + (Hb[y1 * bw + x0] * (1 - tx) + Hb[y1 * bw + x1] * tx) * ty;
+          var kk = y * w + x, v = G[kk] / Math.max(40, bg) * 255; v = v > 255 ? 255 : v; G[kk] = v; hist[v | 0]++;
+        }
+      }
+      // 3. Kontrast: dunkelstes 0,5 % → schwarz, Papier → weiß, blasse Schrift abdunkeln
+      var lo = 0, acc = 0; while (lo < 200 && (acc += hist[lo]) < n * 0.005) lo++;
+      var hi = 255; acc = 0; while (hi > lo + 40 && (acc += hist[hi]) < n * 0.25) hi--; hi = Math.max(hi, 200);
+      var f = 255 / Math.max(30, hi - lo), gam = opt.fein ? 1.6 : 1.4;
+      for (var m = 0; m < n; m++) { var t = (G[m] - lo) * f; t = t < 0 ? 0 : t > 255 ? 255 : t; G[m] = 255 * Math.pow(t / 255, gam); }
+      // 4. leicht nachschärfen (Unschärfe-Maske 3×3)
+      var st = opt.fein ? 0.8 : 0.5;
+      for (var yy = 0; yy < h; yy++) for (var xx = 0; xx < w; xx++) {
+        var q = yy * w + xx, o = G[q], s2 = 0, c2 = 0;
+        if (yy > 0) { s2 += G[q - w]; c2++; } if (yy < h - 1) { s2 += G[q + w]; c2++; } if (xx > 0) { s2 += G[q - 1]; c2++; } if (xx < w - 1) { s2 += G[q + 1]; c2++; }
+        var z = o + st * (o - s2 / c2); z = z < 0 ? 0 : z > 255 ? 255 : z; var j4 = q * 4; p[j4] = p[j4 + 1] = p[j4 + 2] = z; p[j4 + 3] = 255;
+      }
       g.putImageData(d, 0, 0);
       return await new Promise(function (ok) { c.toBlob(function (b) { ok(b || blob); }, "image/jpeg", 0.9); });
     } catch (e) { return blob; }
   }
+  /* Wie gut lesbar ist das Foto? 0–100 (Schärfe + Kontrast + Größe). Für die Reihenfolge: leichte zuerst, schwere ans Ende. */
+  async function qualitaet(blob) {
+    try {
+      var img = await bild(blob); if (!img) return { score: 50 };
+      var B = grauVon(img, 700), w = B.w, h = B.h, G = B.G, lap = 0, lm = 0, nn = 0, hist = new Uint32Array(256);
+      for (var y = 1; y < h - 1; y += 2) for (var x = 1; x < w - 1; x += 2) { var k = y * w + x, L = 4 * G[k] - G[k - 1] - G[k + 1] - G[k - w] - G[k + w]; lap += L * L; lm += L; nn++; hist[G[k] | 0]++; }
+      var schaerfe = lap / nn - (lm / nn) * (lm / nn);
+      var lo = 0, a = 0; while (lo < 255 && (a += hist[lo]) < nn * 0.02) lo++; var hi = 255; a = 0; while (hi > 0 && (a += hist[hi]) < nn * 0.1) hi--;
+      var kontrast = hi - lo, px = img.width * img.height;
+      var s = Math.min(45, Math.sqrt(schaerfe) * 1.2) + Math.min(35, kontrast / 4) + (px >= 1.5e6 ? 20 : px >= 6e5 ? 12 : 5);
+      var grund = schaerfe < 60 ? "unscharf" : kontrast < 70 ? "wenig Kontrast" : px < 6e5 ? "kleines Foto" : "";
+      return { score: Math.round(Math.max(0, Math.min(100, s))), schaerfe: Math.round(schaerfe), kontrast: kontrast, grund: grund };
+    } catch (e) { return { score: 50 }; }
+  }
+  window.bonQualitaet = qualitaet;
   window.bonAufbereiten = aufbereiten;
   /* Kontrolle: passen die gelesenen Positionen zur Summe? → Abweichung in € (null = nicht prüfbar) */
   window.bonSummeDiff = function (positionen, gesamt, feld) {

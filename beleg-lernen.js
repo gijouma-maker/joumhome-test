@@ -95,8 +95,8 @@ ACT.lernLeeren=async()=>{ if(!window.confirm("Lern-Speicher wirklich leeren?")) 
    Danach unter „Heute“ → „Belege prüfen“: pro Bon „✓ Passt“ oder ändern – Korrekturen lernt die KI. */
 const S={items:[],laeuft:false,geladen:false};
 window.__stapel=S;
-async function sichern(){ try{ await stashSet("stapel",S.items.filter(i=>["warten","lesen"].includes(i.status)).map(i=>({id:i.id,file:i.file}))); }catch(e){} }
-async function laden(){ if(S.geladen) return; S.geladen=true; try{ const l=await stashGet("stapel"); if(Array.isArray(l)&&l.length){ l.forEach(x=>{ if(x&&x.file&&!S.items.some(i=>i.id===x.id)) S.items.push({id:x.id,file:x.file,status:"warten"}); }); } }catch(e){} }
+async function sichern(){ try{ await stashSet("stapel",S.items.filter(i=>["warten","lesen","schwer"].includes(i.status)).map(i=>({id:i.id,file:i.file,schwer:i.status==="schwer"||i.durchgang==="gruendlich",q:i.q}))); }catch(e){} }
+async function laden(){ if(S.geladen) return; S.geladen=true; try{ const l=await stashGet("stapel"); if(Array.isArray(l)&&l.length){ l.forEach(x=>{ if(x&&x.file&&!S.items.some(i=>i.id===x.id)) S.items.push({id:x.id,file:x.file,status:x.schwer?"schwer":"warten",q:x.q}); }); } }catch(e){} }
 const hk=x=>String(x||"").toLowerCase().replace(/[^a-z0-9äöüß]+/g," ").trim().split(" ").slice(0,2).join(" ");
 function ortVorschlag(v){ const h=hk(v.haendler);
   const fr=h&&list("ausgaben").filter(a=>a.objektId&&hk(a.haendler)===h).sort((a,b)=>String(b.datum||"").localeCompare(String(a.datum||"")))[0];
@@ -123,32 +123,47 @@ async function anlegen(it){
   const id="aus-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   await st.db.collection("ausgaben").doc(id).set(d); return {id};
 }
+/* Zwei Durchgänge (10.12.2026):
+   1. Schnell: gut lesbare Fotos zuerst (nach Schärfe/Kontrast sortiert), nur OCR-Text – findet die KI zu wenig Text
+      oder passt die Summe nicht, kommt der Bon als „schwer“ ans Ende.
+   2. Gründlich: die schweren mit größerem Bild, Bild an die KI und zweitem Kontroll-Durchgang. */
+const offenSt=["warten","lesen","schwer"];
 async function arbeiten(){ if(S.laeuft) return; S.laeuft=true; S.start=S.start||Date.now();
-  try{ let it; while((it=S.items.find(i=>i.status==="warten"))){
+  try{
+    for(const i of S.items) if(i.status==="warten"&&i.q==null&&window.bonQualitaet){ try{ const q=await window.bonQualitaet(i.file); i.q=q.score; i.qGrund=q.grund||""; }catch(e){ i.q=50; } }
+    let it;
+    const naechster=()=>{ const w=S.items.filter(i=>i.status==="warten"&&(i.q==null||i.q>=25)).sort((a,b)=>(b.q??50)-(a.q??50));
+      if(w.length) return [w[0],"schnell"];
+      const h=S.items.find(i=>i.status==="schwer"||i.status==="warten"); return h?[h,"gruendlich"]:[null]; };
+    let art; while(([it,art]=naechster())[0]){
     if(!await nutzen("scans")){ paketSperre("scans"); break; }
-    it.status="lesen"; zeig();
-    try{ const blob=await compress(it.file); it.pre=await belegLesen(it.file,blob,{}); it.pre.blob=it.pre.blob||blob;
-      if(it.pre?.r?.err){ it.status="fehler"; it.err=it.pre.r.err; }
+    it.status="lesen"; it.durchgang=art; S.durchgang=art; zeig();
+    try{ const blob=await compress(it.file); it.pre=await belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}); it.pre.blob=it.pre.blob||blob;
+      if(it.pre?.schwer){ it.status="schwer"; it.err=""; }
+      else if(it.pre?.r?.err){ it.status="fehler"; it.err=it.pre.r.err; }
       else { const e=await anlegen(it); it.status=e.doppelt?"doppelt":e.fehler?"fehler":"gespeichert"; it.err=e.fehler||""; it.aid=e.id||""; }
-    }catch(e){ it.status="fehler"; it.err=String(e?.message||e).slice(0,100); }
+    }catch(e){ it.status=art==="schnell"?"schwer":"fehler"; it.err=String(e?.message||e).slice(0,100); }
     it.pre=null; await sichern(); zeig();
-  } }finally{ S.laeuft=false; }
+  } }finally{ S.laeuft=false; S.durchgang=""; }
   const z=s=>S.items.filter(i=>i.status===s).length;
-  if(S.items.length&&!S.items.some(i=>["warten","lesen"].includes(i.status))) toast(`Belege fertig: ${z("gespeichert")} angelegt${z("doppelt")?`, ${z("doppelt")} doppelt übersprungen`:""}${z("fehler")?`, ${z("fehler")} nicht lesbar`:""} – unter „Heute“ prüfen`);
+  if(S.items.length&&!S.items.some(i=>offenSt.includes(i.status))) toast(`Belege fertig: ${z("gespeichert")} angelegt${z("doppelt")?`, ${z("doppelt")} doppelt übersprungen`:""}${z("fehler")?`, ${z("fehler")} nicht lesbar`:""} – unter „Heute“ prüfen`);
   zeig();
 }
 let zT=0; function zeig(){ clearTimeout(zT); zT=setTimeout(()=>{ try{ if(st.tab==="start"&&!document.getElementById("bd").classList.contains("open")) render(); }catch(e){} },300); }
 /* Für „Heute“: Fortschritt und Prüfaufgabe */
-window.__stapelOffen=()=>S.items.some(i=>i.status==="warten"||i.status==="lesen");
+window.__stapelOffen=()=>S.items.some(i=>offenSt.includes(i.status));
 window.stapelAufgaben=function(att){ try{
-  const z=s=>S.items.filter(i=>i.status===s).length, n=S.items.length, offen=z("warten")+z("lesen");
+  const z=s=>S.items.filter(i=>i.status===s).length, n=S.items.length, offen=z("warten")+z("lesen")+z("schwer");
   if(offen){ const K=typeof kiStatusHol==="function"?kiStatusHol():null, mt=typeof minTxt==="function"?minTxt:(x=>Math.round(x/60)+" Min.");
     const fertig=`${z("gespeichert")} angelegt${z("doppelt")?` · ${z("doppelt")} doppelt`:""}${z("fehler")?` · ${z("fehler")} nicht lesbar`:""}`;
+    const schw=z("schwer")+S.items.filter(i=>i.status==="lesen"&&i.durchgang==="gruendlich").length;
     let s2=fertig+" · du kannst weiterarbeiten";
     if(K){ const proBon=K.schnitt.beleg, belegeZeit=offen*proBon;
       if(K.jetzt?.art==="vertrag"){ const rest=Math.max(30,Math.min(K.jetzt.seiten,3)*K.schnitt.vertragSeite-K.jetzt.seit); s2=`Wartet, bis der Vertrag fertig gelesen ist (noch ca. ${mt(rest)}). Danach ca. ${mt(belegeZeit)} für ${offen} Beleg${offen>1?"e":""}.`; }
-      else s2=`${fertig} · noch ca. ${mt(belegeZeit)} (etwa ${mt(proBon)} pro Beleg)`; }
-    att.unshift({c:"neutral",prog:1,pct:Math.round((n-offen)/n*100),t:`Belege werden gelesen: ${n-offen} von ${n}`,s:s2+" · Bitte die App ab und zu öffnen – geschlossen pausiert das Lesen.",a:""}); }
+      else if(S.durchgang==="gruendlich") s2=`${fertig} · jetzt die schwer lesbaren: noch ${schw}, ca. ${mt(schw*proBon*2)}`;
+      else s2=`${fertig} · noch ca. ${mt(Math.max(0,offen-schw)*proBon)} für die gut lesbaren${schw?`, ${schw} schwer lesbare kommen am Ende dran`:""}`; }
+    else if(schw) s2=`${fertig} · ${schw} schwer lesbare kommen am Ende dran`;
+    att.unshift({c:"neutral",prog:1,pct:Math.round((n-offen)/n*100),t:`Belege werden gelesen: ${n-offen} von ${n}${S.durchgang==="gruendlich"?" · 2. Durchgang":""}`,s:s2+" · Bitte die App ab und zu öffnen – geschlossen pausiert das Lesen.",a:""}); }
   const fe=S.items.filter(i=>i.status==="fehler");
   if(fe.length&&!offen) att.unshift({c:"bad",t:`${fe.length} Bon${fe.length>1?"s":""} nicht lesbar`,s:fe[0].err||"Bitte einzeln scannen oder von Hand eintragen",a:`<button class="btn sm" data-act="stapelFehler">Ansehen</button><button class="btn sm ghost" data-act="stapelLeeren">Ausblenden</button>`});
   const pr=list("ausgaben").filter(a=>a.pruefen);
@@ -187,7 +202,7 @@ ACT.belegAllePassen=async()=>{ const l=list("ausgaben").filter(a=>a.pruefen&&a.o
 ACT.belegAendern=d=>{ closeSheet(); setTimeout(()=>openForm("ausgaben",d.id),60); };
 ACT.belegWeg=async d=>{ if(!await ask("Diesen Beleg wieder löschen?")) return; await st.db.collection("ausgaben").doc(d.id).delete(); setTimeout(ACT.belegPruefliste,150); };
 ACT.stapelFehler=()=>{ const fe=S.items.filter(i=>i.status==="fehler"); openSheet(`<div class="spread"><h2>Nicht lesbare Bons</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="list">${fe.map(i=>`<div class="item"><div class="head"><b>${esc(i.file?.name||"Foto")}</b></div><div class="meta">${esc(i.err||"")}</div><div class="row"><button class="btn sm pri" data-act="stapelEinzeln" data-id="${i.id}">Einzeln scannen</button><button class="btn sm ghost" data-act="stapelSkip" data-id="${i.id}">Weg</button></div></div>`).join("")}</div>`); };
-ACT.stapelLeeren=()=>{ S.items=S.items.filter(i=>["warten","lesen"].includes(i.status)); render(); };
+ACT.stapelLeeren=()=>{ S.items=S.items.filter(i=>offenSt.includes(i.status)); render(); };
 ACT.stapelEinzeln=d=>{ const it=S.items.find(i=>i.id===d.id); if(!it) return; closeSheet(); it.status="uebersprungen"; setTimeout(()=>scanBeleg({files:[it.file]}),80); };
 ACT.stapelSkip=d=>{ const it=S.items.find(i=>i.id===d.id); if(it) it.status="uebersprungen"; ACT.stapelFehler(); if(!S.items.some(i=>i.status==="fehler")) closeSheet(); render(); };
 ACT.stapelPruefen=()=>ACT.belegPruefliste();
@@ -209,7 +224,7 @@ ACT.stapelOpen=async()=>{ await laden();
   <p class="muted">Wähle alle Bon-Fotos oder Screenshots auf einmal aus (bis zu 200, ein Bon pro Foto). Danach kannst du sofort weiterarbeiten: Die KI liest im Hintergrund, legt jede Ausgabe an und erkennt doppelte Bons. Unter „Heute“ prüfst du am Ende alles mit „✓ Passt“.</p>
   ${list("objekte").filter(o=>!o.verkauft).length>1?`<label class="small" for="stapelObj">Für welches Haus? (optional)</label><select id="stapelObj"><option value="">Automatisch erkennen</option>${list("objekte").filter(o=>!o.verkauft).map(o=>`<option value="${esc(o.id)}"${S.objekt===o.id?" selected":""}>${esc(o.name||o.id)}</option>`).join("")}</select>`:""}
   <label class="btn pri" style="display:block;text-align:center;margin:8px 0">📷 Fotos auswählen<input id="stapelIn" type="file" accept="image/*" multiple hidden></label>
-  ${S.items.some(i=>["warten","lesen"].includes(i.status))?`<div class="small">Gerade in Arbeit: ${S.items.filter(i=>["warten","lesen"].includes(i.status)).length} Bons.</div>`:""}`);
+  ${S.items.some(i=>offenSt.includes(i.status))?`<div class="small">Gerade in Arbeit: ${S.items.filter(i=>offenSt.includes(i.status)).length} Bons.</div>`:""}`);
   const so=document.getElementById("stapelObj"); if(so) so.onchange=()=>{ S.objekt=so.value||""; };
   const inp=document.getElementById("stapelIn"); if(inp) inp.onchange=async()=>{ const fs=[...inp.files].slice(0,200); if(!fs.length) return; if(so) S.objekt=so.value||""; S.start=Date.now(); fs.forEach((f,n)=>S.items.push({id:Date.now().toString(36)+n+Math.random().toString(36).slice(2,5),file:f,status:"warten"})); await sichern(); closeSheet(); st.tab="start"; render(); toast(`${fs.length} Bons übernommen – die KI liest im Hintergrund, du kannst weiterarbeiten`); arbeiten(); };
   if(S.items.some(i=>i.status==="warten")) arbeiten(); };

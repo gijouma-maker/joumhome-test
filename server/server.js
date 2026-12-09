@@ -306,13 +306,15 @@ async function ollamaOcr(b64) { // DeepSeek-OCR: Bild → reiner Text
   if (!r.ok) throw Object.assign(new Error("OCR (" + CFG.ocrModell + "): " + (j.error || r.status)), { status: 502, code: "ki_fehler" });
   return String(j.message?.content || "").trim();
 }
-async function ollama({ prompt, nachrichten, bilder, json: alsJson }) {
+async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
   if (CFG.ocrModell && bilder?.length) { // Schritt 1: DeepSeek-OCR liest den Text, Schritt 2: Hauptmodell ordnet ihn ein
     const texte = [];
     for (const b of bilder.slice(0, 4)) if (b?.data) { try { texte.push(await ollamaOcr(b.data)); } catch (e) { console.error(e.message); } }
+    if (schnell && !texte.some(Boolean) && kiArtVon({ prompt, nachrichten, bilder }) === "beleg") throw Object.assign(new Error("schwer lesbar"), { status: 422, code: "schwer" });
     if (texte.some(Boolean)) {
       const zusatz = "\n\nText, der auf dem Foto steht (per OCR gelesen, kann kleine Lesefehler haben):\n---\n" + texte.join("\n---\n").slice(0, 12000) + "\n---";
       const genugText = texte.join("").replace(/\s+/g, "").length >= 80 * Math.max(1, texte.length);
+      if (schnell && !genugText && kiArtVon({ prompt, nachrichten, bilder }) === "beleg") throw Object.assign(new Error("schwer lesbar"), { status: 422, code: "schwer" }); // schneller Durchgang: später gründlich
       const mitBild = /vl|vision|llava|gemma3/i.test(CFG.ollamaModell) && !(process.env.WN_OCR_NUR_TEXT !== "0" && genugText && kiArtVon({ prompt, nachrichten, bilder }) === "beleg"); // Verträge (oft handschriftlich) behalten das Bild // Bild nur, wenn die OCR zu wenig Text fand – spart auf dem Laptop viele Minuten
       if (Array.isArray(nachrichten) && nachrichten.length) { nachrichten = nachrichten.slice(); const l = nachrichten.at(-1); nachrichten[nachrichten.length - 1] = { ...l, content: (typeof l.content === "string" ? l.content : JSON.stringify(l.content)) + zusatz }; }
       else prompt = String(prompt || "") + zusatz;

@@ -3306,16 +3306,17 @@ async function imagesToPdf(blobs){
   }
   return d.output("blob");
 }
-async function aiJson(prompt,images){
+async function aiJson(prompt,images,extra){
   if(!st.sample) return {err:"KI ist hier nicht verfügbar – bitte die Felder selbst ausfüllen."};
   try{
     const lim=await st.sample.limits().catch(()=>null);
     if(images && !lim?.images) return {err:"Bildauswertung ist hier nicht verfügbar – bitte die Felder selbst ausfüllen."};
-    const opts=images?{images:images.slice(0,lim.images.maxCount)}:{};
+    const opts=images?{images:images.slice(0,lim.images.maxCount),...(extra||{})}:{};
     return {v:await st.sample.json(prompt,opts)};
   }catch(e){
     const m={not_granted:"KI wurde nicht erlaubt – Felder bitte selbst ausfüllen.",rate_limited:"KI gerade ausgelastet – später erneut versuchen.",invalid_json:"Beleg konnte nicht gelesen werden – bitte prüfen.",image_rejected:"Foto konnte nicht gelesen werden."};
     const roh=String(e?.message||"");
+    if(e?.code==="schwer") return {err:"schwer lesbar",schwer:true};
     return {err:m[e?.code]||(roh&&!/^Fehler \d+$/.test(roh)?`Auslesen fehlgeschlagen: ${roh.slice(0,140)}`:(/fetch|network|load failed/i.test(roh)?"Verbindung zur KI abgebrochen – bitte noch einmal versuchen.":"Auslesen fehlgeschlagen – bitte die Felder selbst ausfüllen."))};
   }
 }
@@ -3353,7 +3354,7 @@ async function belegLesen(file,blob,o={}){
   const qrP=window.bonQr?window.bonQr(file).catch(()=>null):Promise.resolve(null); // QR-Code der Kasse: Summe, MwSt, Datum exakt
   const qr=await Promise.race([qrP,new Promise(r=>setTimeout(()=>r(null),3000))]);
   const qrHint=qr&&qr.gesamt>0?`WICHTIG – laut QR-Code der Kasse (exakt, maschinenlesbar): Gesamtsumme ${qr.gesamt.toFixed(2)} €${Object.entries(qr.saetze).map(([k,b])=>`, davon zum Steuersatz ${k} %: ${(+b).toFixed(2)} €`).join("")}, Datum ${qr.datum||"?"}. Die Summe der Positionen muss dazu passen; Lebensmittel und Süßigkeiten (meist 7 %) im Baumarkt/Discounter sind fast immer privat.\n\n`:"";
-  const aiBlob=window.bonAufbereiten?await window.bonAufbereiten(blob):blob; // Graustufen + Kontrast nur für die KI
+  const aiBlob=window.bonAufbereiten?await window.bonAufbereiten(blob,{fein:!!o.fein}):blob; // zuschneiden, Licht ausgleichen, Kontrast – nur für die KI
   const bsp=h=>typeof lernBspTxt==="function"?lernBspTxt({kasse:qr?.kasse,haendler:h}):"";
   const baue=(vor,h)=>`${vor}${qrHint}${typeof lernTxt==="function"?lernTxt():""}${bsp(h)}Auf dem Foto ist ein deutscher Kassenbon oder eine Rechnung. Ein Vermieter hat damit Dinge für seine Mietwohnungen gekauft. Es können aber auch private Artikel dabei sein, die steuerlich NICHT als Kosten der Wohnung gelten dürfen.
 Antworte nur mit einem JSON-Objekt:
@@ -3372,10 +3373,12 @@ Zusätzlich im selben JSON-Objekt:
 "ticketGrund": kurz, warum dieses Ticket passt – oder null.
 "sperrig": true, wenn mindestens ein gekaufter Artikel nicht in einen normalen Pkw passt (z. B. Tür, Fenster, Badewanne, Duschwanne, Waschmaschine, Kühlschrank, Herd, Küchenmöbel, Schrank, Sofa, Matratze, Heizkörper, große Platten wie Gipskarton/OSB, Laminat oder Fliesen in größerer Menge, Holzbalken, viele Säcke Zement/Estrich), sonst false.
 "sperrigArtikel": kurze Bezeichnung des sperrigen Artikels (z. B. "Innentür 86 cm") oder null.`;
-  let r=await aiJson(baue(""),[aiBlob]);
+  let r=await aiJson(baue(""),[aiBlob],o.schnell?{schnell:true}:null);
+  if(o.schnell&&r.schwer) return {qr,r,blob,schwer:true}; // schneller Durchgang: schwere Bons kommen ans Ende
   let vgl=window.__wnVergleich; // Prüf-Modus: Claude hat denselben Bon gelesen
   // Selbstkontrolle: Positionen müssen zur Summe passen – sonst ein zweites Mal genau lesen (mit Beispielen dieses Händlers)
   try{ const v=r.v||{}, ges=qr&&qr.gesamt>0?qr.gesamt:num(v.betrag), c=window.bonSummeDiff?window.bonSummeDiff(v.positionen,ges,"betrag"):null;
+    if(!r.err&&c&&c.diff>0.05&&o.schnell&&!(qr&&qr.gesamt>0)) return {qr,r,blob,schwer:true}; // Summe passt nicht → im 2. Durchgang gründlich
     if(!r.err&&c&&c.diff>0.05){
       const r2=await aiJson(baue(`KONTROLLE – ZWEITER DURCHGANG: Beim ersten Lesen ergaben die Positionen zusammen ${c.summe.toFixed(2)} €, die Summe des Bons ist aber ${(+ges).toFixed(2)} €. Lies jede Zeile noch einmal sehr genau (Menge × Preis, Rabatte, Pfand, verwechselte Ziffern 3/8, 1/7, 5/6, 0/9) und gib das korrigierte JSON zurück.\n\n`,v.haendler),[aiBlob]);
       const c2=r2.v?window.bonSummeDiff(r2.v.positionen,qr&&qr.gesamt>0?qr.gesamt:num(r2.v.betrag),"betrag"):null;
@@ -3455,6 +3458,24 @@ async function scanVertrag(wid,vorher){
   vertragHintergrund(files,wid,!!vorher);
 }
 async function vertragWiederaufnehmen(){ try{ const j=await stashGet("vjob"); if(j&&j.files&&j.files.length&&Date.now()-j.t<24*3600e3&&!st.vjob){ toast("Unterbrochenen Vertrag weiter lesen …"); vertragHintergrund(j.files,j.wid,true); } }catch(e){} }
+/* Handschrift-Leitfaden für die eigene KI (Erfahrung von Claude, 10.12.2026) – geht bei Verträgen mit in die Anfrage */
+const HANDSCHRIFT_TIPPS=`
+So liest du Handschrift in deutschen Formularen zuverlässig:
+- Gedruckter Text hat Vorrang. Steht ein Wert gedruckt UND handschriftlich da, nimm den gedruckten.
+- Ziffern: Die deutsche 1 hat oft einen langen Aufstrich (sieht aus wie ^ oder 7 ohne Querstrich); die deutsche 7 hat meist einen Querstrich. 4 und 9, 5 und 6, 0 und 6, 3 und 8 genau unterscheiden. Komma statt Punkt bei Cent.
+- Buchstaben: „u“ hat oft einen Bogen darüber (ŭ) – nicht mit „n“ verwechseln. ß nicht mit B verwechseln. Umlaut-Punkte (ä, ö, ü) können als Strich geschrieben sein.
+- Namen: Schreibweise aus der Unterschrift und aus gedruckten Stellen (z. B. Fußzeile, Kopf) abgleichen.
+- Datum: Formen wie 1.3.24, 01.03.2024, 1. März 2024 sind gleich → YYYY-MM-DD. Zweistellige Jahre 00–49 = 20xx.
+- Beträge prüfen: Kaltmiete + Betriebskosten + Heizkosten (+ Stellplatz) ergeben die Gesamtmiete. Die Kaution ist höchstens 3 Kaltmieten.
+- Was du nicht sicher lesen kannst: null eintragen und den Feldnamen in "unsicher" aufnehmen – niemals raten.`;
+function vPlausi(v){ const p=[], n=x=>num(x)||0;
+  if(v.kalt!=null&&(n(v.kalt)<50||n(v.kalt)>10000)) p.push("kalt");
+  if(v.kaution!=null&&n(v.kalt)&&n(v.kaution)>n(v.kalt)*3.05) p.push("kaution");
+  if(v.gesamt!=null&&n(v.kalt)){ const s=n(v.kalt)+n(v.nk)+n(v.heiz), s2=s+n(v.stellplatz); if(Math.abs(s-n(v.gesamt))>1&&Math.abs(s2-n(v.gesamt))>1) p.push("kalt","nk","heiz","gesamt"); }
+  if(v.beginn){ const d=new Date(v.beginn); if(isNaN(d)||d.getFullYear()<1980||d>new Date(Date.now()+400*864e5)) p.push("beginn"); }
+  if(v.telefon&&String(v.telefon).replace(/\D/g,"").length<8) p.push("telefon");
+  (Array.isArray(v.unsicher)?v.unsicher:[]).forEach(f=>{ if(typeof f==="string") p.push(f); });
+  return [...new Set(p)].filter(f=>/^(kalt|nk|heiz|gesamt|kaution|beginn|telefon|name|name2|stellplatz|personen|lage|adresse|email)$/.test(f)); }
 async function vertragHintergrund(files,wid,ohneWechsel){
   st.vjob={status:"liest",t0:Date.now(),n:files.length}; render();
   const tick=setInterval(()=>{ if(st.vjob?.status!=="liest"){ clearInterval(tick); return; } if(st.tab==="start"&&!$("#bd").classList.contains("open")) render(); },15000);
@@ -3464,15 +3485,23 @@ async function vertragHintergrund(files,wid,ohneWechsel){
     await vLernLaden();
     const kiImgs=await Promise.all(imgs.slice(0,window.__wnKiLangsam?2:3).map(b=>window.bonAufbereiten?window.bonAufbereiten(b):b));
     const r=await aiJson(`Die Fotos zeigen die ersten Seiten eines deutschen Wohnungs-Mietvertrags (Formular, teils handschriftlich ausgefüllt; ein Foto kann auf dem Kopf stehen oder schief sein – dann trotzdem lesen).
-Lies die Vertragsdaten aus. Es kann ZWEI Mieter geben (z. B. Paar) – dann beide nennen. Beträge als Zahl ohne €-Zeichen, Komma als Dezimaltrenner beachten. Datum als YYYY-MM-DD.${vLernTxt()}
+Lies die Vertragsdaten aus. Es kann ZWEI Mieter geben (z. B. Paar) – dann beide nennen. Beträge als Zahl ohne €-Zeichen, Komma als Dezimaltrenner beachten. Datum als YYYY-MM-DD.${HANDSCHRIFT_TIPPS}${vLernTxt()}
 Antworte nur mit einem JSON-Objekt:
-{"vermieter":"Name des Vermieters oder null","name":"Vor- und Nachname des ersten Mieters","name2":"Vor- und Nachname des zweiten Mieters oder null","telefon":"oder null","email":"oder null","beginn":"Mietbeginn YYYY-MM-DD oder null","kalt":Kaltmiete oder null,"nk":Betriebskosten-Vorauszahlung oder null,"heiz":Heizkosten-Vorauszahlung oder null,"stellplatz":Stellplatz-Miete oder null,"kaution":Zahl oder null,"personen":Zahl oder null,"lage":"Lage der Wohnung im Haus, z. B. 1. OG links, oder null","adresse":"Straße Hausnummer, PLZ Ort der Mietwohnung oder null"}`,kiImgs);
+{"vermieter":"Name des Vermieters oder null","name":"Vor- und Nachname des ersten Mieters","name2":"Vor- und Nachname des zweiten Mieters oder null","telefon":"oder null","email":"oder null","beginn":"Mietbeginn YYYY-MM-DD oder null","kalt":Kaltmiete oder null,"nk":Betriebskosten-Vorauszahlung oder null,"heiz":Heizkosten-Vorauszahlung oder null,"stellplatz":Stellplatz-Miete oder null,"kaution":Zahl oder null,"personen":Zahl oder null,"lage":"Lage der Wohnung im Haus, z. B. 1. OG links, oder null","adresse":"Straße Hausnummer, PLZ Ort der Mietwohnung oder null","gesamt":Gesamtmiete laut Vertrag oder null,"unsicher":["Felder, die du nicht sicher lesen konntest"]}`,kiImgs);
     if(r.err){ st.vjob={status:"fehler",err:r.err,files,wid}; toast("Vertrag konnte nicht gelesen werden – siehe „Heute“"); return; }
-    const v=r.v||{};
+    let v=r.v||{};
+    // Kontrolle wie ein Mensch: passen die Zahlen zusammen? Sonst die fraglichen Felder ein zweites Mal gezielt lesen (größeres Bild)
+    try{ const fr=vPlausi(v); if(fr.length){ st.vjob={...st.vjob,schritt:"kontrolle"}; render();
+      const fein=await Promise.all(imgs.slice(0,3).map(b=>window.bonAufbereiten?window.bonAufbereiten(b,{fein:true}):b));
+      const r2=await aiJson(`KONTROLLE – ZWEITER BLICK auf einen deutschen Mietvertrag. Beim ersten Lesen waren diese Felder fraglich: ${fr.join(", ")}. Bisher gelesen: ${JSON.stringify(Object.fromEntries(fr.map(k=>[k,v[k]??null])))}.
+Suche genau diese Stellen im Vertrag und lies sie Ziffer für Ziffer neu.${HANDSCHRIFT_TIPPS}
+Antworte nur mit einem JSON-Objekt mit genau diesen Feldern (${fr.join(", ")}) und "unsicher":[…].`,fein);
+      if(r2.v){ const neu={...v}; fr.forEach(k=>{ if(r2.v[k]!=null&&r2.v[k]!=="") neu[k]=r2.v[k]; }); neu.unsicher=Array.isArray(r2.v.unsicher)?r2.v.unsicher:[]; if(vPlausi(neu).length<=fr.length){ v=neu; v._kontrolle=`2. Blick: ${fr.join(", ")}`; } }
+      v._fraglich=vPlausi(v); } }catch(x){}
     if(!ohneWechsel&&await vertragVermieterPruefen(v.vermieter,files)) return;
     const w=(wid&&wohn(wid))||vertragWohnung(v);
     const nk=(num(v.nk)||0)+(num(v.heiz)||0);
-    const notiz=[v.stellplatz?`Stellplatz ${eur(num(v.stellplatz))}`:"",nk?`Vorauszahlung NK+Heizung ${eur(nk)}`:"",v.adresse?`Laut Vertrag: ${[v.adresse,v.lage].filter(Boolean).join(", ")}`:""].filter(Boolean).join(" · ");
+    const notiz=[v.stellplatz?`Stellplatz ${eur(num(v.stellplatz))}`:"",nk?`Vorauszahlung NK+Heizung ${eur(nk)}`:"",v.adresse?`Laut Vertrag: ${[v.adresse,v.lage].filter(Boolean).join(", ")}`:"",v._fraglich?.length?`⚠ KI unsicher bei: ${v._fraglich.join(", ")} – bitte mit dem Vertrag vergleichen`:""].filter(Boolean).join(" · ");
     const daten={...(SCH.mieter.def?SCH.mieter.def():{}),name:v.name||"",mitmieter:v.name2||"",telefon:v.telefon||"",email:v.email||"",beginn:v.beginn||"",kalt:num(v.kalt),kaution:num(v.kaution),personen:num(v.personen),notiz,wohnungId:w?.id||"",ausVertrag:true,pruefen:true,kiRoh:JSON.stringify(v).slice(0,4000)};
     Object.keys(daten).forEach(k=>{ if(daten[k]==null||daten[k]==="") delete daten[k]; });
     if(!v.name){ st.vjob={status:"fehler",err:"Kein Mietername erkannt.",files,wid}; toast("Vertrag gelesen, aber kein Name erkannt – siehe „Heute“"); return; }

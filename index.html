@@ -515,6 +515,7 @@ html[data-theme="papier"] nav.tabs button[aria-current="page"],html[data-theme="
 .top-in .t #title,.top-in .t #subtitle{display:none}
 .top-in .jhWm{height:40px;width:auto;max-width:100%;color:var(--ink);display:block}
 .pgTitle{font-size:22px;font-weight:600;margin:0 0 2px;letter-spacing:-.01em}
+.ehem{opacity:.5;filter:grayscale(1)}.ehem:hover,.ehem:focus-within{opacity:.85}
 </style>
 </head>
 <body>
@@ -3545,7 +3546,7 @@ function vStart(){
 
 function mieterCard(m){
   const sc=scoreOf(m);
-  return `<div class="mrow"><div class="card-l" style="min-width:0"><button class="back" data-act="openMieter" data-id="${esc(m.id)}" style="color:var(--ink);font-size:15px">${esc(m.name)}</button><div class="small">${m.telefon?esc(m.telefon):"keine Nummer"}${m.aktiv===false?" · Zugang deaktiviert":""}</div></div><div class="row">${scoreRing(sc,40)}${waBtn(m.telefon,tmsg(m,"chat"),"Chat")}</div></div>`;
+  return `<div class="mrow"><div class="card-l" style="min-width:0"><button class="back" data-act="openMieter" data-id="${esc(m.id)}" style="color:var(--ink);font-size:15px">${esc(m.name)}</button><div class="small">${m.telefon?esc(m.telefon):"keine Nummer"}${m.aktiv===false?" · ehemaliger Mieter":""}</div></div><div class="row">${scoreRing(sc,40)}${m.aktiv===false?`<button class="btn sm" data-act="mieterAn" data-id="${esc(m.id)}">Wieder aktiv</button>`:waBtn(m.telefon,tmsg(m,"chat"),"Chat")+(isAdmin()&&!isTenant()?`<button class="btn sm ghost" data-act="mieterAus" data-id="${esc(m.id)}" title="Ausgezogen – Daten bleiben erhalten">Ausgezogen</button>`:"")}</div></div>`;
 }
 function vHaeuser(){
   if(st.mieter) return vMieter(st.mieter);
@@ -3555,10 +3556,10 @@ function vHaeuser(){
   if(st.sub.haeuser==="bewertung") return vBewertung();
   if(st.sub.haeuser==="mieter"){
     const q=st.q.toLowerCase();
-    const ms=list("mieter").filter(m=>!q||String(m.name).toLowerCase().includes(q)).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+    const ms=list("mieter").filter(m=>!q||String(m.name).toLowerCase().includes(q)).sort((a,b)=>(a.aktiv===false)-(b.aktiv===false)||String(a.name).localeCompare(String(b.name)));
     return `<button class="back" data-act="sub" data-key="haeuser" data-v="objekte">‹ Alle Objekte</button>
     <div class="filters"><input type="search" id="qMieter" placeholder="Mieter suchen" value="${esc(st.q)}" aria-label="Mieter suchen" style="flex:1"><button class="btn" data-act="scanVertrag">Vertrag scannen</button><button class="btn pri" data-act="new" data-col="mieter">Mieter anlegen</button></div>
-    <div class="card">${ms.length?ms.map(m=>`${mieterCard(m)}<div class="small" style="margin:-6px 0 4px">${esc(wohnFull(m.wohnungId))}</div>`).join(""):`<div class="small">Keine Mieter gefunden.</div>`}</div>`;
+    <div class="card">${ms.length?ms.map((m,i)=>`${m.aktiv===false&&(i===0||ms[i-1].aktiv!==false)?`<div class="small" style="margin:14px 0 6px;font-weight:600">Ehemalige Mieter</div>`:""}<div class="${m.aktiv===false?"ehem":""}">${mieterCard(m)}<div class="small" style="margin:-6px 0 4px">${esc(wohnFull(m.wohnungId))}${m.aktiv===false&&m.auszug?` · ausgezogen ${esc(fmtDate(m.auszug))}`:""}</div></div>`).join(""):`<div class="small">Keine Mieter gefunden.</div>`}</div>`;
   }
   const os=list("objekte").sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}));
   return `
@@ -3583,7 +3584,7 @@ function objUebersicht(o){
      <div class="o-m">${m?`<button class="back" data-act="openMieter" data-id="${esc(m.id)}" style="color:var(--ink);font-size:14.5px;font-weight:600">${esc(m.name)}</button><small>${sollOf(w.id)?esc(eur(sollOf(w.id)))+"/Monat":""}${m.telefon?"":" · keine Nummer"}</small>`:`<span class="small">frei</span><button class="btn sm pri" data-act="insOpen" data-w="${esc(w.id)}">Neu vermieten</button>`}${m&&kuendOfW(w.id)?`<button class="btn sm pri" data-act="insOpen" data-w="${esc(w.id)}">Wird frei · Neu vermieten</button>`:""}</div>
      <div class="o-s">${sc?`<button class="sc-mini ${sc.score<60?"low":""}" data-act="openMieter" data-id="${esc(m.id)}" aria-label="Score ${sc.score}"><b>${sc.score}</b><small>${scoreLevel(sc.score)[0]}</small></button>`:""}</div>
      ${zt?`<div class="o-z">${zt}</div>`:`<div class="o-z"><span class="small">Noch keine Zählerstände</span></div>`}</div>`; }).join("");
-  const F=[["Kosten hochladen","fixScan","",IC.beleg],["Mieter & Verträge","osubGo","mieter",IC.vertrag],["Tickets","osubGo","tickets",IC.schaden],["Zählerstand","scanZaehler","",IC.zaehler],["Fotos & Videos","osubGo","medien",IC.brett],["Dokumente","osubGo","dokumente",IC.vertrag],["Protokolle","osubGo","protokolle",IC.vertrag],["Steuerberater","stb","",IC.beleg]];
+  const F=[["Kosten hochladen","fixScan","",IC.beleg],["Mieter anlegen","mieterNeu","",IC.vertrag],["Mieter & Verträge","osubGo","mieter",IC.vertrag],["Tickets","osubGo","tickets",IC.schaden],["Zählerstand","scanZaehler","",IC.zaehler],["Fotos & Videos","osubGo","medien",IC.brett],["Dokumente","osubGo","dokumente",IC.vertrag],["Protokolle","osubGo","protokolle",IC.vertrag],["Steuerberater","stb","",IC.beleg]];
   const cf=cashflow(o.id);
   return `<div class="objx" data-act="noop"><button class="cfstrip" data-act="osubGo" data-id="${esc(o.id)}" data-v="uebersicht"><span class="sc-mini ${cf.score<50?"low":""}"><b>${cf.score}</b><small>CF</small></span><span style="flex:1;text-align:start"><b>Cashflow ${cf.plus>=0?"+":"−"}${esc(eur(Math.abs(cf.plus)))} / Monat</b><small>${esc(cf.lvl)} · Einnahmen ${esc(eur(cf.soll))} · Kosten ${esc(eur(cf.kosten))}</small></span><span class="chev">›</span></button>${ws.length?`<div class="ohead"><span>Etage</span><span>Mieter</span><span>Bewertung</span></div>${rows}`:`<div class="small">Noch keine Wohnungen. <button class="btn sm" data-act="new" data-col="wohnungen" data-pre-objekt-id="${esc(o.id)}">Wohnung anlegen</button></div>`}
    <div class="ofun">${F.map(([l,a,v,ic])=>`<button data-act="${a}" data-id="${esc(o.id)}" data-o="${esc(o.id)}"${v?` data-v="${v}"`:""}>${ic}<span>${esc(l)}</span></button>`).join("")}</div></div>`;
@@ -3592,7 +3593,7 @@ function wohnungItem(w){
   const ms=list("mieter").filter(m=>m.wohnungId===w.id&&m.aktiv!==false);
   return `<div class="item"><div class="head" style="align-items:center"><span class="tile">${IC.haus}</span><div style="flex:1;min-width:0"><b>${esc(w.lage||w.id)}</b><div class="meta num">${esc(w.id)}${w.flaeche?` · ${w.flaeche} m²`:""}${w.zimmer?` · ${w.zimmer} Zi.`:""} · ${w.kalt!=null?`${eur(w.kalt)} + ${eur(w.nk)} NK${w.extra?` + ${eur(w.extra)}`:""}`:"Miete fehlt"}</div></div><span class="pill ${w.status==="Vermietet"?"ok":(w.status==="Leer"?"warn":"neutral")}">${esc(w.status||"")}</span></div>
   ${w.notiz?`<div class="small">${esc(w.notiz)}</div>`:""}
-  <div>${ms.length?ms.map(mieterCard).join(""):`<div class="row"><span class="small">Kein Mieter</span><button class="btn sm" data-act="scanVertrag" data-w="${esc(w.id)}">Vertrag scannen</button><button class="btn sm" data-act="new" data-col="mieter" data-pre-wohnung-id="${esc(w.id)}">Mieter anlegen</button></div>`}</div>
+  <div>${ms.length?ms.map(mieterCard).join("")+`<div class="row"><button class="btn sm ghost" data-act="new" data-col="mieter" data-pre-wohnung-id="${esc(w.id)}">+ Neuer Mieter (Nachmieter)</button></div>`:`<div class="row"><span class="small">Kein Mieter</span><button class="btn sm" data-act="scanVertrag" data-w="${esc(w.id)}">Vertrag scannen</button><button class="btn sm" data-act="new" data-col="mieter" data-pre-wohnung-id="${esc(w.id)}">Mieter anlegen</button></div>`}</div>
   <div class="row"><button class="btn sm ghost" data-act="edit" data-col="wohnungen" data-id="${esc(w.id)}">Bearbeiten</button><button class="btn sm ghost" data-act="protNew" data-w="${esc(w.id)}" data-art="Übergabe (Einzug)">Übergabeprotokoll</button>${(()=>{ const i=insOf(w.id); return i&&i.status!=="Vermietet"?`<button class="btn sm pri" data-act="insOpen" data-w="${esc(w.id)}">Neuvermietung · ${esc(i.status)}</button>`:wFrei(w)?`<button class="btn sm pri" data-act="insOpen" data-w="${esc(w.id)}">Neu vermieten</button>`:`<button class="btn sm ghost" data-act="insOpen" data-w="${esc(w.id)}">Neu vermieten</button>`; })()}</div></div>`;
 }
 function vObjekt(oid){
@@ -3606,7 +3607,7 @@ function vObjekt(oid){
   let body="";
   if(sub==="mieter"){
     body=`<div class="row"><button class="btn pri" data-act="scanVertrag">Vertrag scannen</button><button class="btn" data-act="new" data-col="mieter">Mieter anlegen</button></div>
-    <div class="list">${ms.length?ms.map(m=>{const sc=scoreOf(m);return `<div class="item"><div class="head" style="align-items:center">${scoreRing(sc,48)}<div style="flex:1;min-width:0"><button class="back" data-act="openMieter" data-id="${esc(m.id)}" style="color:var(--ink);font-size:15px">${esc(m.name)}</button><div class="meta">${esc(wohnLabel(m.wohnungId))}${m.beginn?` · seit ${esc(fmtDate(m.beginn))}`:""}${m.aktiv===false?" · ausgezogen":""}</div></div></div>
+    <div class="list">${ms.length?ms.map(m=>{const sc=scoreOf(m);return `<div class="item${m.aktiv===false?" ehem":""}"><div class="head" style="align-items:center">${scoreRing(sc,48)}<div style="flex:1;min-width:0"><button class="back" data-act="openMieter" data-id="${esc(m.id)}" style="color:var(--ink);font-size:15px">${esc(m.name)}</button><div class="meta">${esc(wohnLabel(m.wohnungId))}${m.beginn?` · seit ${esc(fmtDate(m.beginn))}`:""}${m.aktiv===false?` · ehemalig${m.auszug?` · ausgezogen ${esc(fmtDate(m.auszug))}`:""}`:""}</div></div>${m.aktiv===false?`<button class="btn sm" data-act="mieterAn" data-id="${esc(m.id)}">Wieder aktiv</button>`:`<button class="btn sm ghost" data-act="mieterAus" data-id="${esc(m.id)}">Ausgezogen</button>`}</div>
       <div class="row">${window.JH&&window.JH.zugangAuto&&!m.userId?`<button class="btn sm" data-act="zugangMieter" data-id="${esc(m.id)}">Zugang per WhatsApp</button>`:""}${m.vertragAsset?`<a class="btn sm" href="${esc(assetUrl(m.vertragAsset))}" target="_blank" rel="noopener">Mietvertrag (PDF)</a>`:`<button class="btn sm" data-act="vertragFor" data-id="${esc(m.id)}">Vertrag fotografieren</button>`}${list("vertraege").filter(v=>v.mieterId===m.id).map(v=>`<button class="btn sm" data-act="vtrOpen" data-id="${esc(v.id)}">${esc(v.titel)}${v.status!=="Unterschrieben"?" (Entwurf)":""}</button>`).join("")}${list("protokolle").filter(p=>p.mieterId===m.id).map(p=>`<button class="btn sm" data-act="protOpen" data-id="${esc(p.id)}">${esc(p.art.startsWith("Übergabe")?"Übergabeprotokoll":"Rücknahmeprotokoll")}</button>`).join("")}${waBtn(m.telefon,tmsg(m,"chat"),"WhatsApp")}</div></div>`;}).join(""):emptyBox("Noch keine Mieter in diesem Haus.")}</div>`;
   } else if(sub==="tickets"){
     tk.sort((a,b)=>({Neu:0,"In Bearbeitung":1,Erledigt:2}[a.s]-{Neu:0,"In Bearbeitung":1,Erledigt:2}[b.s])||String(b.d.datum).localeCompare(String(a.d.datum)));
@@ -3909,6 +3910,15 @@ function render(){
 /* ---------- Aktionen ---------- */
 const prefillFrom=ds=>{ const p={}; if(ds.preObjektId) p.objektId=ds.preObjektId; if(ds.preWohnungId){ p.wohnungId=ds.preWohnungId; const w=wohn(ds.preWohnungId); if(w) p.objektId=w.objektId; } return p; };
 const ACT={
+  mieterNeu:d=>openForm("mieter",null,{}),
+  mieterAus:async d=>{ const m=st.data.mieter[d.id]; if(!m) return; const dat=prompt(`${m.name} als ausgezogen markieren?\nAlle Daten, Verträge und Belege bleiben erhalten – der Mieter wird nur grau und rutscht nach unten.${m.userId?"\nSein App-Zugang wird gesperrt.":""}\n\nAuszugsdatum:`,m.auszug||today()); if(dat===null) return;
+    await st.db.collection("mieter").doc(m.id).update({aktiv:false,auszug:dat||today()});
+    if(m.userId&&window.JH&&window.JH.server){ try{ await fetch("/api/nutzer/"+encodeURIComponent(m.userId),{method:"PATCH",credentials:"same-origin",headers:{"x-wn":"1","content-type":"application/json"},body:JSON.stringify({aktiv:false})}); }catch(e){} }
+    toast(`${m.name} ist jetzt ehemaliger Mieter`); render(); },
+  mieterAn:async d=>{ const m=st.data.mieter[d.id]; if(!m) return; if(!await ask(`${m.name} wieder als aktiven Mieter führen?${m.userId?" Der App-Zugang wird wieder freigeschaltet.":""}`,"Wieder aktiv")) return;
+    await st.db.collection("mieter").doc(m.id).update({aktiv:true,auszug:""});
+    if(m.userId&&window.JH&&window.JH.server){ try{ await fetch("/api/nutzer/"+encodeURIComponent(m.userId),{method:"PATCH",credentials:"same-origin",headers:{"x-wn":"1","content-type":"application/json"},body:JSON.stringify({aktiv:true})}); }catch(e){} }
+    toast(`${m.name} ist wieder aktiv`); render(); },
   zugangMieter:d=>window.JH.zugangAuto("mieter",d.id).catch(e=>toast(e.message||"Ging nicht")),
   pruefClaude:()=>pruefClaude(),
   tab:d=>{ st.tab=d.tab; st.objekt=null; st.mieter=null; render(); window.scrollTo(0,0); },

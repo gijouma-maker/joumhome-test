@@ -69,7 +69,9 @@ let UPDATE_HINWEIS = ""; // wird dem Chef einmal in der App angezeigt
       }
       // neu starten, sobald auf der Platte eine neuere Version liegt (auch wenn eine andere App im selben Ordner sie geholt hat)
       const jetzt = await git(REPO, ["rev-parse", "--short=7", "HEAD"]);
-      if (jetzt && !STAND.startsWith(jetzt + "-") && !STAND.startsWith("x-")) { console.log(new Date().toISOString(), "Neue Version " + jetzt + " – starte neu …"); setTimeout(() => process.exit(0), 1500); }
+      if (jetzt && !STAND.startsWith(jetzt + "-") && !STAND.startsWith("x-")) { // nicht mitten im Lesen neu starten (Vertrag/Belege würden abbrechen) – warten, bis die KI frei ist, höchstens 2 Std.
+        const ab = Date.now(), neuStart = () => { if ((kiLaeuft || warteschlange.length || Date.now() - (KISTAT.letzte || 0) < 90e3) && Date.now() - ab < 2 * 3600e3) return setTimeout(neuStart, 60e3); console.log(new Date().toISOString(), "Neue Version " + jetzt + " – starte neu …"); setTimeout(() => process.exit(0), 1500); };
+        if (!NEUSTART_GEPLANT) { NEUSTART_GEPLANT = true; neuStart(); } }
     } catch (e) {} finally { laeuft = false; }
   };
   const min = Math.max(5, Number(process.env.WN_UPDATE_MINUTEN) || 30);
@@ -263,7 +265,7 @@ function mergeTief(a, b) { // wie update(): oberste Ebene ersetzen, "a.b.c" setz
    lokal:     eigene KI auf dem eigenen Rechner/Server über Ollama (kostenlos, keine Daten nach außen)
    anthropic: Claude über Ihren API-Schlüssel (kostet pro Anfrage) */
 const kiAn = () => CFG.kiArt === "lokal" || (CFG.kiArt === "anthropic" && !!CFG.kiKey);
-const warteschlange = []; let kiLaeuft = false;
+const warteschlange = []; let kiLaeuft = false; let NEUSTART_GEPLANT = false;
 function kiLokal(job) { // eine Anfrage nach der anderen, Fotos vor Übersetzungen
   return new Promise((ok, no) => { warteschlange.push({ job, ok, no, prio: job.bilder?.length ? 0 : 1 }); warteschlange.sort((a, b) => a.prio - b.prio); naechste(); });
 }
@@ -276,7 +278,7 @@ async function naechste() {
   KISTAT.jetzt = { art, seit: t0, seiten: w.job.bilder?.length || 0 };
   try { w.ok(await ollama(w.job)); } catch (e) { w.no(e); } finally {
     if (art !== "text") { KISTAT.dauer.push({ art, s: Math.round((Date.now() - t0) / 1000), seiten: w.job.bilder?.length || 1 }); if (KISTAT.dauer.length > 30) KISTAT.dauer.shift(); }
-    KISTAT.jetzt = null; kiLaeuft = false; naechste();
+    KISTAT.jetzt = null; KISTAT.letzte = Date.now(); kiLaeuft = false; naechste();
   }
 }
 function kiStatus() {

@@ -1120,57 +1120,87 @@ const VS=t=>t&&String(t).trim()?String(t).trim():"____";
 const CTX_F=[{k:"vName",l:"Vermieter",t:"text",full:1},{k:"vAdr",l:"Anschrift Vermieter",t:"text",full:1},{k:"mName",l:"Mieter (Vor- und Nachname)",t:"text",full:1},{k:"mAdr",l:"Anschrift Mieter",t:"text",full:1}];
 function ctxDef(c){ const m=c.m, w=c.w, o=c.o, cf=st.cfg||{}; return {vName:cf.name||"",vAdr:cf.adresse||"",mName:m?.name||"",mAdr:"",objAdr:o?.adresse||"",lage:w?.lage||"",flaeche:w?.flaeche??null,zimmer:w?.zimmer??null,kalt:w?.kalt??m?.kalt??null,nk:w?.nk??null,extra:w?.extra??null,kaution:m?.kaution??(w?.kalt?Math.round(w.kalt*3):null),beginn:m?.beginn||"",personen:m?.personen??null,iban:cf.iban||"",bank:cf.bank||"",telefon:m?.telefon||"",ort:cf.ort||""}; }
 const VTPL={
- miet:{t:"Wohnraum-Mietvertrag",d:"Unbefristeter Mietvertrag für eine Wohnung mit Miete, Nebenkosten und Kaution.",f:[...CTX_F,
-  {k:"objAdr",l:"Anschrift der Wohnung",t:"text",full:1},{k:"lage",l:"Lage im Haus",t:"text"},{k:"zimmer",l:"Zimmer",t:"number"},{k:"flaeche",l:"Wohnfläche m²",t:"number"},{k:"nebenraeume",l:"Mitvermietet (Keller, Garten …)",t:"text"},
-  {k:"beginn",l:"Mietbeginn",t:"date",req:1},{k:"kalt",l:"Kaltmiete €",t:"number",req:1},{k:"nk",l:"Vorauszahlung Betriebskosten €",t:"number"},{k:"heiz",l:"Vorauszahlung Heiz-/Warmwasserkosten €",t:"number"},{k:"extra",l:"Sonstiges € (z. B. Stellplatz)",t:"number"},
-  {k:"kaution",l:"Kaution €",t:"number"},{k:"iban",l:"IBAN für die Miete",t:"text"},{k:"bank",l:"Bank",t:"text"},{k:"personen",l:"Personen im Haushalt",t:"number"},{k:"schluessel",l:"Schlüssel (Anzahl/Art)",t:"text",full:1},
+ miet:{t:"Wohnraum-Mietvertrag",d:"Unbefristeter Mietvertrag für eine Wohnung mit Miete, Nebenkosten, Kaution, Schönheits- und Kleinreparaturen (Stand 12/2026).",f:[...CTX_F,
+  {k:"m2Name",l:"Zweiter Mieter (Vor- und Nachname, optional)",t:"text",full:1},{k:"m2Adr",l:"Anschrift zweiter Mieter",t:"text",full:1},
+  {k:"objAdr",l:"Anschrift der Wohnung",t:"text",full:1},{k:"lage",l:"Lage im Haus",t:"text"},{k:"zimmer",l:"Zimmer",t:"number"},{k:"flaeche",l:"Wohnfläche m²",t:"number"},{k:"nebenraeume",l:"Mitvermietet (Keller Nr., Garten …)",t:"text"},
+  {k:"beginn",l:"Mietbeginn",t:"date",req:1},{k:"kalt",l:"Kaltmiete €",t:"number",req:1},{k:"nk",l:"Vorauszahlung Betriebskosten €",t:"number"},{k:"heiz",l:"Vorauszahlung Heiz-/Warmwasserkosten €",t:"number"},{k:"extra",l:"Stellplatz/Garage € (optional)",t:"number"},{k:"stellplatz",l:"Stellplatz – Beschreibung",t:"text",full:1},
+  {k:"kaution",l:"Kaution €",t:"number"},{k:"iban",l:"IBAN für die Miete",t:"text"},{k:"bank",l:"Bank",t:"text"},{k:"kontoinhaber",l:"Kontoinhaber (falls nicht Vermieter)",t:"text"},
+  {k:"personen",l:"Personen im Haushalt",t:"number"},{k:"haushalt",l:"Weitere Bewohner (Name, Geburtsdatum)",t:"textarea",full:1},{k:"schluessel",l:"Schlüssel (Anzahl/Art)",t:"text",full:1},
+  {k:"verzicht",l:"Kündigungsverzicht",t:"select",o:["Kein Kündigungsverzicht","Beidseitig 1 Jahr","Beidseitig 2 Jahre","Beidseitig 3 Jahre","Beidseitig 4 Jahre","Nur Vermieter 3 Jahre","Nur Vermieter 5 Jahre"],def:"Kein Kündigungsverzicht"},
+  {k:"preisbindung",l:"Mietpreisbindung (keine Erhöhung der Kaltmiete)",t:"select",o:["Keine","1 Jahr","2 Jahre","3 Jahre"],def:"Keine"},
+  {k:"schoen",l:"Schönheitsreparaturen",t:"select",o:["Mieter – Wohnung wird renoviert übergeben","Vermieter (gesetzliche Regelung)"],def:"Vermieter (gesetzliche Regelung)"},
+  {k:"klein",l:"Kleinreparaturen",t:"select",o:["Mieter bis 100 € je Fall, max. 8 % der Jahreskaltmiete","Keine Kleinreparaturklausel"],def:"Mieter bis 100 € je Fall, max. 8 % der Jahreskaltmiete"},
+  {k:"strom",l:"Strom",t:"select",o:["Eigener Zähler – Mieter wählt seinen Anbieter","Unterzähler hinter dem Hauptzähler des Vermieters"],def:"Eigener Zähler – Mieter wählt seinen Anbieter"},
+  {k:"jobcenter",l:"Jobcenter / Sozialamt zahlt direkt",t:"select",o:["Nein","Ja – Direktzahlung nach § 22 Abs. 7 SGB II"],def:"Nein"},
   {k:"tiere",l:"Tierhaltung",t:"select",o:["Kleintiere erlaubt, sonst nur nach Zustimmung","Hund/Katze erlaubt"]},{k:"internet",l:"Internet",t:"select",o:["Kein Internet über den Vermieter","Internet/WLAN nur über gesonderte Vereinbarung"],def:"Kein Internet über den Vermieter"},{k:"winter",l:"Winterdienst (Schnee/Glätte)",t:"select",o:["Vermieter (selbst oder beauftragt) – Kosten über Betriebskosten","Mieter nach Plan (Hausordnung) – keine Kosten"],def:"Vermieter (selbst oder beauftragt) – Kosten über Betriebskosten"},{k:"sonst",l:"Sonstige Vereinbarungen",t:"textarea",full:1}],
-  text:v=>`Zwischen ${VS(v.vName)}, ${VS(v.vAdr)} – nachfolgend „Vermieter“ – und ${VS(v.mName)}${v.mAdr?`, bisher wohnhaft ${v.mAdr}`:""} – nachfolgend „Mieter“ – wird folgender Mietvertrag über Wohnraum geschlossen:
+  text:v=>{ const zwei=!!(v.m2Name&&String(v.m2Name).trim()), M=zwei?"Mieter (gemeinsam)":"Mieter", vz=String(v.verzicht||""), vzJ=(vz.match(/(\d)/)||[])[1], pb=(String(v.preisbindung||"").match(/(\d)/)||[])[1];
+  const ges=(Number(v.kalt)||0)+(Number(v.nk)||0)+(Number(v.heiz)||0)+(Number(v.extra)||0); let n=0; const P=t=>`§ ${++n} ${t}`;
+  return `Zwischen ${VS(v.vName)}, ${VS(v.vAdr)} – nachfolgend „Vermieter“ – und ${VS(v.mName)}${v.mAdr?`, bisher wohnhaft ${v.mAdr}`:""}${zwei?` sowie ${v.m2Name}${v.m2Adr?`, bisher wohnhaft ${v.m2Adr}`:""}`:""} – nachfolgend ${zwei?"gemeinsam ":""}„Mieter“ – wird folgender Mietvertrag über Wohnraum geschlossen:
 
-§ 1 Mietsache
-Vermietet wird die Wohnung ${VS(v.lage)} im Haus ${VS(v.objAdr)}, bestehend aus ${v.zimmer??"__"} Zimmern mit Küche/Kochnische und Bad, Wohnfläche ca. ${v.flaeche??"__"} m²${v.nebenraeume?`, mitvermietet: ${v.nebenraeume}`:""}. Die Wohnung wird zu Wohnzwecken für ${v.personen??"__"} Person(en) vermietet.
+${P("Mietsache")}
+Vermietet wird die Wohnung ${VS(v.lage)} im Haus ${VS(v.objAdr)}, bestehend aus ${v.zimmer??"__"} Zimmern mit Küche/Kochnische und Bad, Wohnfläche ca. ${v.flaeche??"__"} m²${v.nebenraeume?`, mitvermietet: ${v.nebenraeume}`:""}. Die Flächenangabe dient der Beschreibung der Mietsache. Der Mieter darf Waschküche, Trockenplatz und Garten nach der Hausordnung mitbenutzen, soweit vorhanden.
+Die Wohnung wird zu Wohnzwecken für ${v.personen??"__"} Person(en) vermietet.${v.haushalt?` Mit einziehen: ${String(v.haushalt).replace(/\n+/g,"; ")}.`:""}
+${v.extra||v.stellplatz?`Zusätzlich wird ${v.stellplatz?v.stellplatz:"ein Pkw-Stellplatz"} vermietet (monatlich ${VE(v.extra)}). Der Stellplatz ist ohne die Wohnung nicht kündbar, solange nichts anderes vereinbart ist.\n`:""}
+${P("Mietzeit und Kündigung")}
+Das Mietverhältnis beginnt am ${VD(v.beginn)} und läuft auf unbestimmte Zeit. Es kann nach den gesetzlichen Vorschriften gekündigt werden (§§ 573, 573c BGB); die Kündigung bedarf der Schriftform (§ 568 BGB).${vzJ?(vz.startsWith("Nur Vermieter")?` Der Vermieter verzichtet für ${vzJ} Jahre ab Vertragsschluss auf sein Recht zur ordentlichen Kündigung (insbesondere wegen Eigenbedarfs oder Verwertung). Das Recht des Mieters zur ordentlichen Kündigung bleibt unberührt.`:` Beide Vertragsparteien verzichten für ${vzJ} Jahr${vzJ==="1"?"":"e"} ab Vertragsschluss auf ihr Recht zur ordentlichen Kündigung; eine ordentliche Kündigung ist erstmals zum Ablauf dieses Zeitraums mit gesetzlicher Frist zulässig.`)+" Das Recht zur außerordentlichen und fristlosen Kündigung bleibt unberührt.":""}
+Setzt der Mieter den Gebrauch nach Ende der Mietzeit fort, verlängert sich das Mietverhältnis nicht stillschweigend; § 545 BGB findet keine Anwendung.
 
-§ 2 Mietzeit
-Das Mietverhältnis beginnt am ${VD(v.beginn)} und läuft auf unbestimmte Zeit. Es kann nach den gesetzlichen Vorschriften gekündigt werden (§§ 573, 573c BGB). Die Kündigung bedarf der Schriftform (§ 568 BGB).
-
-§ 3 Miete und Betriebskosten
+${P("Miete und Betriebskosten")}
 Die monatliche Miete beträgt:
 – Kaltmiete: ${VE(v.kalt)}
 – Vorauszahlung Betriebskosten (§ 2 BetrKV, ohne Heizung): ${VE(v.nk)}
-– Vorauszahlung Heiz- und Warmwasserkosten: ${VE(v.heiz)}${v.extra?`\n– Sonstiges: ${VE(v.extra)}`:""}
-Gesamt monatlich: ${VE((Number(v.kalt)||0)+(Number(v.nk)||0)+(Number(v.heiz)||0)+(Number(v.extra)||0))}
-Der Mieter trägt die Betriebskosten im Sinne von § 2 Nr. 1 bis 16 der Betriebskostenverordnung (BetrKV) in der jeweils geltenden Fassung, insbesondere Grundsteuer, Wasser und Entwässerung, Heizung und Warmwasser, Straßenreinigung einschließlich Winterdienst, Müllbeseitigung, Gebäudereinigung, Gartenpflege, Allgemeinstrom, Schornsteinreinigung, Sach- und Haftpflichtversicherung sowie Hauswart. Sonstige Betriebskosten (§ 2 Nr. 17 BetrKV) trägt er nur, soweit sie unter „Sonstige Vereinbarungen“ einzeln benannt sind. Erbringt der Vermieter Sach- oder Arbeitsleistungen selbst (z. B. Winterdienst, Gartenpflege, Hausreinigung), darf er sie mit dem Betrag ansetzen, der für eine gleichwertige Leistung eines Dritten, insbesondere eines Unternehmers, angesetzt werden könnte; Umsatzsteuer wird dabei nicht angesetzt (§ 1 Abs. 1 Satz 2 BetrKV).
-Der Vermieter rechnet über die Vorauszahlungen jährlich ab; die Abrechnung ist dem Mieter spätestens zwölf Monate nach Ende des Abrechnungszeitraums mitzuteilen (§ 556 Abs. 3 BGB). Heiz- und Warmwasserkosten werden nach der Heizkostenverordnung verteilt, die übrigen Betriebskosten nach Wohnfläche, soweit nicht nach Verbrauch erfasst.
+– Vorauszahlung Heiz- und Warmwasserkosten: ${VE(v.heiz)}${v.extra?`\n– Stellplatz/Garage: ${VE(v.extra)}`:""}
+Gesamt monatlich: ${VE(ges)}
+${pb?`Die Parteien vereinbaren, dass die Kaltmiete für ${pb} Jahr${pb==="1"?"":"e"} ab Mietbeginn nicht erhöht wird. Danach gelten die gesetzlichen Regelungen (§§ 558 ff. BGB).\n`:"Mieterhöhungen richten sich nach den gesetzlichen Regelungen (§§ 557 ff. BGB).\n"}Der Mieter trägt die Betriebskosten im Sinne von § 2 Nr. 1 bis 16 der Betriebskostenverordnung (BetrKV) in der jeweils geltenden Fassung, insbesondere Grundsteuer, Wasser und Entwässerung, Heizung und Warmwasser, Straßenreinigung einschließlich Winterdienst, Müllbeseitigung, Gebäudereinigung, Gartenpflege, Allgemeinstrom, Schornsteinreinigung, Sach- und Haftpflichtversicherung, Hauswart sowie die Wartung der Rauchwarnmelder. Sonstige Betriebskosten (§ 2 Nr. 17 BetrKV) trägt er nur, soweit sie unter „Sonstige Vereinbarungen“ einzeln benannt sind. Erbringt der Vermieter Sach- oder Arbeitsleistungen selbst (z. B. Winterdienst, Gartenpflege, Hausreinigung), darf er sie mit dem Betrag ansetzen, der für eine gleichwertige Leistung eines Dritten angesetzt werden könnte, jedoch ohne Umsatzsteuer.
+Der Vermieter rechnet über die Vorauszahlungen jährlich ab; die Abrechnung ist dem Mieter spätestens zwölf Monate nach Ende des Abrechnungszeitraums mitzuteilen (§ 556 Abs. 3 BGB). Nachzahlungen und Guthaben sind einen Monat nach Zugang der Abrechnung fällig. Heiz- und Warmwasserkosten werden nach der Heizkostenverordnung verteilt (mindestens 50 %, höchstens 70 % nach Verbrauch), die übrigen Betriebskosten nach Wohnfläche, soweit nicht nach Verbrauch oder Personen erfasst. Nach einer Abrechnung kann jede Partei die Vorauszahlungen in Textform auf eine angemessene Höhe anpassen (§ 560 Abs. 4 BGB).
+${String(v.strom||"").startsWith("Unterzähler")?`Strom: Die Wohnung hat keinen eigenen Stromzähler beim Netzbetreiber, sondern einen geeichten Unterzähler hinter dem Hauptzähler des Vermieters. Ein eigener Stromliefervertrag ist dafür technisch nicht möglich. Der Vermieter berechnet den abgelesenen Verbrauch zu seinen tatsächlichen Kosten (Arbeitspreis und anteiliger Grundpreis) ohne Aufschlag und legt die Rechnung seines Versorgers auf Wunsch vor. Die Abrechnung erfolgt mit der Betriebskostenabrechnung.`:`Strom: Der Mieter schließt für seinen Wohnungszähler einen eigenen Stromliefervertrag mit einem Anbieter seiner Wahl.`}
 
-§ 4 Zahlung
-Die Miete ist monatlich im Voraus, spätestens bis zum dritten Werktag eines Monats, kostenfrei auf folgendes Konto zu zahlen: ${VS(v.bank)}, IBAN ${VS(v.iban)}. Für die Rechtzeitigkeit kommt es auf den Eingang des Geldes an.
+${P("Zahlung")}
+Die Miete ist monatlich im Voraus, spätestens bis zum dritten Werktag eines Monats, kostenfrei auf folgendes Konto zu zahlen: ${v.kontoinhaber?`Kontoinhaber ${v.kontoinhaber}, `:""}${VS(v.bank)}, IBAN ${VS(v.iban)}. Für die Rechtzeitigkeit kommt es darauf an, dass der Mieter die Zahlung bis zum dritten Werktag veranlasst hat.${String(v.jobcenter||"").startsWith("Ja")?` Der Mieter beantragt beim zuständigen Leistungsträger, dass die Kosten der Unterkunft und Heizung direkt an den Vermieter gezahlt werden (§ 22 Abs. 7 SGB II bzw. § 35a SGB XII). Soweit der Leistungsträger nicht oder nicht vollständig zahlt, bleibt der Mieter zur Zahlung verpflichtet.`:""}
 
-§ 5 Mietsicherheit
+${P("Mietsicherheit")}
 Der Mieter leistet eine Kaution von ${VE(v.kaution)} (höchstens drei Monatskaltmieten). Er darf sie in drei gleichen monatlichen Teilzahlungen erbringen, die erste zu Beginn des Mietverhältnisses (§ 551 BGB). Der Vermieter legt die Kaution getrennt von seinem Vermögen bei einem Kreditinstitut zum üblichen Zinssatz an.
 
-§ 6 Nutzung, Untervermietung, Tierhaltung
+${P("Nutzung, Untervermietung, Tierhaltung, Geräte")}
 Eine Untervermietung oder Gebrauchsüberlassung an Dritte ist nur mit Erlaubnis des Vermieters zulässig (§ 540 BGB). Tierhaltung: ${VS(v.tiere)}. Die Erlaubnis kann aus wichtigem Grund widerrufen werden.
+Der Mieter darf übliche Haushaltsgeräte (z. B. Waschmaschine, Trockner, Spülmaschine) aufstellen und fachgerecht anschließen; sie sollen in der Nachtruhe (22–6 Uhr) nicht laufen. Bauliche Veränderungen, Einbauten und Bohrungen in Fliesen bedürfen der vorherigen Zustimmung des Vermieters in Textform. Eingebrachte Einrichtungen darf der Mieter bei Auszug wegnehmen; der ursprüngliche Zustand ist wiederherzustellen.
 
-§ 7 Hausordnung und Reinigung
+${P("Hausordnung, Flur und Reinigung")}
 Die Hausordnung ist Bestandteil dieses Vertrags. Der Mieter beteiligt sich nach dem Reinigungsplan an der Reinigung von Treppenhaus, Kellertreppe, Außentreppen und Vorgarten. Die Mülltrennung ist einzuhalten.
+Flure und Treppenhaus sind Rettungswege und von Gegenständen freizuhalten. Kinderwagen, Rollatoren und Rollstühle dürfen abgestellt werden, soweit sie den Fluchtweg nicht versperren und andere nicht unzumutbar behindern. Beschädigt oder verschmutzt der Mieter Gemeinschaftsflächen schuldhaft (z. B. beim Umzug), hat er dies unverzüglich zu melden und den Schaden fachgerecht beseitigen zu lassen.
 ${String(v.winter||"").startsWith("Mieter")?"Winterdienst: Das Räumen und Streuen von Gehweg, Zugängen und Hofflächen nach der örtlichen Satzung übernehmen die Mieter abwechselnd nach dem Plan des Vermieters (Hausordnung). Hierfür werden keine Kosten umgelegt.":"Winterdienst: Das Räumen und Streuen von Gehweg, Zugängen und Hofflächen nach der örtlichen Satzung übernimmt der Vermieter selbst oder durch einen Beauftragten. Die Kosten sind Betriebskosten (§ 2 Nr. 8 bzw. Nr. 14 BetrKV) und werden nach § 3 umgelegt."}
 
-§ 8 Instandhaltung und Schäden
-Der Mieter hat die Mietsache pfleglich zu behandeln und Schäden unverzüglich anzuzeigen (§ 536c BGB). Für schuldhaft verursachte Schäden haftet er. Im Übrigen gelten für Instandhaltung und Schönheitsreparaturen die gesetzlichen Regelungen.
+${P("Heizung, Lüften, Rauchwarnmelder")}
+Der Vermieter hält die Heizungsanlage in der Heizperiode (1. Oktober bis 30. April) sowie außerhalb, wenn die Witterung es erfordert, in Betrieb, sodass tagsüber (6–23 Uhr) mindestens 20 °C und nachts mindestens 18 °C erreicht werden. Warmwasser steht durchgehend zur Verfügung.
+Der Mieter heizt und lüftet die Wohnung ausreichend, um Feuchtigkeits- und Schimmelschäden zu vermeiden (Hinweise zum Heizen und Lüften liegen bei).
+Der Vermieter hat in den vorgeschriebenen Räumen Rauchwarnmelder angebracht und lässt sie jährlich warten. Der Mieter darf sie nicht entfernen oder abdecken und meldet Störungen unverzüglich.
 
-§ 9 Übergabe und Rückgabe
-Die Wohnung wird in dem Zustand übergeben, der im Übergabeprotokoll festgehalten ist. Übergeben werden: ${VS(v.schluessel)}. Bei Ende des Mietverhältnisses ist die Wohnung besenrein mit allen Schlüsseln zurückzugeben.
+${P("Instandhaltung, Schäden, Schönheitsreparaturen")}
+Der Mieter hat die Mietsache pfleglich zu behandeln und Mängel unverzüglich anzuzeigen (§ 536c BGB). Für schuldhaft verursachte Schäden haftet er, auch für Personen seines Haushalts, Besucher und von ihm beauftragte Handwerker.
+${String(v.schoen||"").startsWith("Mieter")?`Schönheitsreparaturen: Die Wohnung wird renoviert übergeben. Der Mieter führt während der Mietzeit die erforderlichen Schönheitsreparaturen fachgerecht aus, wenn der Grad der Abnutzung dies erfordert (Streichen oder Tapezieren von Wänden und Decken, Streichen der Heizkörper, Innentüren sowie Fenster und Außentüren von innen). Starre Fristen gelten nicht. Eine Pflicht zur Renovierung beim Auszug unabhängig vom Zustand besteht nicht.`:`Schönheitsreparaturen trägt der Vermieter nach den gesetzlichen Regelungen.`}
+${String(v.klein||"").startsWith("Mieter")?`Kleinreparaturen: Der Mieter trägt die Kosten für kleine Instandsetzungen an Teilen, die seinem häufigen und unmittelbaren Zugriff ausgesetzt sind – Installationsgegenstände für Elektrizität, Wasser und Gas, Heiz- und Kocheinrichtungen, Fenster- und Türverschlüsse sowie Verschlussvorrichtungen von Fensterläden und Rollläden –, soweit die Kosten im Einzelfall 100 EUR nicht übersteigen. Die Summe im Kalenderjahr ist auf 8 % der Jahreskaltmiete begrenzt. Übersteigt eine Reparatur 100 EUR, trägt der Vermieter sie vollständig. Die Reparatur beauftragt der Vermieter.`:""}
 
+${P("Betreten der Wohnung")}
+Der Vermieter oder ein Beauftragter darf die Wohnung aus konkretem Anlass (z. B. Reparatur, Ablesung, Verkauf, Nachvermietung nach Kündigung) nach Ankündigung mit angemessener Frist, in der Regel drei Tage vorher, zu üblichen Tageszeiten betreten. Bei Gefahr im Verzug ist der Zutritt jederzeit zu gewähren.
+
+${P("Übergabe, Schlüssel und Rückgabe")}
+Die Wohnung wird in dem Zustand übergeben, der im Übergabeprotokoll festgehalten ist. Übergeben werden: ${VS(v.schluessel)}. Weitere Schlüssel darf der Mieter nur mit Zustimmung des Vermieters anfertigen lassen. Bei schuldhaftem Verlust eines Schlüssels zur Haustür darf der Vermieter auf Kosten des Mieters das Schloss austauschen lassen, soweit dies zur Sicherheit des Hauses erforderlich ist.
+Bei Ende des Mietverhältnisses ist die Wohnung besenrein mit allen, auch selbst beschafften, Schlüsseln zurückzugeben.
 Internet: Ein Internetzugang ist nicht Bestandteil der Mietsache.${String(v.internet||"").startsWith("Internet/WLAN")?" Der Vermieter kann einen Internet-/WLAN-Zugang über eine gesonderte, eigenständig kündbare Vereinbarung anbieten.":""} Der Mieter kann jederzeit einen eigenen Anschluss bei einem Anbieter seiner Wahl beauftragen; bauliche Arbeiten dafür stimmt er vorher mit dem Vermieter ab und lässt sie fachgerecht ausführen.
+${zwei?`
+${P("Mehrere Mieter")}
+Die Mieter haften für alle Verpflichtungen aus diesem Vertrag als Gesamtschuldner. Sie bevollmächtigen sich gegenseitig, Erklärungen des Vermieters entgegenzunehmen; dies gilt auch für die Entgegennahme einer Kündigung. Eine Kündigung, eine Mieterhöhungszustimmung und der Abschluss von Aufhebungs- oder Änderungsverträgen müssen von allen Mietern erklärt werden.
+`:""}
+${P("Energieausweis, Kontakt und Datenschutz")}
+Ein Energieausweis wurde vorgelegt; er ist nicht Bestandteil dieses Vertrags und sichert keine Eigenschaften der Wohnung zu.
+Der Vermieter verarbeitet die Daten des Mieters zur Durchführung des Mietverhältnisses (Art. 6 Abs. 1 lit. b DSGVO); die Datenschutzhinweise liegen bei. Eine Kontaktaufnahme per Messenger erfolgt nur nach gesonderter Einwilligung.
 
-§ 10 Kontakt und Datenschutz
-Der Vermieter verarbeitet die Daten des Mieters zur Durchführung des Mietverhältnisses (Art. 6 Abs. 1 lit. b DSGVO). Eine Kontaktaufnahme per Messenger erfolgt nur nach gesonderter Einwilligung.
-
-§ 11 Sonstige Vereinbarungen
+${P("Sonstige Vereinbarungen")}
 ${v.sonst?v.sonst:"Keine."}
 
-§ 12 Schlussbestimmungen
-Änderungen und Ergänzungen dieses Vertrags sollen in Textform erfolgen. Sollte eine Bestimmung unwirksam sein, bleibt der Vertrag im Übrigen wirksam; es gilt dann die gesetzliche Regelung.`},
+${P("Schlussbestimmungen")}
+Änderungen und Ergänzungen dieses Vertrags sollen in Textform erfolgen. Sollte eine Bestimmung unwirksam sein, bleibt der Vertrag im Übrigen wirksam; es gilt dann die gesetzliche Regelung.
+Anlagen: Hausordnung, Hinweise zum Heizen und Lüften, Übergabeprotokoll, Datenschutzhinweise, Wohnungsgeberbestätigung.`; }},
  stell:{t:"Stellplatz- / Garagen-Mietvertrag",d:"Vermietung eines Stellplatzes oder einer Garage, unabhängig von der Wohnung kündbar.",f:[...CTX_F,
   {k:"objAdr",l:"Anschrift",t:"text",full:1},{k:"platz",l:"Stellplatz / Garage Nr.",t:"text"},{k:"art",l:"Art",t:"select",o:["Außenstellplatz","Tiefgaragenstellplatz","Garage","Carport"]},
   {k:"beginn",l:"Beginn",t:"date",req:1},{k:"preis",l:"Monatliche Miete €",t:"number",req:1},{k:"iban",l:"IBAN",t:"text"},{k:"bank",l:"Bank",t:"text"},{k:"kennz",l:"Kennzeichen (optional)",t:"text"}],
@@ -2027,6 +2057,14 @@ function cashflowCard(oid){
    <div class="small">Tatsächlich eingegangen Ø 3 Monate: ${esc(eur(c.ist))}</div></div></div>
   ${c.fx.length?`<div class="list">${c.fx.sort((a,b)=>fixMonat(b)-fixMonat(a)).map(f=>`<div class="item tap" data-act="fixOpen" data-id="${esc(f.id)}" role="button" tabindex="0"><div class="head" style="align-items:center"><div style="flex:1;min-width:0"><b>${esc(f.kategorie)}</b><div class="meta">${esc(f.anbieter||"")}${f.intervall!=="monatlich"?` · ${esc(eur(f.betrag))} ${esc(f.intervall)}`:""}${f.dokAsset?" · Dokument":""}</div></div><b class="num">${esc(eur(fixMonat(f)))}</b></div></div>`).join("")}</div>`:`<div class="small">Noch keine laufenden Kosten. Lade Kreditrate, Stadtwerke, Wasser, Müll, Reinigung usw. per Foto oder Datei hoch – Claude liest Betrag und Zeitraum aus.</div>`}
   <div class="row"><button class="btn pri" data-act="fixScan" data-o="${esc(oid)}">${CAMSVG}<span>Kosten per Foto / Datei</span></button><button class="btn" data-act="fixNew" data-o="${esc(oid)}">Manuell</button></div></section>`;
+}
+/* PDF → Bilder (alle Seiten, max n) – für „Vertrag scannen“, Belege usw.; Screenshots gehen direkt als Bild */
+async function pdfPages(file,n=20){
+  if(!window.pdfjsLib){ await new Promise(res=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"; s.onload=res; s.onerror=res; document.head.appendChild(s); setTimeout(res,8000); }); if(window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; }
+  if(!window.pdfjsLib) return [];
+  try{ const doc=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise, out=[];
+    for(let i=1;i<=Math.min(doc.numPages,n);i++){ const pg=await doc.getPage(i), vp=pg.getViewport({scale:1.8}), c=document.createElement("canvas"); c.width=vp.width; c.height=vp.height; await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise; out.push(await new Promise(r=>c.toBlob(b=>r(b),"image/jpeg",0.88))); }
+    return out.filter(Boolean); }catch(e){ console.warn(e); return []; }
 }
 async function pdfFirstPage(file){
   if(!window.pdfjsLib){ await new Promise(res=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"; s.onload=res; s.onerror=res; document.head.appendChild(s); setTimeout(res,8000); }); if(window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; }
@@ -3161,7 +3199,7 @@ function scanPages({multi=false,title="Scannen",tip=""}={}){
     <div class="scan-strip${multi?"":" one"}" id="scStrip"></div>
     <label class="btn ${multi?"pri":"pri"} scan-cam" for="scCam" id="scCamB">${CAMSVG}<span id="scCamL">Kamera öffnen</span></label>
     <input id="scCam" class="hide" type="file" accept="image/*" capture="environment">
-    <div class="row" style="justify-content:space-between;align-items:center"><label class="btn sm ghost" for="scGal">Aus Galerie / Dateien wählen</label><input id="scGal" class="hide" type="file" accept="image/*"${multi?" multiple":""}>
+    <div class="row" style="justify-content:space-between;align-items:center"><label class="btn sm ghost" for="scGal">Foto, Screenshot oder PDF wählen</label><input id="scGal" class="hide" type="file" accept="image/*,application/pdf,.pdf"${multi?" multiple":""}>
     <button class="btn pri" id="scDone" disabled>${multi?"Fertig":"Übernehmen"}</button></div>
     <div class="small">Wird automatisch gerade gerückt, zugeschnitten und gedreht. Tipp: Dokument auf einen dunklen Untergrund legen, gutes Licht.</div>`);
     SCAN_RES=()=>fin([]);
@@ -3175,8 +3213,10 @@ function scanPages({multi=false,title="Scannen",tip=""}={}){
       if(multi){ $("#scCamL").textContent=pages.length?`Seite ${pages.length+1} fotografieren`:"Kamera öffnen"; d.textContent=pages.length?`Fertig (${pages.length} ${pages.length>1?"Seiten":"Seite"})`:"Fertig"; }
       else { $("#scCamL").textContent=pages.length?"Neu fotografieren":"Kamera öffnen"; $("#scCamB").classList.toggle("pri",!pages.length); }
     };
-    const add=fs=>{ if(!multi){ pages.forEach(p=>p.u&&URL.revokeObjectURL(p.u)); pages.length=0; fs=fs.slice(0,1); }
-      for(const f of fs){ const p={busy:true,cur:f,u:URL.createObjectURL(f)}; pages.push(p);
+    const add=async fs0=>{ let fs=[];
+      for(const f of fs0){ if(f.type==="application/pdf"||/\.pdf$/i.test(f.name||"")){ toast("PDF wird gelesen …"); const ims=await pdfPages(f,multi?20:1); if(!ims.length){ toast("PDF konnte nicht gelesen werden"); continue; } ims.forEach(b=>{ b.__pdf=true; fs.push(b); }); } else fs.push(f); }
+      if(!multi){ pages.forEach(p=>p.u&&URL.revokeObjectURL(p.u)); pages.length=0; fs=fs.slice(0,1); }
+      for(const f of fs){ if(f.__pdf){ pages.push({busy:false,cur:f,u:URL.createObjectURL(f)}); continue; } const p={busy:true,cur:f,u:URL.createObjectURL(f)}; pages.push(p);
         docFix(f).then(r=>{ if(done) return; p.cur=r.blob; p.changed=r.changed; if(r.changed){ p.orig=true; p.alt=r.orig; } URL.revokeObjectURL(p.u); p.u=URL.createObjectURL(p.cur); p.busy=false; paint(); }); }
       paint(); };
     $("#scCam").onchange=e=>{ add([...e.target.files]); e.target.value=""; };

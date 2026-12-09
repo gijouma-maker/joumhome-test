@@ -487,7 +487,11 @@ async function api(req, res, url) {
     if (!qq || qq.id === "$id" || !ID_OK.test(String(d.id || ""))) return json(res, 400, { fehler: "Unbekannte Person." });
     const col = MC(u.m, qq.col), z = Q.docGet.get(col, d.id); if (!z) return json(res, 404, { fehler: "Diese Person gibt es nicht." });
     const dd = JSON.parse(z.data), name = dd[qq.name || "name"] || "";
-    if (dd[qq.id] && Q.nGet.get(dd[qq.id])) { const n = Q.nGet.get(dd[qq.id]); return json(res, 200, { ok: true, schon: true, login: n.login, name, telefon: dd.telefon || "" }); }
+    if (dd[qq.id] && Q.nGet.get(dd[qq.id])) {
+      const n = Q.nGet.get(dd[qq.id]);
+      if (d.neu) { const pass = startPasswort(); db.prepare("UPDATE nutzer SET hash=?, pwneu=1 WHERE id=?").run(hashPw(pass), n.id); Q.sDelUid.run(n.id); return json(res, 200, { ok: true, neuesPw: true, login: n.login, pass, name, telefon: dd.telefon || "" }); }
+      return json(res, 200, { ok: true, schon: true, login: n.login, name, telefon: dd.telefon || "" });
+    }
     const login = loginVorschlag(name), pass = startPasswort(), id = neueId("u_");
     Q.nNewM.run(id, login, String(name || login).trim(), qq.rolle || "interact", hashPw(pass), jetzt(), u.m);
     db.prepare("UPDATE nutzer SET pwneu=1 WHERE id=?").run(id);

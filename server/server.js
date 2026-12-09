@@ -33,7 +33,7 @@ const CFG = {
   ocrModell: process.env.WN_OCR_MODELL || "",   // z. B. deepseek-ocr: liest Kassenbons/Belege zuerst als Text (Open Source, kostenlos)
   kiKey: process.env.ANTHROPIC_API_KEY || "",
   googleKey: process.env.GOOGLE_VISION_KEY || "",                       // optional: Google-Texterkennung NUR für Belege (EU-Endpunkt), Verträge bleiben lokal
-  googleLimit: Number(process.env.GOOGLE_VISION_LIMIT_MONAT) || 950,     // unter den 1000 Gratis-Bildern pro Monat bleiben → kostet nichts
+  googleLimit: Number(process.env.GOOGLE_VISION_LIMIT_MONAT) || 450,     // JoumHome + WN zusammen unter den 1000 Gratis-Bildern pro Monat → kostet nichts
   kiModell: process.env.WN_KI_MODELL || "claude-sonnet-5-5",
   kiUrl: process.env.WN_KI_URL || "https://api.anthropic.com/v1/messages",
   kiLimit: +process.env.WN_KI_LIMIT_TAG || 400,

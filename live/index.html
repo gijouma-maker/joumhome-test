@@ -1045,6 +1045,7 @@ const CAT=[
  {k:'strauch',n:'Osterstrauch',s:'ostern'},{k:'kette',n:'Lichterkette',s:'ostern'},
  {k:'kette',n:'Lichterkette Garten',s:'sommer'},{k:'laterne',n:'Gartenlaterne',s:'sommer'}];
 const ICON={
+ kamera:'<rect class="df" x="-18" y="-12" width="26" height="20" rx="4"/><rect class="di" x="-18" y="-12" width="26" height="20" rx="4"/><path class="di" d="M8-5 20-12V8L8 1"/><circle class="dl" cx="-5" cy="-2" r="4.5"/><path class="di" d="M-5 8V20M-12 20H2"/>',
  baum:'<path class="df" d="M0-34 14-10H8L20 10H-20L-8-10H-14Z"/><path class="di" d="M0-34 14-10H8L20 10H-20L-8-10H-14Z"/><rect class="di" x="-4" y="10" width="8" height="8"/><path class="dl" d="m0-42 2.4 5 5.4.5-4.1 3.6 1.2 5.3L0-30.4l-4.9 2.8 1.2-5.3-4.1-3.6 5.4-.5Z"/><circle class="dl" cx="-6" cy="-12" r="2"/><circle class="dl" cx="5" cy="-4" r="2"/><circle class="dl" cx="-9" cy="4" r="2"/><circle class="dl" cx="10" cy="6" r="2"/><circle class="dl" cx="1" cy="-20" r="2"/>',
  kette:'<path class="di" d="M-30-6Q-15 8 0-6T30-6"/><circle class="dl" cx="-24" cy="-1" r="2.6"/><circle class="dl" cx="-12" cy="3" r="2.6"/><circle class="dl" cx="0" cy="-6" r="2.6"/><circle class="dl" cx="12" cy="-1" r="2.6"/><circle class="dl" cx="24" cy="-3" r="2.6"/>',
  stern:'<path class="df" d="m0-20 5.9 12.1 13.1 1.4-9.8 8.9 2.7 13L0 8.8-11.9 15.4l2.7-13-9.8-8.9 13.1-1.4Z"/><path class="di" d="m0-20 5.9 12.1 13.1 1.4-9.8 8.9 2.7 13L0 8.8-11.9 15.4l2.7-13-9.8-8.9 13.1-1.4Z"/>',
@@ -1060,15 +1061,15 @@ const svgEl=document.querySelector('.lamps');
 const gDeco=document.createElementNS('http://www.w3.org/2000/svg','g');gDeco.id='decoLayer';svgEl.appendChild(gDeco);
 const toImg=e=>{const r=svgEl.getBoundingClientRect();return[(e.clientX-r.left)/r.width*1376,(e.clientY-r.top)/r.height*768]};
 function decoRender(){
- const vis=DK.filter(d=>d.s===SEASON&&(d.f||'eg')===CUR);
- gDeco.innerHTML=vis.map(d=>`<g class="deco ${d.on?'on':''} ${selId===d.id&&edit?'sel':''}" data-deco="${d.id}" transform="translate(${d.x} ${d.y}) scale(1.5)" tabindex="0" role="switch" aria-checked="${d.on}" aria-label="${esc(d.n)}"><circle class="dg" r="${26+d.bri/5}" fill="url(#dkg)"/><rect class="dh" x="-30" y="-44" width="60" height="70" rx="8"/>${ICON[d.k]||ICON.stern}</g>`).join('');
+ const vis=DK.filter(d=>(d.s===SEASON||d.k==='kamera')&&(d.f||'eg')===CUR);
+ gDeco.innerHTML=vis.map(d=>`<g class="deco ${d.k==='kamera'?'cam on':(d.on?'on':'')} ${selId===d.id&&edit?'sel':''}" data-deco="${d.id}" transform="translate(${d.x} ${d.y}) scale(1.5)" tabindex="0" role="switch" aria-checked="${d.on}" aria-label="${esc(d.n)}"><circle class="dg" r="${26+d.bri/5}" fill="url(#dkg)"/><rect class="dh" x="-30" y="-44" width="60" height="70" rx="8"/>${ICON[d.k]||ICON.stern}</g>`).join('');
  if(!svgEl.querySelector('#dkg'))svgEl.insertAdjacentHTML('afterbegin','<defs><radialGradient id="dkg"><stop offset="0" stop-color="#ffcf7a" stop-opacity=".9"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient></defs>');
  $('#dSeason').innerHTML=SEAS.map(([k,n])=>`<button class="chip2" aria-pressed="${SEASON===k}" data-season="${k}">${n}</button>`).join('');
- $('#dCat').innerHTML=SEASON==='aus'?'<span class="lbl">Saison „Aus“: keine Deko sichtbar.</span>':CAT.filter(c=>c.s===SEASON).map(c=>`<button class="chip2 dcat" aria-pressed="${placing&&placing.n===c.n}" data-cat="${c.k}|${c.n}"><svg viewBox="-34 -46 68 72"><g class="deco">${ICON[c.k]}</g></svg>${c.n}</button>`).join('');
+ $('#dCat').innerHTML=(SEASON==='aus'?'<span class="lbl">Saison „Aus“: keine Deko sichtbar.</span>':CAT.filter(c=>c.s===SEASON).map(c=>`<button class="chip2 dcat" aria-pressed="${placing&&placing.n===c.n}" data-cat="${c.k}|${c.n}"><svg viewBox="-34 -46 68 72"><g class="deco">${ICON[c.k]}</g></svg>${c.n}</button>`).join(''))+`<button class="chip2 dcat" aria-pressed="${placing&&placing.k==='kamera'}" data-cat="kamera|Kamera"><svg viewBox="-34 -46 68 72"><g class="deco">${ICON.kamera}</g></svg>Kamera</button>`;
  const box=$('#rooms');if(box)renderLights();
 }
-window.decoRows=()=>{const vis=DK.filter(d=>d.s===SEASON);if(!vis.length)return'';const sn=(SEAS.find(x=>x[0]===SEASON)||[])[1];
- return `<div class="room"><h3>DEKO · ${String(sn).toUpperCase()}</h3>${vis.map(d=>`<div class="row ${d.on?'on':''}"><div class="nm">${esc(d.n)}<small>${d.on?'An · '+d.bri+' %':'Aus'}</small></div><button class="sw" role="switch" aria-checked="${d.on}" data-dsw="${d.id}" aria-label="${esc(d.n)}"></button></div>`).join('')}</div>`};
+window.decoRows=()=>{const vc=DK.filter(d=>d.k==='kamera'),vis=DK.filter(d=>d.s===SEASON&&d.k!=='kamera');const cr=vc.length?`<div class="room"><h3>KAMERAS</h3>${vc.map(d=>`<div class="row on"><div class="nm">${esc(d.n)}<small>${d.url?'verbunden':'noch nicht verbunden'}</small></div><button class="btn" data-camopen="${d.id}">Ansehen</button></div>`).join('')}</div>`:'';if(!vis.length)return cr;const sn=(SEAS.find(x=>x[0]===SEASON)||[])[1];
+ return cr+`<div class="room"><h3>DEKO · ${String(sn).toUpperCase()}</h3>${vis.map(d=>`<div class="row ${d.on?'on':''}"><div class="nm">${esc(d.n)}<small>${d.on?'An · '+d.bri+' %':'Aus'}</small></div><button class="sw" role="switch" aria-checked="${d.on}" data-dsw="${d.id}" aria-label="${esc(d.n)}"></button></div>`).join('')}</div>`};
 function decoSheet(d){
  const bg=document.createElement('div');bg.className='sheet-bg';
  bg.innerHTML=`<div class="sheet" role="dialog" aria-label="${esc(d.n)}"><div class="sr"><div style="flex:1"><div class="lbl">DEKO</div><input type="text" id="dkName" value="${esc(d.n)}" aria-label="Name" style="width:100%;font:600 18px Inter,sans-serif;color:var(--ink);background:var(--p2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:4px"></div><button class="sw" role="switch" aria-checked="${d.on}" id="dkSw" aria-label="An oder aus"></button></div>
@@ -1080,21 +1081,46 @@ function decoSheet(d){
  bg.addEventListener('click',e=>{const t=e.target;if(t===bg||t.id==='dkOk')return close();if(t.id==='dkSw'){d.on=!d.on;t.setAttribute('aria-checked',d.on);decoRender()}if(t.id==='dkDel'){DK=DK.filter(x=>x!==d);close()}});
  bg.addEventListener('input',e=>{if(e.target.id==='dkBri'){d.bri=+e.target.value;d.on=true;bg.querySelector('#dkBv').textContent=d.bri+' %';decoRender()}if(e.target.id==='dkName'){d.n=e.target.value.slice(0,30)}});
 }
+// ---- Kameras im Hausbild: platzieren, verschieben, antippen = Live-Bild ----
+const camMedia=u=>/\.(m3u8|mp4)(\?|$)/i.test(u)?`<video src="${esc(u)}" autoplay muted playsinline style="width:100%;border-radius:14px;background:#111"></video>`:`<img src="${esc(u)}${/snapshot|\.jpe?g/i.test(u)?(u.includes('?')?'&':'?')+'t='+Date.now():''}" alt="${'Kamera live'}" style="width:100%;border-radius:14px;background:#111;min-height:160px">`;
+function camSheet(d){
+ const bg=document.createElement('div');bg.className='sheet-bg';
+ bg.innerHTML=`<div class="sheet" role="dialog" aria-label="${esc(d.n)}"><div class="sr"><div style="flex:1"><div class="lbl">KAMERA</div><h3 style="margin:2px 0 8px;font:600 18px Inter,sans-serif">${esc(d.n)}</h3></div></div>
+ <div id="camLive">${d.url?camMedia(d.url):`<div style="position:relative;border-radius:14px;overflow:hidden">${camSvg()}<span class="live" style="position:absolute;top:8px;left:8px;font-size:12px;color:#fff;background:rgba(0,0,0,.55);padding:2px 8px;border-radius:8px">noch nicht verbunden</span></div><p class="hint" style="margin-top:8px">Diese Kamera ist noch nicht mit Home Assistant verbunden. Sobald sie verbunden ist, trägst du unter „Bearbeiten“ die Adresse vom Kamerabild ein – dann siehst du hier das Live-Bild. Akku-Kameras wachen dafür kurz auf.</p>`}</div>
+ <div class="sr" style="margin-top:12px"><button class="btn" id="cmEdit">Bearbeiten</button><button class="btn pri" id="cmOk">Schließen</button></div></div>`;
+ document.body.appendChild(bg);
+ let tm=d.url&&/snapshot|\.jpe?g/i.test(d.url)?setInterval(()=>{const i=bg.querySelector('#camLive img');if(i)i.src=d.url+(d.url.includes('?')?'&':'?')+'t='+Date.now()},2000):null;
+ const close=()=>{clearInterval(tm);bg.remove()};
+ bg.addEventListener('click',e=>{const t=e.target;if(t===bg||t.id==='cmOk')return close();if(t.id==='cmEdit'){close();camEdit(d)}});
+}
+function camEdit(d){
+ const bg=document.createElement('div');bg.className='sheet-bg';
+ bg.innerHTML=`<div class="sheet" role="dialog" aria-label="Kamera bearbeiten"><div class="lbl">KAMERA</div>
+ <input type="text" id="cmName" value="${esc(d.n)}" aria-label="Name" style="width:100%;font:600 18px Inter,sans-serif;color:inherit;background:transparent;border:0;border-bottom:1px solid rgba(128,128,128,.4);padding:6px 0;margin-bottom:12px">
+ <label class="lbl" for="cmUrl">Adresse vom Kamerabild (aus Home Assistant / go2rtc)</label>
+ <input type="url" id="cmUrl" value="${esc(d.url||'')}" placeholder="z. B. http://homeassistant.local:1984/api/stream.mjpeg?src=garten" style="width:100%;margin:6px 0 4px;padding:10px;border-radius:10px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit">
+ <p class="hint">Verschieben: oben „Bearbeiten“ antippen und die Kamera im Bild an ihren Platz ziehen.</p>
+ <div class="sr"><button class="btn" id="cmDel">Entfernen</button><button class="btn pri" id="cmOk">Fertig</button></div></div>`;
+ document.body.appendChild(bg);
+ const close=()=>{d.n=bg.querySelector('#cmName').value.trim().slice(0,30)||d.n;d.url=bg.querySelector('#cmUrl').value.trim();bg.remove();saveDK();decoRender()};
+ bg.addEventListener('click',e=>{const t=e.target;if(t===bg||t.id==='cmOk')return close();if(t.id==='cmDel'){DK=DK.filter(x=>x!==d);bg.remove();saveDK();decoRender()}});
+}
 let dd=null;
 gDeco.addEventListener('pointerdown',e=>{const g=e.target.closest('.deco');if(!g)return;e.preventDefault();e.stopPropagation();const d=DK.find(x=>x.id===g.dataset.deco);
- g.setPointerCapture(e.pointerId);const [x,y]=toImg(e);dd={d,ox:x-d.x,oy:y-d.y,moved:false,long:false,tm:setTimeout(()=>{if(dd&&!dd.moved&&!edit){dd.long=true;decoSheet(d)}},550)}});
+ g.setPointerCapture(e.pointerId);const [x,y]=toImg(e);dd={d,ox:x-d.x,oy:y-d.y,moved:false,long:false,tm:setTimeout(()=>{if(dd&&!dd.moved&&!edit){dd.long=true;d.k==='kamera'?camEdit(d):decoSheet(d)}},550)}});
 gDeco.addEventListener('pointermove',e=>{if(!dd||!edit)return;const [x,y]=toImg(e);const nx=x-dd.ox,ny=y-dd.oy;if(!dd.moved&&Math.hypot(nx-dd.d.x,ny-dd.d.y)<4)return;dd.moved=true;clearTimeout(dd.tm);dd.d.x=Math.round(Math.max(20,Math.min(1356,nx)));dd.d.y=Math.round(Math.max(40,Math.min(750,ny)));const g=gDeco.querySelector(`[data-deco="${dd.d.id}"]`);if(g)g.setAttribute('transform',`translate(${dd.d.x} ${dd.d.y}) scale(1.5)`)});
 gDeco.addEventListener('pointerup',()=>{if(!dd)return;clearTimeout(dd.tm);const d=dd.d;
- if(dd.moved){saveDK()}else if(!dd.long){if(edit){selId=d.id;decoSheet(d)}else{d.on=!d.on;saveDK();showHud(d.n+(d.on?' an':' aus'))}}
+ if(dd.moved){saveDK()}else if(!dd.long){if(edit){selId=d.id;d.k==='kamera'?camEdit(d):decoSheet(d)}else if(d.k==='kamera'){camSheet(d)}else{d.on=!d.on;saveDK();showHud(d.n+(d.on?' an':' aus'))}}
  dd=null;decoRender()});
 svgEl.addEventListener('pointerdown',e=>{if(!placing||e.target.closest('.deco'))return;e.preventDefault();e.stopPropagation();const [x,y]=toImg(e);
- const d={id:'d'+Date.now(),k:placing.k,n:placing.n,s:SEASON,f:CUR,x:Math.round(x),y:Math.round(y),on:true,bri:80};DK.push(d);placing=null;$('#stage').classList.remove('placing');$('#dMsg').textContent=d.n+' platziert. Du kannst es verschieben.';saveDK();decoRender()},true);
+ const d={id:'d'+Date.now(),k:placing.k,n:placing.k==='kamera'?'Kamera '+(DK.filter(x=>x.k==='kamera').length+1):placing.n,s:placing.k==='kamera'?'*':SEASON,f:CUR,x:Math.round(x),y:Math.round(y),on:true,bri:80};DK.push(d);placing=null;$('#stage').classList.remove('placing');$('#dMsg').textContent=d.n+' platziert. Du kannst es verschieben.';saveDK();decoRender()},true);
 $('#tDeko').addEventListener('click',e=>{edit=!edit;e.currentTarget.setAttribute('aria-pressed',edit);$('#dpanel').hidden=!edit;$('#stage').classList.toggle('editing',edit);if(!edit){placing=null;selId=null;$('#stage').classList.remove('placing');if(typeof setMode==='function')setMode('')}decoRender()});
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
  if(t.dataset.season){SEASON=t.dataset.season;placing=null;$('#stage').classList.remove('placing');saveDK();decoRender()}
  if(t.dataset.cat){const [k,n]=t.dataset.cat.split('|');placing={k,n};$('#stage').classList.add('placing');$('#dMsg').textContent='Tippe jetzt ins Hausbild, wo „'+n+'“ stehen soll.';decoRender()}
  if(t.id==='posReset'){L.forEach(l=>{l.ox=0;l.oy=0;placeLamp(l)});TVO={ox:0,oy:0};$('#tvdev').setAttribute('transform','translate(0 0)');savePos();$('#dMsg').textContent='Lampen stehen wieder an der Ausgangsposition.'}
  if(t.id==='editDone')$('#tDeko').click();
+ if(t.dataset.camopen){const d=DK.find(x=>x.id===t.dataset.camopen);if(d)camSheet(d)}
  if(t.dataset.dsw){const d=DK.find(x=>x.id===t.dataset.dsw);d.on=!d.on;saveDK();decoRender()}
 });
 L.forEach(placeLamp);$('#tvdev').setAttribute('transform',`translate(${TVO.ox} ${TVO.oy})`);

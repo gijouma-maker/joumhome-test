@@ -32,6 +32,8 @@ const CFG = {
   textModell: process.env.WN_TEXT_MODELL || "", // optional schnelleres Modell nur für Text (Sprachbefehle, Chat), z. B. qwen3:4b
   ocrModell: process.env.WN_OCR_MODELL || "",   // z. B. deepseek-ocr: liest Kassenbons/Belege zuerst als Text (Open Source, kostenlos)
   kiKey: process.env.ANTHROPIC_API_KEY || "",
+  googleKey: process.env.GOOGLE_VISION_KEY || "",                       // optional: Google-Texterkennung NUR für Belege (EU-Endpunkt), Verträge bleiben lokal
+  googleLimit: Number(process.env.GOOGLE_VISION_LIMIT_MONAT) || 950,     // unter den 1000 Gratis-Bildern pro Monat bleiben → kostet nichts
   kiModell: process.env.WN_KI_MODELL || "claude-sonnet-5-5",
   kiUrl: process.env.WN_KI_URL || "https://api.anthropic.com/v1/messages",
   kiLimit: +process.env.WN_KI_LIMIT_TAG || 400,
@@ -286,7 +288,7 @@ function kiStatus() {
   const seite = (() => { const l = KISTAT.dauer.filter(x => x.art === "vertrag").slice(-5); return l.length ? Math.round(l.reduce((s, x) => s + x.s / x.seiten, 0) / l.length) : null; })();
   return { jetzt: KISTAT.jetzt ? { art: KISTAT.jetzt.art, seit: Math.round((Date.now() - KISTAT.jetzt.seit) / 1000), seiten: KISTAT.jetzt.seiten } : null,
     wartend: { beleg: warteschlange.filter(w => kiArtVon(w.job) === "beleg").length, vertrag: warteschlange.filter(w => kiArtVon(w.job) === "vertrag").length, text: warteschlange.filter(w => !w.job.bilder?.length).length },
-    schnitt: { beleg: d("beleg") ?? 90, vertragSeite: seite ?? 150 }, art: CFG.kiArt };
+    schnitt: { beleg: d("beleg") ?? 90, vertragSeite: seite ?? 150 }, art: CFG.kiArt, google: CFG.googleKey ? { monat: googleZaehler(false), grenze: CFG.googleLimit } : null };
 }
 /* Nachrichten vereinheitlichen: entweder ein Prompt oder ein Gesprächsverlauf [{role, content}] */
 function verlauf({ prompt, nachrichten, json: alsJson }) {
@@ -296,6 +298,20 @@ function verlauf({ prompt, nachrichten, json: alsJson }) {
   const letzte = m.at(-1); if (letzte.role !== "user") m.push({ role: "user", content: "Bitte fortfahren." });
   if (alsJson) m.at(-1).content += "\n\nAntworte ausschließlich mit gültigem JSON, ohne Erklärung und ohne Codeblock.";
   return m;
+}
+/* Google Cloud Vision (Texterkennung, auch Handschrift) – nur Belege, EU-Endpunkt, Monatsgrenze unter dem Gratis-Kontingent */
+function googleZaehler(plus) { try { db.exec("CREATE TABLE IF NOT EXISTS zaehler(k TEXT PRIMARY KEY, n INTEGER)"); const k = "gvision-" + jetzt().slice(0, 7); if (plus) db.prepare("INSERT INTO zaehler(k,n) VALUES(?,1) ON CONFLICT(k) DO UPDATE SET n=n+1").run(k); const r = db.prepare("SELECT n FROM zaehler WHERE k=?").get(k); return r ? r.n : 0; } catch (e) { return 0; } }
+async function googleOcr(b64) {
+  if (!CFG.googleKey || googleZaehler(false) >= CFG.googleLimit) return null;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30e3);
+  try {
+    const r = await fetch("https://eu-vision.googleapis.com/v1/images:annotate?key=" + encodeURIComponent(CFG.googleKey), { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" },
+      body: JSON.stringify({ requests: [{ image: { content: b64 }, features: [{ type: "DOCUMENT_TEXT_DETECTION" }], imageContext: { languageHints: ["de", "nl", "en"] } }] }) });
+    googleZaehler(true);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.responses?.[0]?.error) { console.error("Google Vision:", j.error?.message || j.responses?.[0]?.error?.message || r.status); return null; }
+    return String(j.responses?.[0]?.fullTextAnnotation?.text || "").trim();
+  } catch (e) { console.error("Google Vision:", e.message); return null; } finally { clearTimeout(t); }
 }
 async function ollamaOcr(b64) { // DeepSeek-OCR: Bild → reiner Text
   const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", {
@@ -307,9 +323,14 @@ async function ollamaOcr(b64) { // DeepSeek-OCR: Bild → reiner Text
   return String(j.message?.content || "").trim();
 }
 async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
-  if (CFG.ocrModell && bilder?.length) { // Schritt 1: DeepSeek-OCR liest den Text, Schritt 2: Hauptmodell ordnet ihn ein
+  const istBeleg = bilder?.length && kiArtVon({ prompt, nachrichten, bilder }) === "beleg";
+  if ((CFG.ocrModell || (CFG.googleKey && istBeleg)) && bilder?.length) { // Schritt 1: Text lesen (Google bei Belegen, sonst DeepSeek-OCR), Schritt 2: Hauptmodell ordnet ihn ein
     const texte = [];
-    for (const b of bilder.slice(0, 4)) if (b?.data) { try { texte.push(await ollamaOcr(b.data)); } catch (e) { console.error(e.message); } }
+    for (const b of bilder.slice(0, 4)) if (b?.data) {
+      let t = istBeleg ? await googleOcr(b.data) : null;
+      if (t == null && CFG.ocrModell) { try { t = await ollamaOcr(b.data); } catch (e) { console.error(e.message); } }
+      if (t) texte.push(t);
+    }
     if (schnell && !texte.some(Boolean) && kiArtVon({ prompt, nachrichten, bilder }) === "beleg") throw Object.assign(new Error("schwer lesbar"), { status: 422, code: "schwer" });
     if (texte.some(Boolean)) {
       const zusatz = "\n\nText, der auf dem Foto steht (per OCR gelesen, kann kleine Lesefehler haben):\n---\n" + texte.join("\n---\n").slice(0, 12000) + "\n---";

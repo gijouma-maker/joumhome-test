@@ -78,3 +78,10 @@ Der Server schaut alle 30 Minuten bei GitHub nach. Gibt es eine neue Version, ho
 - **Foto aufbereiten:** Die KI bekommt eine Fassung in Graustufen mit mehr Kontrast; das Original bleibt als Beleg gespeichert.
 - **Zwei Schritte:** Mit `WN_OCR_MODELL=deepseek-ocr` liest DeepSeek-OCR zuerst den Text, danach ordnet Qwen3-VL ihn ein (empfohlen).
 - **Trainingsdaten:** Doppelklick auf `trainingsdaten.cmd` schreibt alle geprüften Bons (Foto + richtiges Ergebnis) nach `data\training\<datum>\`. Ab ca. 300 Beispielen kann Qwen3-VL damit nachtrainiert werden (einmalig auf einem gemieteten GPU-Server in Deutschland, danach läuft das Modell wieder auf dem Lenovo).
+
+## Optional: Google-Texterkennung für Belege (schneller, liest auch Handschrift)
+- Nur für **Kassenbons und Rechnungen**. Mietverträge, Ausweise, Gehalt und Kontoauszüge bleiben immer bei der eigenen KI.
+- Google liest nur den Text (EU-Endpunkt `eu-vision.googleapis.com`), die eigene KI ordnet ihn danach ein. Das spart pro Beleg die langsame Texterkennung auf dem Laptop.
+- Kosten: Die ersten 1000 Bilder pro Monat sind bei Google gratis. Die App hört bei **950 pro Monat** auf und nimmt dann wieder die eigene KI → es entstehen keine Kosten. Grenze ändern: `GOOGLE_VISION_LIMIT_MONAT=…`
+- Einrichten: Google-Cloud-Konto → Projekt anlegen → „Cloud Vision API“ aktivieren → API-Schlüssel erstellen und auf „Cloud Vision API“ beschränken → in `C:\Joum\jh\server\.env` (und WN) eintragen: `GOOGLE_VISION_KEY=…` → Server neu starten. **Schlüssel nie in den Chat schreiben.**
+- Ohne Schlüssel oder bei Fehlern liest wie bisher DeepSeek-OCR auf dem Lenovo.

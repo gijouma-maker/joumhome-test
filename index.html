@@ -2056,13 +2056,6 @@ function cashflowCard(oid){
   <div class="row"><button class="btn pri" data-act="fixScan" data-o="${esc(oid)}">${CAMSVG}<span>Kosten per Foto / Datei</span></button><button class="btn" data-act="fixNew" data-o="${esc(oid)}">Manuell</button></div></section>`;
 }
 /* PDF → Bilder (alle Seiten, max n) – für „Vertrag scannen“, Belege usw.; Screenshots gehen direkt als Bild */
-async function pdfPages(file,n=20){
-  if(!window.pdfjsLib){ await new Promise(res=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"; s.onload=res; s.onerror=res; document.head.appendChild(s); setTimeout(res,8000); }); if(window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; }
-  if(!window.pdfjsLib) return [];
-  try{ const doc=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise, out=[];
-    for(let i=1;i<=Math.min(doc.numPages,n);i++){ const pg=await doc.getPage(i), vp=pg.getViewport({scale:1.8}), c=document.createElement("canvas"); c.width=vp.width; c.height=vp.height; await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise; out.push(await new Promise(r=>c.toBlob(b=>r(b),"image/jpeg",0.88))); }
-    return out.filter(Boolean); }catch(e){ console.warn(e); return []; }
-}
 async function pdfFirstPage(file){
   if(!window.pdfjsLib){ await new Promise(res=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"; s.onload=res; s.onerror=res; document.head.appendChild(s); setTimeout(res,8000); }); if(window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; }
   if(!window.pdfjsLib) return null;
@@ -2219,10 +2212,10 @@ async function loadPdfJs(){
   if(!window.pdfjsLib){ await new Promise(res=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"; s.onload=res; s.onerror=res; document.head.appendChild(s); setTimeout(res,8000); }); if(window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; }
   return !!window.pdfjsLib;
 }
-async function pdfPages(file,max=20){
+async function pdfPages(file,max=20,onPage){
   if(!await loadPdfJs()) return [];
-  try{ const doc=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise; const out=[];
-    for(let i=1;i<=Math.min(doc.numPages,max);i++){ const pg=await doc.getPage(i); const vp=pg.getViewport({scale:1.4}); const c=document.createElement("canvas"); c.width=vp.width; c.height=vp.height; await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise; out.push(await new Promise(r=>c.toBlob(r,"image/jpeg",0.8))); }
+  try{ const doc=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise; const out=[], n=Math.min(doc.numPages,max);
+    for(let i=1;i<=n;i++){ if(onPage) try{ onPage(i,n); }catch(e){} const pg=await doc.getPage(i); const v1=pg.getViewport({scale:1}); const vp=pg.getViewport({scale:Math.min(3,Math.max(1.4,1800/Math.max(v1.width,v1.height)))}); const c=document.createElement("canvas"); c.width=vp.width; c.height=vp.height; await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise; out.push(await new Promise(r=>c.toBlob(r,"image/jpeg",0.8))); }
     return out; }catch(e){ console.warn(e); return []; }
 }
 function normAdr(s){ return String(s||"").split(",")[0].toLowerCase().replace(/ß/g,"ss").replace(/strasse|straße|str\./g,"str").replace(/[^a-z0-9äöü]/g,""); }
@@ -3203,7 +3196,7 @@ function scanPages({multi=false,title="Scannen",tip=""}={}){
     SCAN_RES=()=>fin([]);
     const busy=()=>pages.some(p=>p.busy);
     const paint=()=>{ const el=$("#scStrip"); if(!el) return;
-      el.innerHTML=pages.map((p,i)=>`<div class="sp${p.busy?" busy":""}">${p.u?`<img src="${p.u}" alt="Seite ${i+1}">`:""}${p.busy?`<div class="spin-w"><div class="spin"></div><small>wird gerade gerückt …</small></div>`:""}<span>${multi?i+1:(p.changed?"✓ ausgerichtet":"Original")}</span>${p.busy?"":`<button class="rb rot" data-rot="${i}" aria-label="Drehen">↻</button>${p.orig?`<button class="rb org" data-org="${i}" aria-label="Original">${p.useOrig?"Auto":"Orig."}</button>`:""}`}<button class="rb del" data-del="${i}" aria-label="Seite entfernen">×</button></div>`).join("");
+      el.innerHTML=pages.map((p,i)=>`<div class="sp${p.busy?" busy":""}">${p.u?`<img src="${p.u}" alt="Seite ${i+1}">`:""}${p.busy?`<div class="spin-w"><div class="spin"></div><small>${esc(p.txt||"wird gerade gerückt …")}</small></div>`:""}<span>${multi?i+1:(p.changed?"✓ ausgerichtet":"Original")}</span>${p.busy?"":`<button class="rb rot" data-rot="${i}" aria-label="Drehen">↻</button>${p.orig?`<button class="rb org" data-org="${i}" aria-label="Original">${p.useOrig?"Auto":"Orig."}</button>`:""}`}<button class="rb del" data-del="${i}" aria-label="Seite entfernen">×</button></div>`).join("");
       el.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{ const [p]=pages.splice(+b.dataset.del,1); p.u&&URL.revokeObjectURL(p.u); paint(); });
       el.querySelectorAll("[data-rot]").forEach(b=>b.onclick=async()=>{ const p=pages[+b.dataset.rot]; p.busy=true; paint(); p.cur=await rotateBlob(p.cur,90); if(p.u) URL.revokeObjectURL(p.u); p.u=URL.createObjectURL(p.cur); p.busy=false; paint(); });
       el.querySelectorAll("[data-org]").forEach(b=>b.onclick=()=>{ const p=pages[+b.dataset.org]; p.useOrig=!p.useOrig; [p.cur,p.alt]=[p.alt,p.cur]; if(p.u) URL.revokeObjectURL(p.u); p.u=URL.createObjectURL(p.cur); paint(); });
@@ -3212,7 +3205,9 @@ function scanPages({multi=false,title="Scannen",tip=""}={}){
       else { $("#scCamL").textContent=pages.length?"Neu fotografieren":"Kamera öffnen"; $("#scCamB").classList.toggle("pri",!pages.length); }
     };
     const add=async fs0=>{ let fs=[];
-      for(const f of fs0){ if(f.type==="application/pdf"||/\.pdf$/i.test(f.name||"")){ toast("PDF wird gelesen …"); const ims=await pdfPages(f,multi?20:1); if(!ims.length){ toast("PDF konnte nicht gelesen werden"); continue; } ims.forEach(b=>{ b.__pdf=true; fs.push(b); }); } else fs.push(f); }
+      for(const f of fs0){ if(f.type==="application/pdf"||/\.pdf$/i.test(f.name||"")){ const ph={busy:true,pdf:true,txt:"PDF wird geöffnet …"}; pages.push(ph); paint();
+          const ims=await pdfPages(f,multi?20:1,(i,n)=>{ ph.txt=`PDF: Seite ${i} von ${n} …`; paint(); }); pages.splice(pages.indexOf(ph),1);
+          if(!ims.length){ toast("PDF konnte nicht gelesen werden – bitte als Foto oder Screenshot versuchen"); paint(); continue; } toast(`PDF gelesen: ${ims.length} Seite${ims.length>1?"n":""}`); ims.forEach(b=>{ b.__pdf=true; fs.push(b); }); } else fs.push(f); }
       if(!multi){ pages.forEach(p=>p.u&&URL.revokeObjectURL(p.u)); pages.length=0; fs=fs.slice(0,1); }
       for(const f of fs){ if(f.__pdf){ pages.push({busy:false,cur:f,u:URL.createObjectURL(f)}); continue; } const p={busy:true,cur:f,u:URL.createObjectURL(f)}; pages.push(p);
         docFix(f).then(r=>{ if(done) return; p.cur=r.blob; p.changed=r.changed; if(r.changed){ p.orig=true; p.alt=r.orig; } URL.revokeObjectURL(p.u); p.u=URL.createObjectURL(p.cur); p.busy=false; paint(); }); }
@@ -3220,7 +3215,7 @@ function scanPages({multi=false,title="Scannen",tip=""}={}){
     $("#scCam").onchange=e=>{ add([...e.target.files]); e.target.value=""; };
     $("#scGal").onchange=e=>{ add([...e.target.files]); e.target.value=""; };
     $("#scX").onclick=()=>closeSheet();
-    $("#scDone").onclick=()=>{ if(busy()) return; const out=pages.map(p=>p.cur); closeSheet(); fin(out); };
+    $("#scDone").onclick=()=>{ if(busy()) return; const out=pages.map(p=>p.cur); fin(out); closeSheet(); };
   });
 }
 function pickFiles(multiple=false){

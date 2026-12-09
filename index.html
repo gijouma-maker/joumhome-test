@@ -569,6 +569,7 @@ var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45)
 <script src="i18n-hi.js"></script>
 <script src="sprache-web.js"></script><script src="github-modus.js"></script>
 <script src="bon-qr.js" defer></script>
+<script src="beleg-wissen.js" defer></script>
 <script src="sprachsteuerung.js"></script>
 <script>
 "use strict";
@@ -3356,7 +3357,8 @@ async function belegLesen(file,blob,o={}){
   const qrHint=qr&&qr.gesamt>0?`WICHTIG – laut QR-Code der Kasse (exakt, maschinenlesbar): Gesamtsumme ${qr.gesamt.toFixed(2)} €${Object.entries(qr.saetze).map(([k,b])=>`, davon zum Steuersatz ${k} %: ${(+b).toFixed(2)} €`).join("")}, Datum ${qr.datum||"?"}. Die Summe der Positionen muss dazu passen; Lebensmittel und Süßigkeiten (meist 7 %) im Baumarkt/Discounter sind fast immer privat.\n\n`:"";
   const aiBlob=window.bonAufbereiten?await window.bonAufbereiten(blob,{fein:!!o.fein}):blob; // zuschneiden, Licht ausgleichen, Kontrast – nur für die KI
   const bsp=h=>typeof lernBspTxt==="function"?lernBspTxt({kasse:qr?.kasse,haendler:h}):"";
-  const baue=(vor,h)=>`${vor}${qrHint}${typeof lernTxt==="function"?lernTxt():""}${bsp(h)}Auf dem Foto ist ein deutscher Kassenbon oder eine Rechnung. Ein Vermieter hat damit Dinge für seine Mietwohnungen gekauft. Es können aber auch private Artikel dabei sein, die steuerlich NICHT als Kosten der Wohnung gelten dürfen.
+  const baue=(vor,h)=>`${vor}${qrHint}${typeof lernTxt==="function"?lernTxt():""}${bsp(h)}${window.BELEG_TIPPS||""}
+Auf dem Foto ist ein deutscher Kassenbon oder eine Rechnung. Ein Vermieter hat damit Dinge für seine Mietwohnungen gekauft. Es können aber auch private Artikel dabei sein, die steuerlich NICHT als Kosten der Wohnung gelten dürfen.
 Antworte nur mit einem JSON-Objekt:
 {"datum":"YYYY-MM-DD oder null","haendler":"Name des Geschäfts/Firma","betrag":Gesamtbetrag brutto des ganzen Bons als Zahl,"mwst":enthaltene MwSt des ganzen Bons als Zahl oder null,"positionen":[{"text":"Artikel wie auf dem Bon, Abkürzungen verständlich ausgeschrieben","betrag":Zeilenbetrag brutto als Zahl (Menge × Preis, Rabatt auf den Artikel schon abgezogen),"privat":true/false,"unsicher":true/false,"grund":"kurz, warum privat – nur wenn privat"}],"beschreibung":"kurz, was für die Wohnung gekauft/geleistet wurde (ohne private Artikel)","kategorie":"genau einer aus ${JSON.stringify(KAT)}","umlage":true/false}
 Regeln:

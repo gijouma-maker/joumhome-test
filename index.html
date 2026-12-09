@@ -3277,7 +3277,8 @@ async function aiJson(prompt,images){
     return {v:await st.sample.json(prompt,opts)};
   }catch(e){
     const m={not_granted:"KI wurde nicht erlaubt – Felder bitte selbst ausfüllen.",rate_limited:"KI gerade ausgelastet – später erneut versuchen.",invalid_json:"Beleg konnte nicht gelesen werden – bitte prüfen.",image_rejected:"Foto konnte nicht gelesen werden."};
-    return {err:m[e?.code]||"Auslesen fehlgeschlagen – bitte die Felder selbst ausfüllen."};
+    const roh=String(e?.message||"");
+    return {err:m[e?.code]||(roh&&!/^Fehler \d+$/.test(roh)?`Auslesen fehlgeschlagen: ${roh.slice(0,140)}`:(/fetch|network|load failed/i.test(roh)?"Verbindung zur KI abgebrochen – bitte noch einmal versuchen.":"Auslesen fehlgeschlagen – bitte die Felder selbst ausfüllen."))};
   }
 }
 
@@ -3414,11 +3415,13 @@ async function scanVertrag(wid,vorher){
   const pdf=await imagesToPdf(imgs);
   const form=openForm("mieter",null,wid?{wohnungId:wid}:{},{vertragAsset:pdf},`KI liest den Mietvertrag (${imgs.length} Seite${imgs.length>1?"n":""}) … das kann auf dem eigenen Server 1–3 Minuten dauern.`);
   await vLernLaden();
-  const kiImgs=await Promise.all(imgs.slice(0,3).map(b=>window.bonAufbereiten?window.bonAufbereiten(b):b));
+  const kiImgs=await Promise.all(imgs.slice(0,window.__wnKiLangsam?2:3).map(b=>window.bonAufbereiten?window.bonAufbereiten(b):b));
+  const t0=Date.now(), uhr=setInterval(()=>{ const el=document.getElementById("aiTxt"); if(!el||form!==F){ clearInterval(uhr); return; } const s=Math.round((Date.now()-t0)/1000); el.textContent=`KI liest den Mietvertrag … ${s<60?s+" Sek.":Math.floor(s/60)+" Min. "+(s%60)+" Sek."}${window.__wnServer||window.__wnIch?" (eigene KI auf dem Lenovo – bis zu 5 Minuten)":""}`; },1000);
   const r=await aiJson(`Die Fotos zeigen die ersten Seiten eines deutschen Wohnungs-Mietvertrags (Formular, teils handschriftlich ausgefüllt; ein Foto kann auf dem Kopf stehen oder schief sein – dann trotzdem lesen).
 Lies die Vertragsdaten aus. Es kann ZWEI Mieter geben (z. B. Paar) – dann beide nennen. Beträge als Zahl ohne €-Zeichen, Komma als Dezimaltrenner beachten. Datum als YYYY-MM-DD.${vLernTxt()}
 Antworte nur mit einem JSON-Objekt:
 {"vermieter":"Name des Vermieters oder null","name":"Vor- und Nachname des ersten Mieters","name2":"Vor- und Nachname des zweiten Mieters oder null","telefon":"oder null","email":"oder null","beginn":"Mietbeginn YYYY-MM-DD oder null","kalt":Kaltmiete oder null,"nk":Betriebskosten-Vorauszahlung oder null,"heiz":Heizkosten-Vorauszahlung oder null,"stellplatz":Stellplatz-Miete oder null,"kaution":Zahl oder null,"personen":Zahl oder null,"lage":"Lage der Wohnung im Haus, z. B. 1. OG links, oder null","adresse":"Straße Hausnummer, PLZ Ort der Mietwohnung oder null"}`,kiImgs);
+  clearInterval(uhr);
   if(r.err){ aiDone(form,r.err+" Tipp: nur die erste Seite gerade und hell fotografieren, dann noch einmal.",false); return; }
   const v=r.v||{};
   if(!vorher&&await vertragVermieterPruefen(v.vermieter,files)) return;

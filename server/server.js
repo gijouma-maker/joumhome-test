@@ -292,7 +292,7 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson }) {
       if (!mitBild) bilder = [];
     }
   }
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6 * 60e3);
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), (bilder?.length ? 12 : 6) * 60e3);
   try {
     const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", {
       method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" },
@@ -790,6 +790,8 @@ let letzterSlot = "";
 setInterval(() => { const t = ortszeit(); const slot = t.tag + "-" + t.std; if (SICH_ZEITEN.includes(t.std) && slot !== letzterSlot) { letzterSlot = slot; sichern(); } }, 60e3);
 setTimeout(() => sichern("start"), 5e3);
 
+/* Eigene KI braucht für Verträge mit mehreren Fotos mehrere Minuten – Node bricht sonst nach 5 Minuten ab */
+server.requestTimeout = 0; server.timeout = 0; server.headersTimeout = 120e3; server.keepAliveTimeout = 65e3;
 server.listen(CFG.port, CFG.host, () => {
   console.log(`${APP.name}-Server läuft auf http://${CFG.host}:${CFG.port}  ·  KI: ${CFG.kiArt === "lokal" ? "eigene KI (" + CFG.ollamaModell + (CFG.ocrModell ? " + " + CFG.ocrModell + " für Belege" : "") + " über " + CFG.ollamaUrl + ")" : kiAn() ? "Anthropic (" + CFG.kiModell + ")" : "AUS"}`);
   if (!Q.nCount.get().n) console.log("Noch kein Zugang – bitte /anmelden öffnen und den Zugang für " + APP.rollen.owner + " anlegen" + (CFG.setupCode ? " (Einrichtungs-Code aus .env)." : "."));

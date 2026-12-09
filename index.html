@@ -3103,6 +3103,7 @@ async function saveForm(){
     window.__jhLast={col:form.col,id,neu:!form.id,nr:data.nr||null,t:Date.now()};
     if(form.col==="ausgaben"&&form.ki&&typeof lernMerken==="function") lernMerken(form.ki,data).catch(()=>{});
     if(form.col==="mieter"&&form.vki) vertragLernen(form.vki,data).catch(()=>{});
+    else if(form.col==="mieter"&&form.id&&data.pruefen&&data.kiRoh){ try{ vertragLernen(JSON.parse(data.kiRoh),data).catch(()=>{}); }catch(e){} delete data.pruefen; await st.db.collection("mieter").doc(id).set(data); }
     if(typeof form.afterSave==="function"){ try{ await form.afterSave(id,data); }catch(err){ console.warn("afterSave",err); } }
     closeSheet(); toast(!form.id&&TCOLS.includes(form.col)?`Ticket #${data.nr} eröffnet`:"Gespeichert");
     if(form.col==="ausgaben"&&KAUF_RENO_KAT.includes(data.kategorie)&&data.objektId) setTimeout(()=>{ const g=grenze15(data.objektId); if(g&&g.aktiv&&g.r>=0.8) toast(g.r>1?`Achtung: 15-%-Grenze überschritten (${eur(g.netto)} von ${eur(g.lim)})`:`Achtung: 15-%-Grenze zu ${Math.round(g.r*100)} % erreicht – noch ${eur(Math.max(0,g.rest))} netto bis ${fmtDate(g.ende)}`); },2800);
@@ -3422,30 +3423,44 @@ function vertragWohnung(v){ const ws=list("wohnungen").filter(w=>inMyObj(w.objek
   const adr=vNorm(v.adresse), lg=lageNorm(v.lage);
   const sc=w=>{ const o=st.data.objekte[w.objektId]||{}; const t=vNorm([o.adresse,o.name].join(" ")); let x=adr.filter(a=>t.includes(a)).length; const wl=lageNorm(w.lage); if(lg&&wl&&(wl===lg||wl.includes(lg)||lg.includes(wl))) x+=3; if(!mieterOf(w.id)) x+=0.5; return x; };
   const b=ws.map(w=>({w,s:sc(w)})).sort((a,b)=>b.s-a.s)[0]; return b&&b.s>=3?b.w:null; }
+/* Vertrag scannen: nach „Fertig“ läuft das Lesen im Hintergrund – man kann sofort weiterarbeiten.
+   Ist die Wohnung erkannt, wird der Mieter direkt angelegt (Markierung „bitte prüfen“), sonst erscheint unter „Heute“ eine Aufgabe zum Zuordnen. */
 async function scanVertrag(wid,vorher){
-  const files=vorher||await scanPages({multi:true,title:"Vertrag scannen",tip:"Jede Seite einzeln fotografieren, Screenshots oder ein PDF wählen. Wichtig ist die erste Seite mit Namen, Wohnung und Miete. Seite gerade halten, ganzes Blatt im Bild."}); if(!files.length) return;
-  toast("Seiten werden vorbereitet …");
-  const imgs=await Promise.all(files.map(f=>compress(f)));
-  const pdf=await imagesToPdf(imgs);
-  const form=openForm("mieter",null,wid?{wohnungId:wid}:{},{vertragAsset:pdf},`KI liest den Mietvertrag (${imgs.length} Seite${imgs.length>1?"n":""}) … das kann auf dem eigenen Server 1–3 Minuten dauern.`);
-  await vLernLaden();
-  const kiImgs=await Promise.all(imgs.slice(0,window.__wnKiLangsam?2:3).map(b=>window.bonAufbereiten?window.bonAufbereiten(b):b));
-  const t0=Date.now(), uhr=setInterval(()=>{ const el=document.getElementById("aiTxt"); if(!el||form!==F){ clearInterval(uhr); return; } const s=Math.round((Date.now()-t0)/1000); el.textContent=`KI liest den Mietvertrag … ${s<60?s+" Sek.":Math.floor(s/60)+" Min. "+(s%60)+" Sek."}${window.__wnServer||window.__wnIch?" (eigene KI auf dem Lenovo – bis zu 5 Minuten)":""}`; },1000);
-  const r=await aiJson(`Die Fotos zeigen die ersten Seiten eines deutschen Wohnungs-Mietvertrags (Formular, teils handschriftlich ausgefüllt; ein Foto kann auf dem Kopf stehen oder schief sein – dann trotzdem lesen).
+  const files=vorher||await scanPages({multi:true,title:"Vertrag scannen",tip:"Jede Seite einzeln fotografieren, Screenshots oder ein PDF wählen. Wichtig ist die erste Seite mit Namen, Wohnung und Miete. Nach „Fertig“ liest die KI im Hintergrund – du kannst weiterarbeiten."}); if(!files.length) return;
+  try{ await stashSet("vjob",{files,wid:wid||null,t:Date.now()}); }catch(e){}
+  toast("Vertrag wird im Hintergrund gelesen – du kannst weiterarbeiten. Ergebnis kommt unter „Heute“.");
+  vertragHintergrund(files,wid,!!vorher);
+}
+async function vertragWiederaufnehmen(){ try{ const j=await stashGet("vjob"); if(j&&j.files&&j.files.length&&Date.now()-j.t<24*3600e3&&!st.vjob){ toast("Unterbrochenen Vertrag weiter lesen …"); vertragHintergrund(j.files,j.wid,true); } }catch(e){} }
+async function vertragHintergrund(files,wid,ohneWechsel){
+  st.vjob={status:"liest",t0:Date.now(),n:files.length}; render();
+  const tick=setInterval(()=>{ if(st.vjob?.status!=="liest"){ clearInterval(tick); return; } if(st.tab==="start"&&!$("#bd").classList.contains("open")) render(); },15000);
+  try{
+    const imgs=await Promise.all(files.map(f=>compress(f)));
+    const pdf=await imagesToPdf(imgs);
+    await vLernLaden();
+    const kiImgs=await Promise.all(imgs.slice(0,window.__wnKiLangsam?2:3).map(b=>window.bonAufbereiten?window.bonAufbereiten(b):b));
+    const r=await aiJson(`Die Fotos zeigen die ersten Seiten eines deutschen Wohnungs-Mietvertrags (Formular, teils handschriftlich ausgefüllt; ein Foto kann auf dem Kopf stehen oder schief sein – dann trotzdem lesen).
 Lies die Vertragsdaten aus. Es kann ZWEI Mieter geben (z. B. Paar) – dann beide nennen. Beträge als Zahl ohne €-Zeichen, Komma als Dezimaltrenner beachten. Datum als YYYY-MM-DD.${vLernTxt()}
 Antworte nur mit einem JSON-Objekt:
 {"vermieter":"Name des Vermieters oder null","name":"Vor- und Nachname des ersten Mieters","name2":"Vor- und Nachname des zweiten Mieters oder null","telefon":"oder null","email":"oder null","beginn":"Mietbeginn YYYY-MM-DD oder null","kalt":Kaltmiete oder null,"nk":Betriebskosten-Vorauszahlung oder null,"heiz":Heizkosten-Vorauszahlung oder null,"stellplatz":Stellplatz-Miete oder null,"kaution":Zahl oder null,"personen":Zahl oder null,"lage":"Lage der Wohnung im Haus, z. B. 1. OG links, oder null","adresse":"Straße Hausnummer, PLZ Ort der Mietwohnung oder null"}`,kiImgs);
-  clearInterval(uhr);
-  if(r.err){ aiDone(form,r.err+" Tipp: nur die erste Seite gerade und hell fotografieren, dann noch einmal.",false); return; }
-  const v=r.v||{};
-  if(!vorher&&await vertragVermieterPruefen(v.vermieter,files)) return;
-  if(form!==F) return; F.vki=v;
-  const w=!wid&&vertragWohnung(v);
-  const nk=(num(v.nk)||0)+(num(v.heiz)||0);
-  const notiz=[v.stellplatz?`Stellplatz ${eur(num(v.stellplatz))}`:"",nk?`Vorauszahlung NK+Heizung ${eur(nk)}`:""].filter(Boolean).join(" · ");
-  const n=fillForm(form,{name:v.name,mitmieter:v.name2,telefon:v.telefon,email:v.email,beginn:v.beginn,kalt:num(v.kalt),kaution:num(v.kaution),personen:num(v.personen),...(w?{wohnungId:w.id}:{}),...(notiz?{notiz}:{})});
-  const extra=[v.adresse,v.lage].filter(Boolean).join(", ");
-  aiDone(form,n?`Vertrag ausgelesen${extra?" ("+extra+")":""}${v.name2?` · 2 Mieter`:""}${w?` · Wohnung erkannt: ${w.lage||w.id}`:" – bitte Wohnung wählen"}. Kurz prüfen und Speichern – deine Korrekturen merkt sich die KI.`:"Nichts erkannt – bitte selbst ausfüllen. Tipp: erste Seite gerade und hell fotografieren.",!!n);
+    if(r.err){ st.vjob={status:"fehler",err:r.err,files,wid}; toast("Vertrag konnte nicht gelesen werden – siehe „Heute“"); return; }
+    const v=r.v||{};
+    if(!ohneWechsel&&await vertragVermieterPruefen(v.vermieter,files)) return;
+    const w=(wid&&wohn(wid))||vertragWohnung(v);
+    const nk=(num(v.nk)||0)+(num(v.heiz)||0);
+    const notiz=[v.stellplatz?`Stellplatz ${eur(num(v.stellplatz))}`:"",nk?`Vorauszahlung NK+Heizung ${eur(nk)}`:"",v.adresse?`Laut Vertrag: ${[v.adresse,v.lage].filter(Boolean).join(", ")}`:""].filter(Boolean).join(" · ");
+    const daten={...(SCH.mieter.def?SCH.mieter.def():{}),name:v.name||"",mitmieter:v.name2||"",telefon:v.telefon||"",email:v.email||"",beginn:v.beginn||"",kalt:num(v.kalt),kaution:num(v.kaution),personen:num(v.personen),notiz,wohnungId:w?.id||"",ausVertrag:true,pruefen:true,kiRoh:JSON.stringify(v).slice(0,4000)};
+    Object.keys(daten).forEach(k=>{ if(daten[k]==null||daten[k]==="") delete daten[k]; });
+    if(!v.name){ st.vjob={status:"fehler",err:"Kein Mietername erkannt.",files,wid}; toast("Vertrag gelesen, aber kein Name erkannt – siehe „Heute“"); return; }
+    if(!w){ st.vjob={status:"zuordnen",daten,pdf,v}; toast(`Vertrag gelesen: ${v.name} – bitte Wohnung wählen (unter „Heute“)`); return; }
+    const up=await st.assets.upload(pdf); daten.vertragAsset=up.id;
+    const id="mie-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    await st.db.collection("mieter").doc(id).set(daten);
+    st.vjob={status:"fertig",mieterId:id,name:v.name,lage:w.lage||w.id};
+    toast(`✓ ${v.name}${v.name2?` & ${v.name2}`:""} in ${w.lage||w.id} angelegt – bitte kurz prüfen`);
+  }catch(e){ console.warn(e); st.vjob={status:"fehler",err:String(e?.message||e).slice(0,140),files,wid}; toast("Vertrag konnte nicht gelesen werden – siehe „Heute“"); }
+  finally{ clearInterval(tick); if(st.vjob?.status!=="fehler"){ try{ await stashSet("vjob",null); }catch(e){} } render(); }
 }
 /* Vermieter im Vertrag erkennen: Master landet automatisch beim richtigen Vermieter-Profil */
 const vNorm=x=>String(x||"").toLowerCase().replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue").replace(/ß/g,"ss").replace(/[^a-z ]/g," ").split(/\s+/).filter(w=>w.length>2);
@@ -3596,6 +3611,12 @@ function vStart(){
   try{ if(typeof vtAttention==="function") vtAttention(att); }catch(e){ console.warn(e); }
   { const fa=finAtt(y).filter(x=>x.c==="bad"); if(fa.length) att.push({c:"bad",t:fa[0].t,s:fa[0].s,a:`<button class="btn sm" data-act="go" data-tab="geld" data-sub="hub">Finanzen öffnen</button>`}); }
   list("wohnungen").filter(w=>inMyObj(w.objektId)&&!st.data.objekte[w.objektId]?.verkauft&&!mieterOf(w.id)).forEach(w=>{ const i=insOf(w.id); att.push({c:"neutral",t:`Wohnung frei: ${w.lage||w.id}`,s:`${st.data.objekte[w.objektId]?.name||""}${i&&i.status!=="Vermietet"?` · Neuvermietung: ${i.status}`:""}`,a:`<button class="btn sm pri" data-act="einziehen" data-w="${esc(w.id)}">Mieter einziehen</button>`}); });
+  if(st.vjob){ const j=st.vjob, sek=Math.round((Date.now()-(j.t0||Date.now()))/1000);
+    if(j.status==="liest") att.unshift({c:"neutral",t:"Vertrag wird im Hintergrund gelesen …",s:`${j.n} Seite${j.n>1?"n":""} · seit ${sek<60?sek+" Sek.":Math.floor(sek/60)+" Min."} – du kannst weiterarbeiten`,a:""});
+    else if(j.status==="fehler") att.unshift({c:"bad",t:"Vertrag konnte nicht gelesen werden",s:j.err||"",a:`<button class="btn sm pri" data-act="vjobNochmal">Nochmal lesen</button><button class="btn sm" data-act="vjobHand">Von Hand eintragen</button><button class="btn sm ghost" data-act="vjobWeg">Verwerfen</button>`});
+    else if(j.status==="zuordnen") att.unshift({c:"warn",t:`Vertrag gelesen: ${j.daten.name}${j.daten.mitmieter?" & "+j.daten.mitmieter:""}`,s:"Wohnung nicht eindeutig erkannt – bitte zuordnen und speichern",a:`<button class="btn sm pri" data-act="vjobZuordnen">Wohnung wählen</button><button class="btn sm ghost" data-act="vjobWeg">Verwerfen</button>`});
+  }
+  list("mieter").filter(m=>m.pruefen&&m.aktiv!==false).forEach(m=>att.unshift({c:"warn",t:`Neuer Mieter aus Vertrag: ${m.name}${m.mitmieter?" & "+m.mitmieter:""}`,s:`${wohnFull(m.wohnungId)} · Kaltmiete ${m.kalt!=null?eur(m.kalt):"?"} · Beginn ${m.beginn?fmtDate(m.beginn):"?"} – bitte prüfen`,a:`<button class="btn sm pri" data-act="vjobPruefen" data-id="${esc(m.id)}">Prüfen</button><button class="btn sm" data-act="vjobPasst" data-id="${esc(m.id)}">✓ Passt</button>`}));
   const noTel=ms.filter(m=>!m.telefon).length;
   if(noTel) att.push({c:"neutral",t:`${noTel} Mieter ohne Telefonnummer`,s:"Ohne Nummer funktionieren die WhatsApp-Knöpfe nicht.",a:`<button class="btn sm" data-act="go" data-tab="haeuser" data-sub="mieter">Mieter öffnen</button>`});
   const kw=list("objekte").map(o=>{ const r=kwEntries(o.id).find(r=>r.monat===ym); return r?{o,r}:null; }).filter(Boolean);
@@ -4020,6 +4041,12 @@ const ACT={
     else if(d.v==="warte"){ hzSet(k,{s:"warte",t:today()}); toast("Unter „Wartet“ abgelegt"); }
     else if(d.v==="zurueck") hzSet(k,null);
     else plusSheet([["Morgen","",()=>hzSet(k,{s:"bis",d:add(1)})],["In 3 Tagen","",()=>hzSet(k,{s:"bis",d:add(3)})],["Nächste Woche","",()=>hzSet(k,{s:"bis",d:add(7)})],["Nächsten Monat","",()=>hzSet(k,{s:"bis",d:add(30)})]],"Verschieben auf …"); },
+  vjobNochmal:()=>{ const j=st.vjob; if(!j?.files) return; vertragHintergrund(j.files,j.wid,true); },
+  vjobHand:()=>{ const j=st.vjob; st.vjob=null; stashSet("vjob",null).catch(()=>{}); render(); openForm("mieter",null,j?.wid?{wohnungId:j.wid}:{},{}); },
+  vjobWeg:()=>{ st.vjob=null; stashSet("vjob",null).catch(()=>{}); render(); toast("Verworfen"); },
+  vjobZuordnen:()=>{ const j=st.vjob; if(!j) return; st.vjob=null; render(); const f=openForm("mieter",null,j.daten,{vertragAsset:j.pdf},"Vertrag gelesen – bitte Wohnung wählen und speichern."); if(F) F.vki=j.v; aiDone(F,"Vertrag gelesen – bitte Wohnung wählen und speichern. Deine Korrekturen merkt sich die KI.",true); },
+  vjobPruefen:d=>{ ACT.edit({col:"mieter",id:d.id}); },
+  vjobPasst:async d=>{ const m=st.data.mieter[d.id]; if(!m) return; const {id,...r}=m; delete r.pruefen; await st.db.collection("mieter").doc(d.id).set(r); toast("Übernommen"); },
   vScanStatt:d=>{ closeSheet(); setTimeout(()=>scanVertrag(d.w||null),80); },
   zeigVerk:()=>{ st.zeigVerk=!st.zeigVerk; render(); },
   objWeg:d=>{ const o=st.data.objekte[d.id]; if(!o) return; const ws=list("wohnungen").filter(w=>w.objektId===o.id), ms=list("mieter").filter(m=>ws.some(w=>w.id===m.wohnungId)), as=list("ausgaben").filter(a=>a.objektId===o.id);
@@ -5668,7 +5695,7 @@ fetch("logo-mark-dark.png?v=3").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDat
   for(const c of COLS_RUN){
     db.collection(c).onSnapshot(snap=>{
       st.data[c]=Object.fromEntries(snap.docs.map(d=>[d.id,{id:d.id,...d.data()}]));
-      st.seen.add(c); if(st.seen.size>=COLS_RUN.length && !st.loaded){ st.loaded=true; clearTimeout(timer); setTimeout(vertragWeiter,600); }
+      st.seen.add(c); if(st.seen.size>=COLS_RUN.length && !st.loaded){ st.loaded=true; clearTimeout(timer); setTimeout(vertragWeiter,600); setTimeout(vertragWiederaufnehmen,1500); }
       later();
     },err=>{ console.error(c,err); st.seen.add(c); if(st.seen.size>=COLS_RUN.length){ st.loaded=true; clearTimeout(timer);} later(); });
   }

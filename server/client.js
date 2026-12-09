@@ -94,7 +94,19 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     var bilder = [];
     for (var i of ((opts && opts.images) || [])) { var d = await bildDaten(i); if (d) bilder.push(d); }
     var nachr = Array.isArray(prompt) ? prompt : null;
-    return api("ki", { method: "POST", body: JSON.stringify({ prompt: nachr ? "" : String(prompt), nachrichten: nachr, bilder: bilder, json: !!alsJson, pruefen: !!(bilder.length && alsJson && window.__wnPruefen && window.__wnPruefen()) }) });
+    var koerper = JSON.stringify({ prompt: nachr ? "" : String(prompt), nachrichten: nachr, bilder: bilder, json: !!alsJson, pruefen: !!(bilder.length && alsJson && window.__wnPruefen && window.__wnPruefen()) });
+    if (!bilder.length) return api("ki", { method: "POST", body: koerper });
+    // Fotos/Verträge: als Hintergrund-Auftrag – kein Abbruch bei langer KI-Arbeit, kurzem Funkloch oder App im Hintergrund
+    var auftrag = null;
+    try { auftrag = await api("ki-job", { method: "POST", body: koerper }); } catch (e) { if (e.code === "fehler" && /Unbekannte Adresse/.test(e.message)) return api("ki", { method: "POST", body: koerper }); throw e; }
+    var bis = Date.now() + 20 * 60000, fehler = 0;
+    while (Date.now() < bis) {
+      await new Promise(function (r) { setTimeout(r, 4000); });
+      var j; try { j = await api("ki-job/" + auftrag.id); fehler = 0; } catch (e) { if (e.code === "weg") throw e; if (++fehler > 60) throw e; continue; }
+      if (j.status === "fertig") return j.r || {};
+      if (j.status === "fehler") { var er = new Error(j.fehler || "KI-Fehler"); er.code = j.code || "fehler"; throw er; }
+    }
+    var zu = new Error("Die KI hat zu lange gebraucht."); zu.code = "fehler"; throw zu;
   }
   function leseJson(t) { t = String(t || "").replace(/```(?:json)?/g, "").trim(); try { return JSON.parse(t); } catch (e) {} var a = t.search(/[\[{]/), b = Math.max(t.lastIndexOf("}"), t.lastIndexOf("]")); if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1)); throw new Error("KI-Antwort unlesbar"); }
   var sample = async function (prompt, opts) { var r = await frage(prompt, opts, false); if (opts && typeof opts.onText === "function") { try { opts.onText({ text: r.text }); } catch (e) {} } return { text: r.text }; };

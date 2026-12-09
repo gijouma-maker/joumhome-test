@@ -364,6 +364,18 @@ async function kiClaude(u, { prompt, nachrichten, bilder, json: alsJson }) {
 
 /* ---------- API ---------- */
 const COL_OK = /^[a-z0-9_]{1,40}$/i, ID_OK = /^[A-Za-z0-9_\-.:@]{1,120}$/, DATEI_OK = /^[A-Za-z0-9_\-]{1,120}$/;
+const KIJOBS = new Map();
+async function kiRoute(u, d, res) {
+    // Prüf-Modus: eigene KI liest den Beleg, Claude liest denselben Beleg gleichzeitig – die App vergleicht beides
+    if (d.pruefen && d.json && d.bilder?.length && darfClaude(u) && CFG.kiKey && CFG.ollamaUrl && CFG.kiArt !== "aus") {
+      const [l, c] = await Promise.allSettled([kiLokal(d), kiClaude(u, d)]);
+      if (l.status === "fulfilled") return json(res, 200, { text: l.value, ...(c.status === "fulfilled" ? { vergleich: c.value } : { vergleichFehler: String(c.reason?.message || "Claude nicht erreichbar") }) });
+      if (c.status === "fulfilled") return json(res, 200, { text: c.value, vergleichFehler: "Eigene KI: " + String(l.reason?.message || "Fehler") });
+      return json(res, l.reason?.status || 500, { fehler: l.reason?.message || "KI-Fehler", code: l.reason?.code || "fehler" });
+    }
+    try { return json(res, 200, { text: await kiAnfrage(u, d) }); }
+    catch (e) { return json(res, e.status || 500, { fehler: e.message, code: e.code || "fehler" }); }
+  }
 async function api(req, res, url) {
   const p = url.pathname.replace(/^\/api\//, "").split("/").map(decodeURIComponent);
   const ip = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
@@ -641,18 +653,26 @@ async function api(req, res, url) {
     if (CFG.kiArt !== "aus" && CFG.ollamaUrl) { try { const r = await fetch(CFG.ollamaUrl + "/api/tags", { signal: AbortSignal.timeout(2500) }); const j = await r.json(); o.ollama = r.ok; o.modelle = (j.models || []).map(m => m.name); } catch (e) { o.ollama = false; } }
     return json(res, 200, o);
   }
-  if (p[0] === "ki" && req.method === "POST") {
-    const d = await bodyJson(req, 30e6);
-    // Prüf-Modus: eigene KI liest den Beleg, Claude liest denselben Beleg gleichzeitig – die App vergleicht beides
-    if (d.pruefen && d.json && d.bilder?.length && darfClaude(u) && CFG.kiKey && CFG.ollamaUrl && CFG.kiArt !== "aus") {
-      const [l, c] = await Promise.allSettled([kiLokal(d), kiClaude(u, d)]);
-      if (l.status === "fulfilled") return json(res, 200, { text: l.value, ...(c.status === "fulfilled" ? { vergleich: c.value } : { vergleichFehler: String(c.reason?.message || "Claude nicht erreichbar") }) });
-      if (c.status === "fulfilled") return json(res, 200, { text: c.value, vergleichFehler: "Eigene KI: " + String(l.reason?.message || "Fehler") });
-      return json(res, l.reason?.status || 500, { fehler: l.reason?.message || "KI-Fehler", code: l.reason?.code || "fehler" });
-    }
-    try { return json(res, 200, { text: await kiAnfrage(u, d) }); }
-    catch (e) { return json(res, e.status || 500, { fehler: e.message, code: e.code || "fehler" }); }
+  /* KI im Hintergrund: Auftrag abgeben, sofort eine Nummer zurück, Ergebnis später abholen.
+     So bricht nichts ab, wenn die eigene KI mehrere Minuten braucht, das Handy kurz offline ist oder die App im Hintergrund war. */
+  if (p[0] === "ki-job" && !p[1] && req.method === "POST") {
+    const d = await bodyJson(req, 30e6); const id = neueId("kj_");
+    KIJOBS.set(id, { u: u.id, status: "laeuft", t: Date.now() });
+    (async () => {
+      let st = 200, j;
+      const fake = { headersSent: false, writeHead(c) { st = c; }, setHeader() {}, end(b) { try { j = JSON.parse(b); } catch (e) { j = {}; } } };
+      try { await kiRoute(u, d, fake); } catch (e) { st = e.status || 500; j = { fehler: e.message, code: e.code || "fehler" }; }
+      KIJOBS.set(id, st < 300 ? { u: u.id, status: "fertig", r: j, t: Date.now() } : { u: u.id, status: "fehler", fehler: j?.fehler || "KI-Fehler", code: j?.code || "fehler", t: Date.now() });
+    })();
+    for (const [k, v] of KIJOBS) if (Date.now() - v.t > 2 * 3600e3) KIJOBS.delete(k);
+    return json(res, 202, { id });
   }
+  if (p[0] === "ki-job" && p[1] && req.method === "GET") {
+    const j = KIJOBS.get(p[1]); if (!j || j.u !== u.id) return json(res, 404, { fehler: "Auftrag nicht gefunden (Server neu gestartet?)", code: "weg" });
+    const { u: _u, ...rest } = j; return json(res, 200, rest);
+  }
+  if (p[0] === "ki" && req.method === "POST") return kiRoute(u, await bodyJson(req, 30e6), res);
+
   /* Joum 4D Build: Raum-Ideen und Grundriss-Erkennung mit derselben eigenen KI */
   if (p[0] === "j4d" && req.method === "POST" && (p[1] === "raum-ideen" || p[1] === "grundriss")) {
     try {

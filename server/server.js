@@ -300,7 +300,9 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson }) {
   } finally { clearTimeout(t); }
 }
 /* Wer darf Claude benutzen? Nur der Master und die Vermieter, die er freischaltet – alle anderen nutzen die eigene KI */
-function darfClaude(u) { if (!CFG.kiKey || CFG.kiArt === "aus" || CFG.kiArt === "lokal-nur") return false; if (u.master) return true; const n = Q.nGet.get(u.id); return !!(n && n.claude); }
+/* Chef-Rechte: in Apps mit Mandanten (JoumHome) der Master, in Apps ohne Mandanten (WN, JoumLive) der Inhaber/Chef */
+function istChef(u) { return !!(u && (u.master || (!APP.mandanten && u.rolle === "owner"))); }
+function darfClaude(u) { if (!CFG.kiKey || CFG.kiArt === "aus" || CFG.kiArt === "lokal-nur") return false; if (istChef(u)) return true; const n = Q.nGet.get(u.id); return !!(n && n.claude); }
 /* Kassenbons/Rechnungen enthalten kaum Personendaten → dürfen zur Auswertung an Claude (gespeichert wird nur hier).
    Mietverträge, Ausweise, Selbstauskunft, Gehaltsnachweise, Kontoauszüge bleiben immer bei der eigenen KI. */
 function belegFoto(a) {
@@ -319,7 +321,7 @@ async function kiAnfrage(u, a) {
   return kiLokal(a);
 }
 async function kiClaude(u, { prompt, nachrichten, bilder, json: alsJson }) {
-  const tag = jetzt().slice(0, 10), limit = u.master ? CFG.kiLimit : Math.min(CFG.claudeLimit, CFG.kiLimit);
+  const tag = jetzt().slice(0, 10), limit = istChef(u) ? CFG.kiLimit : Math.min(CFG.claudeLimit, CFG.kiLimit);
   if ((Q.kiGet.get(u.id, tag)?.anzahl || 0) >= limit) throw Object.assign(new Error("Tageslimit für Claude erreicht."), { status: 429, code: "rate_limited" });
   Q.kiInc.run(u.id, tag);
   const inhalt = [];
@@ -371,7 +373,7 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   if (p[0] === "suche" && req.method === "POST") { // Personen suchen (zum Verbinden in der App)
     if (!istTeam(u)) return json(res, 403, { fehler: "Keine Berechtigung." });
     const q = String((await bodyJson(req, 1e5)).q || "").trim().toLowerCase();
@@ -417,7 +419,7 @@ async function api(req, res, url) {
         db.prepare("UPDATE nutzer SET login=? WHERE id=?").run(lg, p[1]); }
       if (d.rolle && ROLLEN.includes(d.rolle)) db.prepare("UPDATE nutzer SET rolle=? WHERE id=?").run(d.rolle, p[1]);
       if (d.pass) { if (String(d.pass).length < 8) return json(res, 400, { fehler: "Passwort: mindestens 8 Zeichen." }); db.prepare("UPDATE nutzer SET hash=? WHERE id=?").run(hashPw(d.pass), p[1]); Q.sDelUid.run(p[1]); }
-      if (typeof d.claude === "boolean") { if (!u.master) return json(res, 403, { fehler: "Claude freischalten darf nur der Master." }); db.prepare("UPDATE nutzer SET claude=? WHERE id=?").run(d.claude ? 1 : 0, p[1]); }
+      if (typeof d.claude === "boolean") { if (!istChef(u)) return json(res, 403, { fehler: "Claude freischalten darf nur der Master bzw. Chef." }); db.prepare("UPDATE nutzer SET claude=? WHERE id=?").run(d.claude ? 1 : 0, p[1]); }
       if (typeof d.aktiv === "boolean") { db.prepare("UPDATE nutzer SET aktiv=? WHERE id=?").run(d.aktiv ? 1 : 0, p[1]); if (!d.aktiv) Q.sDelUid.run(p[1]); }
       return json(res, 200, { ok: true });
     }
@@ -568,9 +570,9 @@ async function api(req, res, url) {
   /* KI */
   /* Ideen-Kasten: Vermieter sprechen Ideen ein, der Master entscheidet (Einbauen / Nein) */
   if (p[0] === "ideen") {
-    const chef = u.master;
+    const chef = istChef(u);
     if (req.method === "POST") {
-      if (!istOwner(u) && !u.master) return json(res, 403, { fehler: "Nur Vermieter können Ideen einreichen." });
+      if (!istOwner(u) && !istChef(u)) return json(res, 403, { fehler: "Nur Vermieter bzw. Chef können Ideen einreichen." });
       const d = await bodyJson(req, 2e4); const roh = String(d.text || "").trim().slice(0, 4000);
       if (roh.length < 3) return json(res, 400, { fehler: "Bitte die Idee sagen oder schreiben." });
       const id = neueId("i_");

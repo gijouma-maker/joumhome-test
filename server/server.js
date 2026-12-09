@@ -43,6 +43,7 @@ const CFG = {
 const APP = JSON.parse(fs.readFileSync(path.join(HIER, process.env.WN_APP || "app.json"), "utf8"));
 /* Stand dieser Version (ändert sich bei jedem Neustart/Update) – die Apps am Handy laden dann von selbst neu */
 const STAND = (() => { let h = ""; try { h = require("node:child_process").execFileSync("git", ["-C", path.resolve(HIER, ".."), "rev-parse", "--short=7", "HEAD"], { windowsHide: true, timeout: 15000, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch (e) {} if (!h) try { const g = path.resolve(HIER, "..", ".git"); let r = fs.readFileSync(path.join(g, "HEAD"), "utf8").trim(); if (r.startsWith("ref: ")) r = fs.readFileSync(path.join(g, r.slice(5)), "utf8").trim(); h = r.slice(0, 7); } catch (e) {} return (h || "x") + "-" + Date.now().toString(36); })();
+let UPDATE_HINWEIS = ""; // wird dem Chef einmal in der App angezeigt
 /* Automatische Updates: regelmäßig bei GitHub nachsehen. Gibt es Neues → holen und neu starten (die Startschleife startet sofort wieder).
    Abschalten mit WN_AUTO_UPDATE=0 · Abstand mit WN_UPDATE_MINUTEN (Standard 30). Daten (data/, .env) sind nicht im Repo und bleiben unberührt. */
 (() => {
@@ -55,8 +56,17 @@ const STAND = (() => { let h = ""; try { h = require("node:child_process").execF
   const pruefen = async () => {
     if (laeuft) return; laeuft = true;
     try {
-      if (J4D && fs.existsSync(path.join(J4D, ".git")) && await neuer(J4D)) { await git(J4D, ["pull", "--ff-only", "--quiet"]); console.log(new Date().toISOString(), "Joum 4D aktualisiert"); }
-      if (await neuer(REPO) && (await git(REPO, ["pull", "--ff-only", "--quiet"])) === null) console.log(new Date().toISOString(), "Update konnte nicht geholt werden (git pull).");
+      if (J4D && fs.existsSync(path.join(J4D, ".git")) && await neuer(J4D)) { if ((await git(J4D, ["pull", "--ff-only", "--quiet"])) === null && (await git(J4D, ["stash", "push", "-m", "Auto-Update"])) !== null) await git(J4D, ["pull", "--ff-only", "--quiet"]); console.log(new Date().toISOString(), "Joum 4D aktualisiert"); }
+      if (await neuer(REPO) && (await git(REPO, ["pull", "--ff-only", "--quiet"])) === null) {
+        // Update scheitert meist an lokal geänderten Programmdateien → Änderungen beiseitelegen (git stash, jederzeit zurückholbar), dann erneut holen.
+        // Daten (data/) und .env sind nicht im Repo und werden nicht angefasst.
+        const name = "Auto-Update " + new Date().toISOString().slice(0, 16).replace("T", " ");
+        const st = await git(REPO, ["stash", "push", "-m", name]);
+        if (st && !/No local changes/i.test(st) && (await git(REPO, ["pull", "--ff-only", "--quiet"])) !== null) {
+          UPDATE_HINWEIS = "Beim Update wurden lokale Änderungen an Programmdateien gesichert („" + name + "“). Zurückholen: git stash pop";
+          console.log(new Date().toISOString(), UPDATE_HINWEIS);
+        } else console.log(new Date().toISOString(), "Update konnte nicht geholt werden (git pull). Bitte aktualisieren.cmd ausführen und Meldung prüfen.");
+      }
       // neu starten, sobald auf der Platte eine neuere Version liegt (auch wenn eine andere App im selben Ordner sie geholt hat)
       const jetzt = await git(REPO, ["rev-parse", "--short=7", "HEAD"]);
       if (jetzt && !STAND.startsWith(jetzt + "-") && !STAND.startsWith("x-")) { console.log(new Date().toISOString(), "Neue Version " + jetzt + " – starte neu …"); setTimeout(() => process.exit(0), 1500); }
@@ -385,7 +395,7 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), pwNeu: !!Q.nGet.get(u.id)?.pwneu, stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { updateHinweis: istChef(u) ? UPDATE_HINWEIS : "", claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), pwNeu: !!Q.nGet.get(u.id)?.pwneu, stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   if (p[0] === "suche" && req.method === "POST") { // Personen suchen (zum Verbinden in der App)
     if (!istTeam(u)) return json(res, 403, { fehler: "Keine Berechtigung." });
     const q = String((await bodyJson(req, 1e5)).q || "").trim().toLowerCase();

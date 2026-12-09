@@ -125,8 +125,7 @@ foreach ($a in $Apps) {
 @(
   "@echo off",
   "echo Neue Version wird geholt ...",
-  "git -c safe.directory=* -C C:\Joum\jh pull --ff-only",
-  "git -c safe.directory=* -C C:\Joum\wn pull --ff-only",
+  "for %%R in (C:\Joum\jh C:\Joum\wn) do (git -c safe.directory=* -C %%R pull --ff-only || (echo Lokale Aenderungen werden gesichert ... & git -c safe.directory=* -C %%R stash push -m Aktualisieren & git -c safe.directory=* -C %%R pull --ff-only))",
   "echo Apps werden neu gestartet ...",
   "for %%T in (Joum-jh Joum-wn Joum-live) do (schtasks /End /TN %%T >nul 2>&1 & schtasks /Run /TN %%T >nul 2>&1)",
   "echo.",

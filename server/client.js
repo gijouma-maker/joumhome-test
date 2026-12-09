@@ -137,6 +137,7 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
   var bereit = (async function () {
     try { ich = await api("ich"); } catch (e) { return; }
     window.__wnIch = ich; // angemeldete Person (Begrüßung mit eigenem Namen)
+    if (ich.updateHinweis) { try { if (localStorage.getItem("wn_upd_hinweis") !== ich.updateHinweis) { localStorage.setItem("wn_upd_hinweis", ich.updateHinweis); setTimeout(function () { var b = document.createElement("div"); b.textContent = "ℹ " + ich.updateHinweis + "  ✕"; b.style.cssText = "position:fixed;left:12px;right:12px;bottom:96px;z-index:2147483001;background:#141414;color:#F5F5F5;border:1px solid #E0A53E;border-radius:14px;padding:12px 14px;font:500 13px Inter,system-ui,sans-serif;cursor:pointer"; b.onclick = function () { b.remove(); }; document.body.appendChild(b); setTimeout(function () { b.remove(); }, 20000); }, 1500); } } catch (e) {} }
     // Updates automatisch übernehmen: hat der Server eine neue Version, lädt die App von selbst neu (nicht mitten im Tippen)
     (function () {
       var stand = ich.stand; if (!stand) return;

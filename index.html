@@ -645,7 +645,7 @@ const FN_CHEV='<svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill
 function openFuncs(){
   const cur=curTheme();
   const cards=THEMES.map(t=>`<button class="th-card" data-act="setTheme" data-theme="${t.id}" aria-pressed="${cur===t.id}"><span class="th-prev" style="background:${t.bg}"><i style="background:${t.surface};border-color:${t.line}"></i><b style="background:${t.accent}"></b></span><span class="th-n" style="font-family:${t.head}">${t.name}${cur===t.id?"<em>Aktiv</em>":""}</span><small>${t.desc}</small></button>`).join("");
-  const voice=!st.tts?"In dieser Ansicht nicht verfügbar":(st.speakHints?"An":"Aus")+" · Stimme & Tempo wählen";
+  const voice=!st.tts?"Geht in der Claude-App nicht – tippen für Lösung":(st.speakHints?"An":"Aus")+" · Stimme & Tempo wählen";
   openSheet(`<div class="spread"><h2>Funktionen</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="fn-lab">Design</div>
   <div class="th-grid">${cards}</div>
@@ -672,10 +672,16 @@ document.addEventListener("change",e=>{ if(e.target&&e.target.id==="fnLang"){ se
 const VOICES=[["rounded","Warm & tief","männlich · Assistent"],["airy","Hell & freundlich","weiblich · wie eine Navi- oder Bluetooth-Ansage"],["glassy","Klar & ruhig","sachlich"],["buttery","Weich & natürlich","Standard"]];
 st.voice=(()=>{ try{ return localStorage.getItem("hv_voice")||"rounded"; }catch(e){ return "rounded"; } })();
 st.rate=(()=>{ try{ return Number(localStorage.getItem("hv_rate"))||1.05; }catch(e){ return 1.05; } })();
+function ttsHilfe(){ const url="https://claude.ai/artifact/AjZ1BP5pn9HFaZD7BxsYWL";
+  openSheet(`<div class="spread"><h2>Sprachhilfe (Vorlesen)</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+  <div class="note">Die Claude-App auf dem Handy kann leider nicht vorlesen – das liegt an der Claude-App, nicht an JoumHome. Im Browser (Chrome, Safari) und am PC funktioniert es.</div>
+  <div class="small">So geht's: JoumHome im Browser öffnen, dort mit deinem Claude-Konto anmelden. Deine Daten sind dieselben. Tipp: im Browser „Zum Startbildschirm hinzufügen“, dann hast du ein eigenes App-Symbol.</div>
+  <div class="row"><a class="btn pri" href="${url}" target="_blank" rel="noopener">Im Browser öffnen</a><button class="btn" id="ttsCp">Link kopieren</button></div>`);
+  const b=$("#ttsCp"); if(b) b.onclick=async()=>{ try{ await navigator.clipboard.writeText(url); toast("Link kopiert"); }catch(e){ toast(url); } }; }
 function say(text){ if(!st.tts) return Promise.resolve(); return st.tts.speak(String(text).slice(0,2000),{language:LOCALE[st.lang]||st.lang,voice:st.voice,rate:st.rate}).catch(()=>{}); }
 const VOICE_PROBE={de:"Guten Tag. Ich bin Ihr Assistent für JoumHome. Alle Systeme sind bereit.",tr:"İyi günler. Ben JoumHome asistanınızım. Tüm sistemler hazır.",ar:"مرحباً. أنا مساعدك في JoumHome. جميع الأنظمة جاهزة.",ru:"Добрый день. Я ваш ассистент JoumHome. Все системы готовы.",es:"Buenos días. Soy su asistente de JoumHome. Todos los sistemas están listos.",fr:"Bonjour. Je suis votre assistant JoumHome. Tous les systèmes sont prêts.",en:"Good day. I am your JoumHome assistant. All systems are ready.",hi:"नमस्ते। मैं JoumHome का आपका सहायक हूँ। सभी सिस्टम तैयार हैं।"};
 function openVoice(){
-  if(!st.tts){ toast("Vorlesen ist in dieser Ansicht nicht verfügbar"); return; }
+  if(!st.tts){ ttsHilfe(); return; }
   openSheet(`<div class="spread"><h2>Sprachhilfe</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="gsel" role="group" aria-label="Sprachhilfe"><button data-spk="1" aria-pressed="${!!st.speakHints}"><b>An</b><small>Tippe auf eine Funktion – sie wird erklärt</small></button><button data-spk="0" aria-pressed="${!st.speakHints}"><b>Aus</b><small>keine Ansagen</small></button></div>
   <h3 style="margin-top:6px">Stimme</h3>
@@ -2985,7 +2991,7 @@ st.speakHints=(()=>{ try{ return localStorage.getItem("hv_spk")==="1"; }catch(e)
 st.chatSpeak=(()=>{ try{ return localStorage.getItem("hv_chatspk")!=="0"; }catch(e){ return true; } })();
 st.chat=[];
 function setSpeak(on){ st.speakHints=on; try{ localStorage.setItem("hv_spk",on?"1":"0"); }catch(err){} $("#ttsBtn").classList.toggle("on",on); if(on) say(tr("Sprachhilfe an. Tippe auf eine Funktion, dann erkläre ich sie dir.")); else { try{ st.tts.stop(); }catch(e){} } }
-$("#ttsBtn").addEventListener("click",e=>{ e.stopPropagation(); if(!st.tts){ toast("Vorlesen ist in dieser Ansicht nicht verfügbar"); return; } hideTip(); clearTimeout(hovT); openVoice(); });
+$("#ttsBtn").addEventListener("click",e=>{ e.stopPropagation(); if(!st.tts){ ttsHilfe(); return; } hideTip(); clearTimeout(hovT); openVoice(); });
 window.addEventListener("scroll",hideTip,{passive:true});
 
 /* ---------- Spracheingabe ---------- */
@@ -4074,7 +4080,7 @@ const ACT={
   toggleBig:()=>{ st.big=!st.big; try{ localStorage.setItem("hv_big",st.big?"1":"0"); }catch(e){} applyTheme(); openFuncs(); },
   toggleAuto:()=>{ st.themeAuto=!st.themeAuto; try{ localStorage.setItem("hv_tauto",st.themeAuto?"1":"0"); }catch(e){} applyTheme(); openFuncs(); },
   fnHints:()=>{ setHints(!hintsOn); openFuncs(); },
-  fnVoice:()=>{ closeSheet(); $("#ttsBtn").click(); }
+  fnVoice:()=>{ closeSheet(); if(st.tts) return $("#ttsBtn").click(); ttsHilfe(); }
 };
 /* ---------- Aufträge: Handwerker & Anwalt ---------- */
 const GEWERKE=["Sanitär","Heizung","Elektro","Maler/Tapezierer","Schreiner/Tischler","Fenster/Türen","Schlüsseldienst","Dachdecker","Fliesenleger","Bodenleger","Garten/Landschaft","Hausmeister/Allround","Reinigung","Schornsteinfeger","Schädlingsbekämpfung","Sonstiges"];

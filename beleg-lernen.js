@@ -160,8 +160,9 @@ async function passt(id,still){ const a=st.data.ausgaben[id]; if(!a) return; con
 ACT.belegPasst=d=>passt(d.id);
 /* Paket für Claude: Bon-Fotos + was die KI gelesen hat → in den Claude-Chat hochladen, Claude vergleicht Foto ↔ Ergebnis */
 ACT.belegExportClaude=async()=>{ try{
-  const l=list("ausgaben").filter(a=>a.ausStapel||a.pruefen).sort((a,b)=>String(a.datum||"").localeCompare(String(b.datum||""))).slice(-150);
-  if(!l.length){ toast("Keine Belege aus „Viele Bons“ gefunden"); return; }
+  let l=list("ausgaben").filter(a=>a.ausStapel||a.pruefen); if(!l.length){ const ab=new Date(Date.now()-90*864e5).toISOString().slice(0,10); l=list("ausgaben").filter(a=>a.belegAsset&&String(a.datum||"")>=ab); }
+  l=l.sort((a,b)=>String(a.datum||"").localeCompare(String(b.datum||""))).slice(-150);
+  if(!l.length){ toast("Noch keine Belege mit Foto gefunden – erst über „Viele Bons auf einmal“ hochladen"); return; }
   toast(`Paket wird gepackt (${l.length} Belege) …`);
   if(!window.JSZip) await new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); });
   const zip=new JSZip(), q=x=>`"${String(x??"").replace(/"/g,'""')}"`, zeilen=[["Nr","Foto","Haendler","Datum","Betrag_Wohnung","Bon_gesamt","Privat_abgezogen","MwSt","Kategorie","Umlage","Haus","Positionen","Status","KI_gelesen"].join(";")];

@@ -267,10 +267,24 @@ const warteschlange = []; let kiLaeuft = false;
 function kiLokal(job) { // eine Anfrage nach der anderen, Fotos vor Übersetzungen
   return new Promise((ok, no) => { warteschlange.push({ job, ok, no, prio: job.bilder?.length ? 0 : 1 }); warteschlange.sort((a, b) => a.prio - b.prio); naechste(); });
 }
+/* Was die eigene KI gerade tut – für die Anzeige „Heute“ (wie lange noch?) */
+const KISTAT = { jetzt: null, dauer: [] };
+function kiArtVon(job) { const t = String(job.prompt || "") + JSON.stringify(job.nachrichten || "").slice(-3000); return !job.bilder?.length ? "text" : /mietvertrag|vertrag/i.test(t) && !/kassenbon|beleg/i.test(t) ? "vertrag" : "beleg"; }
 async function naechste() {
   if (kiLaeuft || !warteschlange.length) return;
-  kiLaeuft = true; const w = warteschlange.shift();
-  try { w.ok(await ollama(w.job)); } catch (e) { w.no(e); } finally { kiLaeuft = false; naechste(); }
+  kiLaeuft = true; const w = warteschlange.shift(); const art = kiArtVon(w.job), t0 = Date.now();
+  KISTAT.jetzt = { art, seit: t0, seiten: w.job.bilder?.length || 0 };
+  try { w.ok(await ollama(w.job)); } catch (e) { w.no(e); } finally {
+    if (art !== "text") { KISTAT.dauer.push({ art, s: Math.round((Date.now() - t0) / 1000), seiten: w.job.bilder?.length || 1 }); if (KISTAT.dauer.length > 30) KISTAT.dauer.shift(); }
+    KISTAT.jetzt = null; kiLaeuft = false; naechste();
+  }
+}
+function kiStatus() {
+  const d = a => { const l = KISTAT.dauer.filter(x => x.art === a).slice(-10); return l.length ? Math.round(l.reduce((s, x) => s + x.s, 0) / l.length) : null; };
+  const seite = (() => { const l = KISTAT.dauer.filter(x => x.art === "vertrag").slice(-5); return l.length ? Math.round(l.reduce((s, x) => s + x.s / x.seiten, 0) / l.length) : null; })();
+  return { jetzt: KISTAT.jetzt ? { art: KISTAT.jetzt.art, seit: Math.round((Date.now() - KISTAT.jetzt.seit) / 1000), seiten: KISTAT.jetzt.seiten } : null,
+    wartend: { beleg: warteschlange.filter(w => kiArtVon(w.job) === "beleg").length, vertrag: warteschlange.filter(w => kiArtVon(w.job) === "vertrag").length, text: warteschlange.filter(w => !w.job.bilder?.length).length },
+    schnitt: { beleg: d("beleg") ?? 90, vertragSeite: seite ?? 150 }, art: CFG.kiArt };
 }
 /* Nachrichten vereinheitlichen: entweder ein Prompt oder ein Gesprächsverlauf [{role, content}] */
 function verlauf({ prompt, nachrichten, json: alsJson }) {
@@ -296,7 +310,8 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson }) {
     for (const b of bilder.slice(0, 4)) if (b?.data) { try { texte.push(await ollamaOcr(b.data)); } catch (e) { console.error(e.message); } }
     if (texte.some(Boolean)) {
       const zusatz = "\n\nText, der auf dem Foto steht (per OCR gelesen, kann kleine Lesefehler haben):\n---\n" + texte.join("\n---\n").slice(0, 12000) + "\n---";
-      const mitBild = /vl|vision|llava|gemma3/i.test(CFG.ollamaModell);
+      const genugText = texte.join("").replace(/\s+/g, "").length >= 80 * Math.max(1, texte.length);
+      const mitBild = /vl|vision|llava|gemma3/i.test(CFG.ollamaModell) && !(process.env.WN_OCR_NUR_TEXT !== "0" && genugText && kiArtVon({ prompt, nachrichten, bilder }) === "beleg"); // Verträge (oft handschriftlich) behalten das Bild // Bild nur, wenn die OCR zu wenig Text fand – spart auf dem Laptop viele Minuten
       if (Array.isArray(nachrichten) && nachrichten.length) { nachrichten = nachrichten.slice(); const l = nachrichten.at(-1); nachrichten[nachrichten.length - 1] = { ...l, content: (typeof l.content === "string" ? l.content : JSON.stringify(l.content)) + zusatz }; }
       else prompt = String(prompt || "") + zusatz;
       if (!mitBild) bilder = [];
@@ -307,7 +322,7 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson }) {
     const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", {
       method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, stream: false, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: Number(CFG.numCtx) || (bilder?.length ? 16384 : 8192) }, /* Verträge mit mehreren Seiten + OCR-Text brauchen mehr Platz */
+        model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, stream: false, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: Number(CFG.numCtx) || (bilder?.length || String(prompt || "").length + JSON.stringify(nachrichten || "").length > 6000 ? 16384 : 8192) }, /* Verträge mit mehreren Seiten + OCR-Text brauchen mehr Platz */
         ...(alsJson ? { format: "json" } : {}),
         messages: verlauf({ prompt, nachrichten, json: alsJson }).map((m, i, a) => i === a.length - 1 ? { ...m, images: (bilder || []).slice(0, 4).map(b => b.data).filter(Boolean) } : m),
       }),
@@ -498,6 +513,7 @@ async function api(req, res, url) {
     const nd = { ...dd, [qq.id]: id }; Q.docSet.run(col, d.id, JSON.stringify(nd), jetzt(), u.id); try { melde(u.m, qq.col, d.id, nd); } catch (e) {}
     return json(res, 200, { ok: true, login, pass, name, telefon: dd.telefon || "" });
   }
+  if (p[0] === "ki-status" && req.method === "GET") return json(res, 200, kiStatus());
   if (p[0] === "zugang-vorschlag" && req.method === "GET") { if (!istOwner(u) && !u.master) return json(res, 403, { fehler: "Nur für den Vermieter." }); return json(res, 200, { login: loginVorschlag(url.searchParams.get("name") || ""), pass: startPasswort() }); }
   /* Personen aus übernommenen Daten, die noch keinen Zugang haben */
   if (p[0] === "ohnezugang" && req.method === "GET") {

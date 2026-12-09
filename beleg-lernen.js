@@ -139,9 +139,16 @@ async function arbeiten(){ if(S.laeuft) return; S.laeuft=true; S.start=S.start||
 }
 let zT=0; function zeig(){ clearTimeout(zT); zT=setTimeout(()=>{ try{ if(st.tab==="start"&&!document.getElementById("bd").classList.contains("open")) render(); }catch(e){} },300); }
 /* Für „Heute“: Fortschritt und Prüfaufgabe */
+window.__stapelOffen=()=>S.items.some(i=>i.status==="warten"||i.status==="lesen");
 window.stapelAufgaben=function(att){ try{
   const z=s=>S.items.filter(i=>i.status===s).length, n=S.items.length, offen=z("warten")+z("lesen");
-  if(offen) att.unshift({c:"neutral",t:`Belege werden im Hintergrund gelesen: ${n-offen} von ${n}`,s:`${z("gespeichert")} angelegt${z("doppelt")?` · ${z("doppelt")} doppelt`:""}${z("fehler")?` · ${z("fehler")} nicht lesbar`:""} – du kannst weiterarbeiten`,a:""});
+  if(offen){ const K=typeof kiStatusHol==="function"?kiStatusHol():null, mt=typeof minTxt==="function"?minTxt:(x=>Math.round(x/60)+" Min.");
+    const fertig=`${z("gespeichert")} angelegt${z("doppelt")?` · ${z("doppelt")} doppelt`:""}${z("fehler")?` · ${z("fehler")} nicht lesbar`:""}`;
+    let s2=fertig+" · du kannst weiterarbeiten";
+    if(K){ const proBon=K.schnitt.beleg, belegeZeit=offen*proBon;
+      if(K.jetzt?.art==="vertrag"){ const rest=Math.max(30,Math.min(K.jetzt.seiten,3)*K.schnitt.vertragSeite-K.jetzt.seit); s2=`Wartet, bis der Vertrag fertig gelesen ist (noch ca. ${mt(rest)}). Danach ca. ${mt(belegeZeit)} für ${offen} Beleg${offen>1?"e":""}.`; }
+      else s2=`${fertig} · noch ca. ${mt(belegeZeit)} (etwa ${mt(proBon)} pro Beleg)`; }
+    att.unshift({c:"neutral",prog:1,pct:Math.round((n-offen)/n*100),t:`Belege werden gelesen: ${n-offen} von ${n}`,s:s2+" · Bitte die App ab und zu öffnen – geschlossen pausiert das Lesen.",a:""}); }
   const fe=S.items.filter(i=>i.status==="fehler");
   if(fe.length&&!offen) att.unshift({c:"bad",t:`${fe.length} Bon${fe.length>1?"s":""} nicht lesbar`,s:fe[0].err||"Bitte einzeln scannen oder von Hand eintragen",a:`<button class="btn sm" data-act="stapelFehler">Ansehen</button><button class="btn sm ghost" data-act="stapelLeeren">Ausblenden</button>`});
   const pr=list("ausgaben").filter(a=>a.pruefen);

@@ -1083,10 +1083,13 @@ function decoSheet(d){
 }
 // ---- Kameras im Hausbild: platzieren, verschieben, antippen = Live-Bild ----
 const camMedia=u=>/\.(m3u8|mp4)(\?|$)/i.test(u)?`<video src="${esc(u)}" autoplay muted playsinline style="width:100%;border-radius:14px;background:#111"></video>`:`<img src="${esc(u)}${/snapshot|\.jpe?g/i.test(u)?(u.includes('?')?'&':'?')+'t='+Date.now():''}" alt="${'Kamera live'}" style="width:100%;border-radius:14px;background:#111;min-height:160px">`;
+const CAM_APPS={icsee:['iCSee','com.xm.csee'],smartlife:['Smart Life','com.tuya.smartlife']};
+const appLink=k=>{const a=CAM_APPS[k];if(!a)return'';return /android/i.test(navigator.userAgent)?`intent://#Intent;package=${a[1]};S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/apps/details?id='+a[1])};end`:''};
 function camSheet(d){
  const bg=document.createElement('div');bg.className='sheet-bg';
  bg.innerHTML=`<div class="sheet" role="dialog" aria-label="${esc(d.n)}"><div class="sr"><div style="flex:1"><div class="lbl">KAMERA</div><h3 style="margin:2px 0 8px;font:600 18px Inter,sans-serif">${esc(d.n)}</h3></div></div>
  <div id="camLive">${d.url?camMedia(d.url):`<div style="position:relative;border-radius:14px;overflow:hidden">${camSvg()}<span class="live" style="position:absolute;top:8px;left:8px;font-size:12px;color:#fff;background:rgba(0,0,0,.55);padding:2px 8px;border-radius:8px">noch nicht verbunden</span></div><p class="hint" style="margin-top:8px">Diese Kamera ist noch nicht mit Home Assistant verbunden. Sobald sie verbunden ist, trägst du unter „Bearbeiten“ die Adresse vom Kamerabild ein – dann siehst du hier das Live-Bild. Akku-Kameras wachen dafür kurz auf.</p>`}</div>
+ ${d.app&&appLink(d.app)?`<a class="btn" href="${appLink(d.app)}" style="display:block;text-align:center;margin-top:10px;text-decoration:none">In ${CAM_APPS[d.app][0]} öffnen</a>`:""}
  <div class="sr" style="margin-top:12px"><button class="btn" id="cmEdit">Bearbeiten</button><button class="btn pri" id="cmOk">Schließen</button></div></div>`;
  document.body.appendChild(bg);
  let tm=d.url&&/snapshot|\.jpe?g/i.test(d.url)?setInterval(()=>{const i=bg.querySelector('#camLive img');if(i)i.src=d.url+(d.url.includes('?')?'&':'?')+'t='+Date.now()},2000):null;
@@ -1099,10 +1102,12 @@ function camEdit(d){
  <input type="text" id="cmName" value="${esc(d.n)}" aria-label="Name" style="width:100%;font:600 18px Inter,sans-serif;color:inherit;background:transparent;border:0;border-bottom:1px solid rgba(128,128,128,.4);padding:6px 0;margin-bottom:12px">
  <label class="lbl" for="cmUrl">Adresse vom Kamerabild (aus Home Assistant / go2rtc)</label>
  <input type="url" id="cmUrl" value="${esc(d.url||'')}" placeholder="z. B. http://homeassistant.local:1984/api/stream.mjpeg?src=garten" style="width:100%;margin:6px 0 4px;padding:10px;border-radius:10px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit">
+ <label class="lbl" for="cmApp" style="display:block;margin-top:10px">Kamera-App (Knopf „In … öffnen“, Android)</label>
+ <select id="cmApp" style="width:100%;margin:6px 0;padding:10px;border-radius:10px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit"><option value="">keine</option>${Object.entries(CAM_APPS).map(([k,a])=>`<option value="${k}" ${d.app===k?'selected':''}>${a[0]}</option>`).join('')}</select>
  <p class="hint">Verschieben: oben „Bearbeiten“ antippen und die Kamera im Bild an ihren Platz ziehen.</p>
  <div class="sr"><button class="btn" id="cmDel">Entfernen</button><button class="btn pri" id="cmOk">Fertig</button></div></div>`;
  document.body.appendChild(bg);
- const close=()=>{d.n=bg.querySelector('#cmName').value.trim().slice(0,30)||d.n;d.url=bg.querySelector('#cmUrl').value.trim();bg.remove();saveDK();decoRender()};
+ const close=()=>{d.n=bg.querySelector('#cmName').value.trim().slice(0,30)||d.n;d.url=bg.querySelector('#cmUrl').value.trim();d.app=bg.querySelector('#cmApp').value;bg.remove();saveDK();decoRender()};
  bg.addEventListener('click',e=>{const t=e.target;if(t===bg||t.id==='cmOk')return close();if(t.id==='cmDel'){DK=DK.filter(x=>x!==d);bg.remove();saveDK();decoRender()}});
 }
 let dd=null;

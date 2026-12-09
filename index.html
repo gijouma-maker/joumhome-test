@@ -597,6 +597,7 @@ const pad = n => String(n).padStart(2,"0");
 const today = () => { const d=new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
 const curYm = () => today().slice(0,7);
 const ymAdd = (ym,n) => { let [y,m]=ym.split("-").map(Number); m+=n; y+=Math.floor((m-1)/12); m=((m-1)%12+12)%12+1; return `${y}-${pad(m)}`; };
+const parseDE = s => { s=String(s||"").trim(); let m=s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/); if(m){ const y=m[3].length===2?"20"+m[3]:m[3]; return `${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`; } m=s.match(/^\d{4}-\d{2}-\d{2}$/); return m?s:""; };
 const fmtDate = s => { if(!s) return ""; const [y,m,d]=String(s).slice(0,10).split("-"); return d?`${d}.${m}.${y}`:s; };
 const fmtDT = s => { if(!s) return ""; const t=String(s).slice(11,16); return fmtDate(s)+(t?` · ${t} Uhr`:""); };
 const fmtYm = (ym,L) => { if(!ym) return ""; const [y,m]=ym.split("-"); L=L||st.lang; if(L==="de") return `${MONATE[+m-1]} ${y}`; return new Date(+y,+m-1,1).toLocaleDateString(LOCALE[L]==="ar"?"ar-u-nu-latn":LOCALE[L],{month:"long",year:"numeric"}); };
@@ -3911,8 +3912,8 @@ function render(){
 const prefillFrom=ds=>{ const p={}; if(ds.preObjektId) p.objektId=ds.preObjektId; if(ds.preWohnungId){ p.wohnungId=ds.preWohnungId; const w=wohn(ds.preWohnungId); if(w) p.objektId=w.objektId; } return p; };
 const ACT={
   mieterNeu:d=>openForm("mieter",null,{}),
-  mieterAus:async d=>{ const m=st.data.mieter[d.id]; if(!m) return; const dat=prompt(`${m.name} als ausgezogen markieren?\nAlle Daten, Verträge und Belege bleiben erhalten – der Mieter wird nur grau und rutscht nach unten.${m.userId?"\nSein App-Zugang wird gesperrt.":""}\n\nAuszugsdatum:`,m.auszug||today()); if(dat===null) return;
-    await st.db.collection("mieter").doc(m.id).update({aktiv:false,auszug:dat||today()});
+  mieterAus:async d=>{ const m=st.data.mieter[d.id]; if(!m) return; const dat=prompt(`${m.name} als ausgezogen markieren?\nAlle Daten, Verträge und Belege bleiben erhalten – der Mieter wird nur grau und rutscht nach unten.${m.userId?"\nSein App-Zugang wird gesperrt.":""}\n\nAuszugsdatum (TT.MM.JJJJ):`,fmtDate(m.auszug||today())); if(dat===null) return; const iso=dat.trim()?parseDE(dat):today(); if(!iso){ toast("Datum bitte so: 30.11.2026"); return; }
+    await st.db.collection("mieter").doc(m.id).update({aktiv:false,auszug:iso});
     if(m.userId&&window.JH&&window.JH.server){ try{ await fetch("/api/nutzer/"+encodeURIComponent(m.userId),{method:"PATCH",credentials:"same-origin",headers:{"x-wn":"1","content-type":"application/json"},body:JSON.stringify({aktiv:false})}); }catch(e){} }
     toast(`${m.name} ist jetzt ehemaliger Mieter`); render(); },
   mieterAn:async d=>{ const m=st.data.mieter[d.id]; if(!m) return; if(!await ask(`${m.name} wieder als aktiven Mieter führen?${m.userId?" Der App-Zugang wird wieder freigeschaltet.":""}`,"Wieder aktiv")) return;
@@ -4548,7 +4549,7 @@ function vHwApp(){
   const as=P.auftraege||[], offen=as.filter(a=>!["Erledigt","Storniert"].includes(a.status)), fertig=as.filter(a=>["Erledigt","Storniert"].includes(a.status));
   const v=P.vermieter||{};
   const card=a=>{ const pend=hwPending(a); const st2=pend.length?"Gesendet – wird übernommen":a.status;
-    return `<div class="item tap" data-act="hwA" data-id="${esc(a.id)}" role="button" tabindex="0" style="cursor:pointer"><div class="head" style="align-items:center"><span class="tile">${IC_HAM}</span><div style="flex:1;min-width:0"><b>${esc(a.titel)}</b><div class="meta">${esc(a.adresse||a.objekt)}${a.lage?` · ${esc(a.lage)}`:""}</div><div class="meta">A-${esc(a.nr)}${a.terminFix?` · Termin ${esc(fmtDT(a.terminFix))}`:a.termin?` · Wunsch: ${esc(a.termin)}`:""}</div></div><span class="pill ${awCls(a.status)}">${esc(st2)}</span>${a.prio==="Dringend"&&!["Erledigt","Storniert"].includes(a.status)?`<span class="pill bad">Dringend</span>`:""}</div>
+    return `<div class="item tap" data-act="hwA" data-id="${esc(a.id)}" role="button" tabindex="0" style="cursor:pointer"><div class="head" style="align-items:center"><span class="tile">${IC_HAM}</span><div style="flex:1;min-width:0"><b>${esc(a.titel)}</b><div class="meta">${esc(a.adresse||a.objekt)}${a.lage?` · ${esc(a.lage)}`:""}</div><div class="meta">A-${esc(a.nr)}${a.terminFix?` · Termin ${esc(fmtDT(a.terminFix))}`:a.termin?` · Wunsch: ${esc(/^\d{4}-\d{2}-\d{2}/.test(a.termin)?fmtDT(a.termin):a.termin)}`:""}</div></div><span class="pill ${awCls(a.status)}">${esc(st2)}</span>${a.prio==="Dringend"&&!["Erledigt","Storniert"].includes(a.status)?`<span class="pill bad">Dringend</span>`:""}</div>
     ${a.adresse&&!["Erledigt","Storniert"].includes(a.status)?`<div class="row"><a class="btn sm pri" href="${esc(navG(a.adresse))}" target="_blank" rel="noopener">${IC_NAV}<span>Navigation</span></a></div>`:""}</div>`; };
   return `${bar}<div><h1 style="font-size:26px">Hallo ${esc((P.name||"").split(" ")[0])}</h1><div class="small">${offen.length} offene${offen.length===1?"r":""} Auftr${offen.length===1?"ag":"äge"}</div></div>
   <div class="list">${offen.length?offen.map(card).join(""):emptyBox("Keine offenen Aufträge.")}</div>

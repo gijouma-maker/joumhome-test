@@ -184,6 +184,19 @@ ACT.stapelLeeren=()=>{ S.items=S.items.filter(i=>["warten","lesen"].includes(i.s
 ACT.stapelEinzeln=d=>{ const it=S.items.find(i=>i.id===d.id); if(!it) return; closeSheet(); it.status="uebersprungen"; setTimeout(()=>scanBeleg({files:[it.file]}),80); };
 ACT.stapelSkip=d=>{ const it=S.items.find(i=>i.id===d.id); if(it) it.status="uebersprungen"; ACT.stapelFehler(); if(!S.items.some(i=>i.status==="fehler")) closeSheet(); render(); };
 ACT.stapelPruefen=()=>ACT.belegPruefliste();
+/* Ein Knopf für alle Belege: fotografieren (einer nach dem anderen) oder Fotos/PDFs wählen (auch mehrere) – alles läuft im Hintergrund */
+async function hinzu(files){ const neu=[]; for(const f of files){ if(f.type==="application/pdf"||/\.pdf$/i.test(f.name||"")){ try{ const ims=await pdfPages(f,1); if(ims[0]){ const b=ims[0]; neu.push(new File([b],(f.name||"rechnung").replace(/\.pdf$/i,"")+".jpg",{type:"image/jpeg"})); } else toast("PDF konnte nicht gelesen werden: "+(f.name||"")); }catch(e){ toast("PDF konnte nicht gelesen werden"); } } else neu.push(f); }
+  neu.slice(0,200).forEach((f,n)=>S.items.push({id:Date.now().toString(36)+n+Math.random().toString(36).slice(2,5),file:f,status:"warten"})); await sichern(); arbeiten(); return neu.length; }
+ACT.belegeNeu=async()=>{ await laden(); let anzahl=0;
+  const zeichne=()=>openSheet(`<div class="spread"><h2>Belege & Rechnungen</h2><button class="btn sm ghost" data-act="close">${anzahl?"Fertig":"Schließen"}</button></div>
+  ${anzahl?`<div class="note">✓ ${anzahl} Beleg${anzahl>1?"e":""} übernommen – die KI liest im Hintergrund. Du kannst weiterfotografieren oder auf „Fertig“ tippen.</div>`:`<div class="small">Ein Foto pro Bon. Du kannst auch viele auf einmal wählen – die KI liest alles im Hintergrund, du prüfst später unter „Heute“.</div>`}
+  <label class="btn pri scan-cam" style="width:100%;margin:10px 0 8px" for="bnCam">${typeof CAMSVG!=="undefined"?CAMSVG:"📷"}<span>${anzahl?"Nächsten Bon fotografieren":"Bon fotografieren"}</span></label><input id="bnCam" class="hide" type="file" accept="image/*" capture="environment">
+  <label class="btn" style="width:100%;display:flex;justify-content:center" for="bnGal">🖼 Fotos, Screenshots oder PDFs wählen (auch mehrere)</label><input id="bnGal" class="hide" type="file" accept="image/*,application/pdf,.pdf" multiple>
+  ${list("objekte").filter(o=>!o.verkauft).length>1?`<div class="field" style="margin-top:10px"><label for="bnObj" class="small">Für welches Haus? (optional)</label><select id="bnObj"><option value="">Automatisch erkennen</option>${list("objekte").filter(o=>!o.verkauft).map(o=>`<option value="${esc(o.id)}"${S.objekt===o.id?" selected":""}>${esc(o.name||o.id)}</option>`).join("")}</select></div>`:""}`);
+  const verbinde=()=>{ const ob=document.getElementById("bnObj"); if(ob) ob.onchange=()=>{ S.objekt=ob.value||""; };
+    const nimm=async inp=>{ const fs=[...inp.files]; inp.value=""; if(!fs.length) return; if(ob) S.objekt=ob.value||""; const n=await hinzu(fs); anzahl+=n; if(fs.length>1||!inp.hasAttribute("capture")){ closeSheet(); st.tab="start"; render(); toast(`${n} Beleg${n>1?"e":""} übernommen – die KI liest im Hintergrund`); } else { zeichne(); verbinde(); } };
+    const c=document.getElementById("bnCam"), g=document.getElementById("bnGal"); if(c) c.onchange=()=>nimm(c); if(g) g.onchange=()=>nimm(g); };
+  zeichne(); verbinde(); };
 ACT.stapelOpen=async()=>{ await laden();
   openSheet(`<div class="spread"><h2>Viele Bons auf einmal</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <p class="muted">Wähle alle Bon-Fotos oder Screenshots auf einmal aus (bis zu 200, ein Bon pro Foto). Danach kannst du sofort weiterarbeiten: Die KI liest im Hintergrund, legt jede Ausgabe an und erkennt doppelte Bons. Unter „Heute“ prüfst du am Ende alles mit „✓ Passt“.</p>

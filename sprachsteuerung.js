@@ -268,9 +268,12 @@
       : ["Verstoß Musterstraße 1 EG links: Biomüll im Restmüll", "Schaden bei Demir, Wasserhahn tropft", "Ausgabe 84,90 Euro bei Obi für Silikon", "Zählerstand Strom 1. OG 12345", "Miete von Mustermann 830 Euro bezahlt", "Mietbescheinigung für EG erstellen", "Öffne Finanzen"];
   }
 
+  function vorlesenAn(){ try { return localStorage.getItem("jh_vc_vorlesen") !== "0"; } catch(e){ return true; } }
   function sheetHtml(){
     var micOk = !!st.dict;
-    return '<div class="spread"><h2>Sprechen</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>'
+    var vor = vorlesenAn();
+    return '<div class="spread"><h2>🎙 Ansage</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>'
+      + '<div class="row" style="justify-content:space-between;align-items:center;margin:2px 0 6px"><span class="small">' + (st.tts ? "Antworten vorlesen" : "Vorlesen geht in der Claude-App nicht") + '</span>' + (st.tts ? '<button class="btn sm' + (vor ? ' pri' : '') + '" data-act="vcVorlesen">' + (vor ? "🔊 An" : "🔇 Aus") + '</button>' : '<button class="btn sm" data-act="vcTtsHilfe">Lösung</button>') + '</div>'
       + '<div class="small">' + (micOk ? "Sag einfach, was passiert ist. Ich speichere es automatisch – 10 Sekunden lang kannst du es rückgängig machen. Verträge bereite ich vor." : "Spracheingabe ist in diesem Browser nicht verfügbar (am besten Chrome, Edge oder Safari). Du kannst den Satz aber hier eintippen.") + '</div>'
       + (micOk ? '<div style="display:flex;justify-content:center;margin:14px 0 6px"><button type="button" class="mic vc-big" data-act="vcMic" data-target="vcTxt" aria-label="Sprechen">' + MIC_SVG + '</button></div>' : "")
       + '<div class="small mic-live" id="vcTxt_live" style="text-align:center;min-height:18px"></div>'
@@ -428,7 +431,7 @@
      „Zugänge verwalten“, „zeig Finanzen“, „führ mich zu Frau Kasem“ → App geht dorthin und sagt das Wichtigste.
      Nachfragen ohne Namen („wie viel hat sie bezahlt?“, „und der Score?“) beziehen sich auf den zuletzt genannten Mieter. */
   var ctxMieter = null;
-  function sag(text){ var o = document.getElementById("vcOut"); if (o) o.innerHTML = '<div class="note" style="margin-top:8px">' + esc(text) + '</div>'; toast(text.length > 90 ? text.slice(0, 88) + " …" : text); try { if (st.tts) say(text); } catch(e){} }
+  function sag(text){ var o = document.getElementById("vcOut"); if (o) o.innerHTML = '<div class="note" style="margin-top:8px">' + esc(text) + '</div>'; toast(text.length > 90 ? text.slice(0, 88) + " …" : text); try { if (st.tts && vorlesenAn()) say(text); } catch(e){} }
   function euro(n){ return eur(n).replace(/ /g, " "); }
   function findeMieter(t){
     var n = norm(t), best = null, bs = 0;
@@ -542,6 +545,10 @@
     var b = document.getElementById("vcFab"); if (!b) return;
     var ok = false; try { ok = st.loaded && !st.noDb && !st.preview && (isAdmin() || st.role === "mieter"); } catch(e){}
     b.classList.toggle("hide", !ok);
+    // Mieter (ohne Suchleiste): Mikrofon als runder Knopf unten rechts, damit die Ansage immer zu sehen ist
+    var sb = document.getElementById("sbar"), ohneLeiste = !sb || sb.classList.contains("hide");
+    if (ohneLeiste && b.parentNode !== document.body){ document.body.appendChild(b); b.classList.add("vcFloat"); }
+    else if (!ohneLeiste && b.parentNode === document.body){ var kf = document.getElementById("kiFab"); if (kf && kf.parentNode) kf.parentNode.insertBefore(b, kf); b.classList.remove("vcFloat"); }
   }
 
   function init(){
@@ -550,6 +557,7 @@
     css.textContent = "#vcFab{bottom:calc(156px + env(safe-area-inset-bottom))}body.hasS #vcFab{bottom:calc(204px + env(safe-area-inset-bottom))}#kiFab.hide~#vcFab{bottom:calc(92px + env(safe-area-inset-bottom))}body.hasS #kiFab.hide~#vcFab{bottom:calc(140px + env(safe-area-inset-bottom))}"
       + ".vc-big{position:static!important;inset:auto!important;transform:none!important;width:84px!important;height:84px!important;border-radius:50%!important;display:grid!important;place-items:center;background:var(--hi)!important;color:var(--hi-ink)!important;border:0!important;cursor:pointer}.vc-big.rec{background:#e5484d!important;color:#fff!important}.vc-big svg{width:38px;height:38px}"
       + "#vcUndo{position:fixed;left:50%;transform:translateX(-50%) translateY(140%);bottom:calc(92px + env(safe-area-inset-bottom));z-index:9999;display:flex;align-items:center;gap:12px;width:min(520px,92vw);box-sizing:border-box;background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 12px 10px 16px;font-size:14px;font-weight:600;box-shadow:0 8px 30px rgba(0,0,0,.35);transition:transform .25s}#vcUndo.show{transform:translateX(-50%) translateY(0)}#vcUndo span{flex:1;min-width:0}#vcUndo button{flex:none;border:0;border-radius:10px;padding:8px 12px;font:inherit;font-weight:700;background:var(--bg);color:var(--ink);cursor:pointer}"
+      + "#vcFab.vcFloat{position:fixed!important;right:16px;bottom:calc(96px + env(safe-area-inset-bottom))!important;width:58px!important;height:58px!important;border-radius:50%!important;z-index:40;background:var(--hi,#E3B341)!important;color:var(--hi-ink,#1d1500)!important;box-shadow:0 6px 18px rgba(0,0,0,.35)}"
       + ".vc-big.rec{animation:vcPuls 1.2s ease-in-out infinite}@keyframes vcPuls{0%,100%{box-shadow:0 0 0 0 rgba(255,255,255,.45)}50%{box-shadow:0 0 0 16px rgba(255,255,255,0)}}";
     document.head.appendChild(css);
     var kf = document.getElementById("kiFab");
@@ -559,6 +567,8 @@
     if (kf && kf.parentNode) kf.parentNode.insertBefore(b, kf.nextSibling); else document.body.appendChild(b);
     Object.assign(ACT, {
       vcOpen: function(){ oeffnen(); },
+      vcVorlesen: function(){ try { localStorage.setItem("jh_vc_vorlesen", vorlesenAn() ? "0" : "1"); } catch(e){} var t = document.getElementById("vcTxt"), v = t ? t.value : ""; openSheet(sheetHtml()); var n = document.getElementById("vcTxt"); if (n) n.value = v; if (vorlesenAn() && st.tts) say("Vorlesen ist an."); },
+      vcTtsHilfe: function(){ if (typeof ttsHilfe === "function") ttsHilfe(); },
       vcGo: function(){ return los(); },
       vbNeu: vbNeu, vbTeilen: vbTeilen, vbGarantie: vbGarantie, vbJ4d: vbJ4d,
       vcMic: function(){ warAktiv = false; micStart("vcTxt"); },

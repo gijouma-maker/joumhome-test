@@ -151,13 +151,30 @@ ACT.belegPruefliste=()=>{ const pr=list("ausgaben").filter(a=>a.pruefen).sort((a
   if(!pr.length){ closeSheet(); toast("Alles geprüft ✓"); render(); return; }
   openSheet(`<div class="spread"><h2>Belege prüfen (${pr.length})</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="small">Stimmt alles? Dann „✓ Passt“. Sonst „Ändern“ – deine Korrektur merkt sich die KI.</div>
-  <div class="row"><button class="btn sm" data-act="belegAllePassen">Alle ohne Fehler übernehmen</button></div>
+  <div class="row"><button class="btn sm" data-act="belegAllePassen">Alle ohne Fehler übernehmen</button><button class="btn sm ghost" data-act="belegExportClaude">📦 Für Claude zum Gegenprüfen</button></div>
   <div class="list">${pr.slice(0,80).map(a=>`<div class="item${a.objektId?"":" s-warn"}"><div class="head" style="align-items:center">${a.belegAsset?`<a href="${esc(assetUrl(a.belegAsset))}" target="_blank" rel="noopener"><img class="thumb" style="width:46px;height:46px;object-fit:cover;border-radius:10px" src="${esc(assetUrl(a.belegAsset))}" alt="Bon"></a>`:""}<div style="flex:1;min-width:0"><b>${esc(a.haendler||"Unbekannt")} · ${esc(eur(a.betrag))}</b><div class="meta">${esc(fmtDate(a.datum))} · ${esc(a.kategorie||"")}${a.privatAbzug?` · − ${esc(eur(a.privatAbzug))} privat`:""} · ${a.objektId?esc(objName(a.objektId)+(a.wohnungId?" · "+(wohn(a.wohnungId)?.lage||""):"")):"<b>Objekt fehlt</b>"}</div></div></div>
     <div class="row"><button class="btn sm pri" data-act="belegPasst" data-id="${esc(a.id)}" ${a.objektId?"":"disabled"}>✓ Passt</button><button class="btn sm" data-act="belegAendern" data-id="${esc(a.id)}">Ändern</button><button class="btn sm ghost" data-act="belegWeg" data-id="${esc(a.id)}">Löschen</button></div>${a.objektId?"":`<div class="row"><span class="small">Für welches Haus?</span>${list("objekte").filter(o=>!o.verkauft).map(o=>`<button class="btn sm" data-act="belegObj" data-id="${esc(a.id)}" data-o="${esc(o.id)}">${esc(o.name||o.id)}</button>`).join("")}</div>`}</div>`).join("")}</div>`); };
 ACT.belegObj=async d=>{ const a=st.data.ausgaben[d.id]; if(!a) return; const {id:_i,...r}=a; r.objektId=d.o; await st.db.collection("ausgaben").doc(d.id).set(r); setTimeout(ACT.belegPruefliste,150); };
 async function passt(id,still){ const a=st.data.ausgaben[id]; if(!a) return; const {id:_i,...r}=a; delete r.pruefen; await st.db.collection("ausgaben").doc(id).set(r);
   if(typeof lernMerken==="function"&&a.kiFelder){ try{ await lernMerken({...a.kiFelder,kasse:""},r); }catch(e){} } if(!still) setTimeout(ACT.belegPruefliste,150); }
 ACT.belegPasst=d=>passt(d.id);
+/* Paket für Claude: Bon-Fotos + was die KI gelesen hat → in den Claude-Chat hochladen, Claude vergleicht Foto ↔ Ergebnis */
+ACT.belegExportClaude=async()=>{ try{
+  const l=list("ausgaben").filter(a=>a.ausStapel||a.pruefen).sort((a,b)=>String(a.datum||"").localeCompare(String(b.datum||""))).slice(-150);
+  if(!l.length){ toast("Keine Belege aus „Viele Bons“ gefunden"); return; }
+  toast(`Paket wird gepackt (${l.length} Belege) …`);
+  if(!window.JSZip) await new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); });
+  const zip=new JSZip(), q=x=>`"${String(x??"").replace(/"/g,'""')}"`, zeilen=[["Nr","Foto","Haendler","Datum","Betrag_Wohnung","Bon_gesamt","Privat_abgezogen","MwSt","Kategorie","Umlage","Haus","Positionen","Status","KI_gelesen"].join(";")];
+  let n=0;
+  for(const a of l){ n++; const nr=String(n).padStart(3,"0"), name=`${nr}_${String(a.haendler||"bon").replace(/[^A-Za-z0-9äöüÄÖÜß]+/g,"-").slice(0,30)}.jpg`;
+    if(a.belegAsset){ try{ const r=await fetch(assetUrl(a.belegAsset)); if(r.ok) zip.file("fotos/"+name,await r.blob()); }catch(e){} }
+    const pos=(a.positionen||[]).map(p=>`${p.privat?"[privat] ":""}${p.text}: ${p.betrag}`).join(" | ");
+    zeilen.push([nr,name,a.haendler,a.datum,a.betrag,a.bonGesamt??a.betrag,a.privatAbzug||0,a.mwst??"",a.kategorie,a.umlage?"ja":"nein",a.objektId?objName(a.objektId):"",pos,a.pruefen?"noch prüfen":"bestätigt",a.kiFelder?JSON.stringify(a.kiFelder):""].map(q).join(";")); }
+  zip.file("ergebnisse.csv","\ufeff"+zeilen.join("\r\n"));
+  zip.file("LIES-MICH.txt","Dieses Paket in den Claude-Chat hochladen und schreiben: \"Bitte Belege gegenprüfen\".\nClaude vergleicht jedes Foto in fotos/ mit der Zeile in ergebnisse.csv und meldet Fehler sowie Regeln für den Lern-Speicher.");
+  const blob=await zip.generateAsync({type:"blob"});
+  await saveFile(`Belege-fuer-Claude_${today()}.zip`,blob); toast(`Paket fertig: ${l.length} Belege, ${(blob.size/1048576).toFixed(1)} MB – jetzt in den Claude-Chat hochladen`);
+}catch(e){ toast("Paket konnte nicht erstellt werden: "+(e.message||e)); } };
 ACT.belegAllePassen=async()=>{ const l=list("ausgaben").filter(a=>a.pruefen&&a.objektId); for(const a of l) await passt(a.id,true); toast(`${l.length} übernommen`); setTimeout(ACT.belegPruefliste,200); };
 ACT.belegAendern=d=>{ closeSheet(); setTimeout(()=>openForm("ausgaben",d.id),60); };
 ACT.belegWeg=async d=>{ if(!await ask("Diesen Beleg wieder löschen?")) return; await st.db.collection("ausgaben").doc(d.id).delete(); setTimeout(ACT.belegPruefliste,150); };

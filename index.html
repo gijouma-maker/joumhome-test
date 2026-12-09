@@ -1572,6 +1572,7 @@ function vertragVorschau(){
       if(signed&&VF.anfrageId) await st.db.collection("anfragen").doc(VF.anfrageId).update({status:"Erledigt",vertragId:id}).catch(()=>{});
       if(signed&&VF.mieterId&&pdfId){ const up={}; if(VF.k==="miet") up.vertragAsset=pdfId; if(VF.k==="dsgvo"){ up.waOk=true; if(VF.v.telefon) up.telefon=VF.v.telefon; } if(Object.keys(up).length) await st.db.collection("mieter").doc(VF.mieterId).update(up).catch(()=>{}); }
       closeSheet(); toast(signed?"Vertrag unterschrieben und gespeichert":"Entwurf gespeichert");
+      if(signed&&VF.k==="miet"&&VF.mieterId&&window.JH&&window.JH.zugangAuto){ setTimeout(()=>window.JH.zugangAuto("mieter",VF.mieterId).catch(e=>toast("Zugang konnte nicht angelegt werden: "+(e.message||e))),700); } // Mieter bekommt automatisch seinen Zugang
       if(st.dl) saveFile(`${VTPL[VF.k].t.replace(/[^\wäöüÄÖÜß]+/g,"_")}_${(VF.v.mName||"").replace(/\s+/g,"_")}_${dat}.pdf`,pdf);
     }catch(e){ console.error(e); toast("Speichern fehlgeschlagen"); b1.disabled=b2.disabled=false; b1.textContent="Unterschreiben & speichern"; }
   };
@@ -3606,7 +3607,7 @@ function vObjekt(oid){
   if(sub==="mieter"){
     body=`<div class="row"><button class="btn pri" data-act="scanVertrag">Vertrag scannen</button><button class="btn" data-act="new" data-col="mieter">Mieter anlegen</button></div>
     <div class="list">${ms.length?ms.map(m=>{const sc=scoreOf(m);return `<div class="item"><div class="head" style="align-items:center">${scoreRing(sc,48)}<div style="flex:1;min-width:0"><button class="back" data-act="openMieter" data-id="${esc(m.id)}" style="color:var(--ink);font-size:15px">${esc(m.name)}</button><div class="meta">${esc(wohnLabel(m.wohnungId))}${m.beginn?` · seit ${esc(fmtDate(m.beginn))}`:""}${m.aktiv===false?" · ausgezogen":""}</div></div></div>
-      <div class="row">${m.vertragAsset?`<a class="btn sm" href="${esc(assetUrl(m.vertragAsset))}" target="_blank" rel="noopener">Mietvertrag (PDF)</a>`:`<button class="btn sm" data-act="vertragFor" data-id="${esc(m.id)}">Vertrag fotografieren</button>`}${list("vertraege").filter(v=>v.mieterId===m.id).map(v=>`<button class="btn sm" data-act="vtrOpen" data-id="${esc(v.id)}">${esc(v.titel)}${v.status!=="Unterschrieben"?" (Entwurf)":""}</button>`).join("")}${list("protokolle").filter(p=>p.mieterId===m.id).map(p=>`<button class="btn sm" data-act="protOpen" data-id="${esc(p.id)}">${esc(p.art.startsWith("Übergabe")?"Übergabeprotokoll":"Rücknahmeprotokoll")}</button>`).join("")}${waBtn(m.telefon,tmsg(m,"chat"),"WhatsApp")}</div></div>`;}).join(""):emptyBox("Noch keine Mieter in diesem Haus.")}</div>`;
+      <div class="row">${window.JH&&window.JH.zugangAuto&&!m.userId?`<button class="btn sm" data-act="zugangMieter" data-id="${esc(m.id)}">Zugang per WhatsApp</button>`:""}${m.vertragAsset?`<a class="btn sm" href="${esc(assetUrl(m.vertragAsset))}" target="_blank" rel="noopener">Mietvertrag (PDF)</a>`:`<button class="btn sm" data-act="vertragFor" data-id="${esc(m.id)}">Vertrag fotografieren</button>`}${list("vertraege").filter(v=>v.mieterId===m.id).map(v=>`<button class="btn sm" data-act="vtrOpen" data-id="${esc(v.id)}">${esc(v.titel)}${v.status!=="Unterschrieben"?" (Entwurf)":""}</button>`).join("")}${list("protokolle").filter(p=>p.mieterId===m.id).map(p=>`<button class="btn sm" data-act="protOpen" data-id="${esc(p.id)}">${esc(p.art.startsWith("Übergabe")?"Übergabeprotokoll":"Rücknahmeprotokoll")}</button>`).join("")}${waBtn(m.telefon,tmsg(m,"chat"),"WhatsApp")}</div></div>`;}).join(""):emptyBox("Noch keine Mieter in diesem Haus.")}</div>`;
   } else if(sub==="tickets"){
     tk.sort((a,b)=>({Neu:0,"In Bearbeitung":1,Erledigt:2}[a.s]-{Neu:0,"In Bearbeitung":1,Erledigt:2}[b.s])||String(b.d.datum).localeCompare(String(a.d.datum)));
     body=`<div class="row"><button class="btn pri" data-act="new" data-col="schaeden">Schaden melden</button><button class="btn" data-act="new" data-col="verstoesse">Verstoß melden</button></div><div class="list">${tk.length?tk.map(t=>tItem(t.col,t.d)).join(""):emptyBox("Keine Tickets für dieses Haus.")}</div>`;
@@ -3908,6 +3909,7 @@ function render(){
 /* ---------- Aktionen ---------- */
 const prefillFrom=ds=>{ const p={}; if(ds.preObjektId) p.objektId=ds.preObjektId; if(ds.preWohnungId){ p.wohnungId=ds.preWohnungId; const w=wohn(ds.preWohnungId); if(w) p.objektId=w.objektId; } return p; };
 const ACT={
+  zugangMieter:d=>window.JH.zugangAuto("mieter",d.id).catch(e=>toast(e.message||"Ging nicht")),
   pruefClaude:()=>pruefClaude(),
   tab:d=>{ st.tab=d.tab; st.objekt=null; st.mieter=null; render(); window.scrollTo(0,0); },
   go:d=>{ closeSheet(); st.tab=d.tab; if(d.sub) st.sub[d.tab]=d.sub; st.objekt=null; st.mieter=null; render(); window.scrollTo(0,0); },

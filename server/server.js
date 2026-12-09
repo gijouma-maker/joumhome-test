@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS mandanten(id TEXT PRIMARY KEY, name TEXT, angelegt TE
 /* Mandanten: mehrere Vermieter auf einem Server, jeder sieht nur seine eigenen Daten.
    ''  = erster Vermieter (bestehende Daten bleiben unverändert). Andere: Sammlung "m_xxx~objekte" usw.
    Rolle "master": eigener Zugang, sieht die Liste aller Vermieter und kann sich in jeden hineinschalten. */
-for (const sql of ["ALTER TABLE nutzer ADD COLUMN claude INTEGER DEFAULT 0", "ALTER TABLE nutzer ADD COLUMN stamm TEXT", "ALTER TABLE nutzer ADD COLUMN mastermit INTEGER DEFAULT 0", "CREATE TABLE IF NOT EXISTS ideen(id TEXT PRIMARY KEY, uid TEXT, name TEXT, mandant TEXT, app TEXT, text TEXT, roh TEXT, datum TEXT, status TEXT DEFAULT 'neu')", "ALTER TABLE nutzer ADD COLUMN mandant TEXT DEFAULT ''", "ALTER TABLE sitzungen ADD COLUMN mandant TEXT", "ALTER TABLE dateien ADD COLUMN mandant TEXT DEFAULT ''"]) { try { db.exec(sql); } catch (e) {} }
+for (const sql of ["ALTER TABLE nutzer ADD COLUMN claude INTEGER DEFAULT 0", "ALTER TABLE nutzer ADD COLUMN stamm TEXT", "ALTER TABLE nutzer ADD COLUMN mastermit INTEGER DEFAULT 0", "ALTER TABLE nutzer ADD COLUMN pwneu INTEGER DEFAULT 0", "CREATE TABLE IF NOT EXISTS ideen(id TEXT PRIMARY KEY, uid TEXT, name TEXT, mandant TEXT, app TEXT, text TEXT, roh TEXT, datum TEXT, status TEXT DEFAULT 'neu')", "ALTER TABLE nutzer ADD COLUMN mandant TEXT DEFAULT ''", "ALTER TABLE sitzungen ADD COLUMN mandant TEXT", "ALTER TABLE dateien ADD COLUMN mandant TEXT DEFAULT ''"]) { try { db.exec(sql); } catch (e) {} }
 const MC = (m, col) => (m ? m + "~" + col : col);
 const Q = {
   docGet: db.prepare("SELECT data FROM docs WHERE col=? AND id=?"),
@@ -193,6 +193,14 @@ function nutzerAus(req) {
   }
   return { id: u.id, name: u.name, rolle: normRolle(u.rolle), master: false, m: u.mandant || "", login: u.login, token: t };
 }
+/* Benutzername vorname.nachname (ohne Umlaute, eindeutig) und leicht tippbares Start-Passwort */
+function loginVorschlag(name) {
+  const t = String(name || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/ı/g, "i").replace(/đ/g, "d").replace(/ł/g, "l").replace(/ø/g, "o").replace(/æ/g, "ae").replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z\s-]/g, " ").trim().split(/\s+/).filter(Boolean);
+  let b = (t.length > 1 ? t[0] + "." + t[t.length - 1] : (t[0] || "mieter")).slice(0, 34); if (b.length < 3) b = b + ".app";
+  let l = b, i = 2; while (Q.nLogin.get(l)) l = b + i++; return l;
+}
+const PW_W = ["Sonne", "Haus", "Garten", "Tisch", "Apfel", "Blume", "Wolke", "Stern", "Fenster", "Baum", "Vogel", "Kaffee", "Brot", "Wasser", "Berg", "Fluss", "Mond", "Sommer", "Winter", "Licht", "Rose", "Birne", "Kirsche", "Tulpe"];
+function startPasswort() { const w = () => PW_W[crypto.randomInt(PW_W.length)]; let a = w(), b = w(); while (b === a) b = w(); return a + "-" + b + "-" + String(crypto.randomInt(10, 100)); }
 function setzeSitzung(res, uid) {
   const t = crypto.randomBytes(32).toString("hex");
   Q.sNew.run(t, uid, Date.now() + SITZUNG_TAGE * 864e5);
@@ -377,7 +385,7 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), pwNeu: !!Q.nGet.get(u.id)?.pwneu, stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   if (p[0] === "suche" && req.method === "POST") { // Personen suchen (zum Verbinden in der App)
     if (!istTeam(u)) return json(res, 403, { fehler: "Keine Berechtigung." });
     const q = String((await bodyJson(req, 1e5)).q || "").trim().toLowerCase();
@@ -388,7 +396,7 @@ async function api(req, res, url) {
     const d = await bodyJson(req, 1e5); const n = Q.nGet.get(u.id);
     if (!pruefPw(d.alt, n.hash)) return json(res, 403, { fehler: "Altes Passwort stimmt nicht." });
     if (String(d.neu || "").length < 8) return json(res, 400, { fehler: "Neues Passwort: mindestens 8 Zeichen." });
-    db.prepare("UPDATE nutzer SET hash=? WHERE id=?").run(hashPw(d.neu), u.id); return json(res, 200, { ok: true });
+    db.prepare("UPDATE nutzer SET hash=?, pwneu=0 WHERE id=?").run(hashPw(d.neu), u.id); return json(res, 200, { ok: true });
   }
   if (p[0] === "profile" && req.method === "POST") {
     const d = await bodyJson(req, 1e5); const o = {};
@@ -415,6 +423,7 @@ async function api(req, res, url) {
       if (!(rw === "master" && darfMaster) && !ROLLEN.includes(rw)) return json(res, 400, { fehler: "Bitte eine Rolle auswählen." });
       const rolle = rw === "master" ? "master" : rw;
       Q.nNewM.run(id, login, String(d.name || login).trim(), rolle, hashPw(d.pass), jetzt(), rolle === "master" ? "" : u.m);
+      db.prepare("UPDATE nutzer SET pwneu=1 WHERE id=?").run(id); // Start-Passwort: beim ersten Anmelden eigenes wählen
       if (verkn) { const nd = { ...verkn.data, [verkn.qq.id]: id }; Q.docSet.run(verkn.col, verkn.docId, JSON.stringify(nd), jetzt(), u.id); try { melde(u.m, verkn.qq.col, verkn.docId, nd); } catch (e) {} }
       return json(res, 200, { ok: true, id });
     }
@@ -430,7 +439,7 @@ async function api(req, res, url) {
         const da = Q.nLogin.get(lg); if (da && da.id !== p[1]) return json(res, 409, { fehler: "Diesen Benutzernamen gibt es schon." });
         db.prepare("UPDATE nutzer SET login=? WHERE id=?").run(lg, p[1]); }
       if (d.rolle && ROLLEN.includes(d.rolle)) db.prepare("UPDATE nutzer SET rolle=? WHERE id=?").run(d.rolle, p[1]);
-      if (d.pass) { if (String(d.pass).length < 8) return json(res, 400, { fehler: "Passwort: mindestens 8 Zeichen." }); db.prepare("UPDATE nutzer SET hash=? WHERE id=?").run(hashPw(d.pass), p[1]); Q.sDelUid.run(p[1]); }
+      if (d.pass) { if (String(d.pass).length < 8) return json(res, 400, { fehler: "Passwort: mindestens 8 Zeichen." }); db.prepare("UPDATE nutzer SET hash=?, pwneu=1 WHERE id=?").run(hashPw(d.pass), p[1]); Q.sDelUid.run(p[1]); }
       if (typeof d.claude === "boolean") { if (!istChef(u)) return json(res, 403, { fehler: "Claude freischalten darf nur der Master bzw. Chef." }); db.prepare("UPDATE nutzer SET claude=? WHERE id=?").run(d.claude ? 1 : 0, p[1]); }
       if (typeof d.aktiv === "boolean") { db.prepare("UPDATE nutzer SET aktiv=? WHERE id=?").run(d.aktiv ? 1 : 0, p[1]); if (!d.aktiv) Q.sDelUid.run(p[1]); }
       return json(res, 200, { ok: true });
@@ -449,6 +458,21 @@ async function api(req, res, url) {
     return json(res, 200, { anzahl: liste.length, neueste: liste.slice(0, 5), zeiten: SICH_ZEITEN, tage: SICH_TAGE, kopie: !!SICH_KOPIE });
   }
 
+  /* Zugang automatisch anlegen (z. B. nach unterschriebenem Mietvertrag): vorname.nachname + Start-Passwort, verknüpft mit dem Datensatz */
+  if (p[0] === "zugang-auto" && req.method === "POST") {
+    if (!istOwner(u) && !u.master) return json(res, 403, { fehler: "Nur für den Vermieter." });
+    const d = await bodyJson(req, 1e4); const qq = (APP.personen || []).find(x => x.col === d.col);
+    if (!qq || qq.id === "$id" || !ID_OK.test(String(d.id || ""))) return json(res, 400, { fehler: "Unbekannte Person." });
+    const col = MC(u.m, qq.col), z = Q.docGet.get(col, d.id); if (!z) return json(res, 404, { fehler: "Diese Person gibt es nicht." });
+    const dd = JSON.parse(z.data), name = dd[qq.name || "name"] || "";
+    if (dd[qq.id] && Q.nGet.get(dd[qq.id])) { const n = Q.nGet.get(dd[qq.id]); return json(res, 200, { ok: true, schon: true, login: n.login, name, telefon: dd.telefon || "" }); }
+    const login = loginVorschlag(name), pass = startPasswort(), id = neueId("u_");
+    Q.nNewM.run(id, login, String(name || login).trim(), qq.rolle || "interact", hashPw(pass), jetzt(), u.m);
+    db.prepare("UPDATE nutzer SET pwneu=1 WHERE id=?").run(id);
+    const nd = { ...dd, [qq.id]: id }; Q.docSet.run(col, d.id, JSON.stringify(nd), jetzt(), u.id); try { melde(u.m, qq.col, d.id, nd); } catch (e) {}
+    return json(res, 200, { ok: true, login, pass, name, telefon: dd.telefon || "" });
+  }
+  if (p[0] === "zugang-vorschlag" && req.method === "GET") { if (!istOwner(u) && !u.master) return json(res, 403, { fehler: "Nur für den Vermieter." }); return json(res, 200, { login: loginVorschlag(url.searchParams.get("name") || ""), pass: startPasswort() }); }
   /* Personen aus übernommenen Daten, die noch keinen Zugang haben */
   if (p[0] === "ohnezugang" && req.method === "GET") {
     if (!istOwner(u)) return json(res, 403, { fehler: "Nur für den Inhaber." });
@@ -458,7 +482,7 @@ async function api(req, res, url) {
       // In der App angelegte Mieter/Handwerker haben noch keine userId → trotzdem anbieten, Zugang wird mit dem Datensatz verknüpft
       if (!id && qq.id !== "$id" && d.aktiv !== false && !d.auszug) id = "doc:" + qq.col + ":" + z.id;
       if (!id || typeof id !== "string" || schon.has(id) || Q.nGet.get(id)) continue;
-      schon.add(id); l.push({ id, name: d[qq.name || "name"] || d.userName || id, rolle: qq.rolle || "admin", art: qq.art || "" });
+      schon.add(id); l.push({ id, name: d[qq.name || "name"] || d.userName || id, rolle: qq.rolle || "admin", art: qq.art || "", telefon: d.telefon || "" });
     }
     return json(res, 200, l);
   }

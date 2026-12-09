@@ -152,6 +152,7 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
       document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") pruef(false); });
       setInterval(function () { if (document.visibilityState === "visible") pruef(false); }, 3 * 60000);
     })();
+    if (ich && ich.pwNeu && location.pathname.indexOf("/zugaenge") !== 0) { location.href = "/zugaenge?neu=1"; return; } // Start-Passwort → erst eigenes wählen
     if (ich && ich.rolle === "master") { // Master ohne gewählten Vermieter: direkt ins eigene Vermieter-Profil (Startprofil), sonst Übersicht
       if (ich.mandanten) { try { var r = await fetch("/api/mandant-wahl", { method: "POST", credentials: "same-origin", headers: { "x-wn": "1", "content-type": "application/json" }, body: JSON.stringify({ id: ich.stamm != null ? ich.stamm : "", stamm: ich.stamm != null }) }); if (r.ok) { location.reload(); return; } } catch (e) {} }
       location.href = "/zugaenge"; return; }
@@ -253,13 +254,40 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
         catch (x) { info.textContent = x.message || "Ging nicht"; b.textContent = "Senden"; } }
     });
   }
+  /* Zugangsdaten per WhatsApp schicken (Link zur App + Benutzername + Start-Passwort) */
+  function waNummer(t) { var d = String(t || "").replace(/[^0-9+]/g, ""); if (!d) return ""; if (d.indexOf("+") === 0) d = d.slice(1); else if (d.indexOf("00") === 0) d = d.slice(2); else if (d.indexOf("0") === 0) d = "49" + d.slice(1); return d; }
+  function waText(o) {
+    var app = (document.title || "die App").split(/[·|–-]/)[0].trim(), vn = String(o.name || "").split(" ")[0];
+    return "Hallo " + (vn || "") + ",\n\nhier ist dein Zugang zu " + app + ":\n👉 " + location.origin + "/\n\nBenutzername: " + o.login + "\nPasswort: " + o.pass +
+      "\n\nBeim ersten Anmelden wählst du ein eigenes Passwort.\nTipp: Link im Browser öffnen und im Menü „App installieren“ bzw. „Zum Startbildschirm“ tippen – dann hast du die App auf dem Handy.";
+  }
+  function whatsapp(o) { var n = waNummer(o.telefon); window.open("https://wa.me/" + n + "?text=" + encodeURIComponent(waText(o)), "_blank"); }
+  /* Fenster: Zugang ist angelegt → Daten zeigen + per WhatsApp schicken */
+  function zugangZeigen(o) {
+    var bg = document.createElement("div"), e = function (x) { return String(x == null ? "" : x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+    bg.style.cssText = "position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center";
+    bg.innerHTML = "<div style='all:initial;font:15px/1.45 system-ui,sans-serif;background:#161616;color:#eee;width:100%;max-width:560px;border-radius:22px 22px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));box-sizing:border-box'>" +
+      "<div style='font-weight:700;font-size:18px;margin-bottom:6px'>" + (o.schon ? "Hat schon einen Zugang" : "✓ Zugang angelegt") + "</div>" +
+      "<div style='color:#aaa;margin-bottom:12px'>" + e(o.name) + "</div>" +
+      "<div style='background:#0d0d0d;border:1px solid #333;border-radius:12px;padding:12px;font-family:ui-monospace,monospace'>Benutzername: <b>" + e(o.login) + "</b>" + (o.pass ? "<br>Passwort: <b>" + e(o.pass) + "</b>" : "<br><span style='color:#aaa'>Passwort: unter Zugänge → „Passwort“ neu setzen</span>") + "</div>" +
+      "<div style='font-size:13px;color:#aaa;margin-top:8px'>" + (o.pass ? "Beim ersten Anmelden muss ein eigenes Passwort gewählt werden." : "") + (o.telefon ? "" : " Keine Handynummer hinterlegt – WhatsApp fragt nach dem Kontakt.") + "</div>" +
+      "<div style='display:flex;gap:8px;justify-content:flex-end;margin-top:14px'><button data-a='zu' style='all:unset;cursor:pointer;padding:10px 14px;border-radius:999px;border:1px solid #444'>Schließen</button>" +
+      (o.pass ? "<button data-a='wa' style='all:unset;cursor:pointer;padding:10px 16px;border-radius:999px;background:#25D366;color:#062;font-weight:700'>Per WhatsApp schicken</button>" : "") + "</div></div>";
+    document.body.appendChild(bg);
+    bg.addEventListener("click", function (ev) { var b = ev.target.closest ? ev.target.closest("[data-a]") : null; if (ev.target === bg || (b && b.getAttribute("data-a") === "zu")) bg.remove(); if (b && b.getAttribute("data-a") === "wa") whatsapp(o); });
+  }
+  /* Mieter/Handwerker bekommt automatisch einen Zugang (z. B. nach Vertrags-Unterschrift) */
+  async function zugangAuto(col, id, still) {
+    var o = await api("zugang-auto", { method: "POST", body: JSON.stringify({ col: col, id: id }) });
+    if (!still) zugangZeigen(o); return o;
+  }
   async function idee(text) {
     if (!text) { wunsch("idee"); return true; }
     try { await api("ideen", { method: "POST", body: JSON.stringify({ text: String(text) }) }); try { alert("Danke! Deine Idee ist beim Master angekommen."); } catch (e) {} return true; }
     catch (e) { alert(e.message || "Ging nicht"); return false; }
   }
   window.JH = {
-    kontoPanel: kontoPanel, stimme: stimme, idee: idee, wunsch: wunsch, kiCheck: kiCheck,
+    kontoPanel: kontoPanel, stimme: stimme, idee: idee, wunsch: wunsch, kiCheck: kiCheck, whatsapp: whatsapp, zugangZeigen: zugangZeigen, zugangAuto: zugangAuto,
     ideeStill: function (t) { return api("ideen", { method: "POST", body: JSON.stringify({ text: String(t || "") }) }).then(function () { return true; }); },
     server: true,
     abmelden: async function () { try { await api("logout", { method: "POST" }); } catch (x) {} zurAnmeldung(); },

@@ -49,7 +49,7 @@ const STAND = (() => { let h = ""; try { h = require("node:child_process").execF
   const REPO = path.resolve(HIER, "..");
   if (process.env.WN_AUTO_UPDATE === "0" || !fs.existsSync(path.join(REPO, ".git"))) return;
   const { execFile } = require("node:child_process");
-  const git = (dir, args) => new Promise(r => execFile("git", ["-C", dir, ...args], { windowsHide: true, timeout: 180000 }, (e, out) => r(e ? null : String(out).trim())));
+  const git = (dir, args) => new Promise(r => execFile("git", ["-c", "safe.directory=*", "-C", dir, ...args], { windowsHide: true, timeout: 180000 }, (e, out) => r(e ? null : String(out).trim())));
   const neuer = async dir => { if ((await git(dir, ["fetch", "--quiet"])) === null) return false; const a = await git(dir, ["rev-parse", "HEAD"]), b = await git(dir, ["rev-parse", "@{u}"]); return !!(a && b && a !== b); };
   let laeuft = false;
   const pruefen = async () => {

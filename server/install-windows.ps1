@@ -125,12 +125,10 @@ foreach ($a in $Apps) {
 @(
   "@echo off",
   "echo Neue Version wird geholt ...",
-  "git -C C:\Joum\jh pull --ff-only",
-  "git -C C:\Joum\wn pull --ff-only",
+  "git -c safe.directory=* -C C:\Joum\jh pull --ff-only",
+  "git -c safe.directory=* -C C:\Joum\wn pull --ff-only",
   "echo Apps werden neu gestartet ...",
-  "schtasks /Run /TN Joum-jh >nul",
-  "schtasks /Run /TN Joum-wn >nul",
-  "schtasks /Run /TN Joum-live >nul",
+  "for %%T in (Joum-jh Joum-wn Joum-live) do (schtasks /End /TN %%T >nul 2>&1 & schtasks /Run /TN %%T >nul 2>&1)",
   "echo.",
   "echo Fertig aktualisiert. Dieses Fenster kann geschlossen werden.",
   "pause"

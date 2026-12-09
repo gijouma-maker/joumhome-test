@@ -355,7 +355,7 @@ input[type=range]{accent-color:var(--hi);width:100%}
 .hwb.done{background:var(--surface2);color:var(--ink);border-color:var(--hi)}
 .hwb.prob{background:var(--hi);color:var(--hi-ink);border-color:var(--hi);box-shadow:0 0 0 3px color-mix(in srgb,var(--hi) 35%,transparent);animation:hwp 1.6s ease-in-out infinite}
 @keyframes hwp{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--hi) 8%,transparent)}}
-.tzu{border:0;background:none;color:var(--muted,#888);font-size:18px;width:34px;height:34px;border-radius:50%;cursor:pointer;flex:none}.tzu:hover{background:rgba(127,127,127,.15)}.mehrg{padding:0;overflow:hidden}.mehr-row{display:flex;width:100%;align-items:center;gap:10px;padding:13px 16px;background:none;border:0;border-top:1px solid var(--line,rgba(255,255,255,.08));color:inherit;text-align:start;font:inherit;cursor:pointer}.mehr-row:first-child{border-top:0}.mehrg .vrow{border:0;border-radius:0;margin:0;border-top:1px solid var(--line,rgba(255,255,255,.08));background:none}.mehrg .vrow:first-child{border-top:0}.mehr-row span:first-child{flex:1;display:flex;flex-direction:column;gap:2px}.mehr-row small{opacity:.65;font-size:12.5px}.mehr-row .chev{opacity:.5;font-size:20px}
+.tzu{border:0;background:none;color:var(--muted,#888);font-size:18px;width:34px;height:34px;border-radius:50%;cursor:pointer;flex:none}.tzu:hover{background:rgba(127,127,127,.15)}.hzbar{display:flex;gap:6px;margin-top:8px;border-top:1px solid var(--line,rgba(255,255,255,.08));padding-top:8px}.hzbar button{flex:1;background:none;border:0;color:var(--muted,#999);font:inherit;font-size:12.5px;padding:6px 0;border-radius:10px;cursor:pointer}.hzbar button:hover{background:rgba(127,127,127,.14);color:var(--ink)}.mehrg{padding:0;overflow:hidden}.mehr-row{display:flex;width:100%;align-items:center;gap:10px;padding:13px 16px;background:none;border:0;border-top:1px solid var(--line,rgba(255,255,255,.08));color:inherit;text-align:start;font:inherit;cursor:pointer}.mehr-row:first-child{border-top:0}.mehrg .vrow{border:0;border-radius:0;margin:0;border-top:1px solid var(--line,rgba(255,255,255,.08));background:none}.mehrg .vrow:first-child{border-top:0}.mehr-row span:first-child{flex:1;display:flex;flex-direction:column;gap:2px}.mehr-row small{opacity:.65;font-size:12.5px}.mehr-row .chev{opacity:.5;font-size:20px}
 nav.tabs .in.six button{font-size:9.5px;letter-spacing:-.01em}
 nav.tabs .in.six button svg{width:20px;height:20px}
 nav.tabs button svg.dual{width:38px!important;height:20px}
@@ -3552,6 +3552,10 @@ function vStartMa(){
   <section class="list"><div class="sec-title"><h2>Offene Tickets</h2><span>${tk.length}</span></div>${tk.length?tk.map(t=>tItem(t.col,t.d)).join(""):emptyBox("Keine offenen Tickets.")}</section>
   <section class="list"><div class="sec-title"><h2>Kehrwoche ${esc(fmtYm(ym))}</h2></div>${kw.length?kw.map(({o,r})=>`<div class="item"><div class="head"><div><b>${esc(o.name)}</b><div class="meta">${esc(wohnLabel(kwWho(r)))} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"warn"}">${r.erledigt?"Erledigt":"Offen"}</span></div><div class="row"><button class="btn sm" data-act="kwDone" data-id="${esc(r.id)}">${r.erledigt?"Doch nicht erledigt":"Erledigt"}</button></div></div>`).join(""):emptyBox("Kein Plan für diesen Monat.")}</section>`;
 }
+/* Heute-Liste wie bei Apple: Wartet · Verschieben · Erledigt (je Gerät + gemeinsam gespeichert) */
+const hzKey=x=>{ let h=0; const t=String(x.t)+"|"+String(x.s); for(let i=0;i<t.length;i++) h=(h*31+t.charCodeAt(i))|0; return "h"+(h>>>0).toString(36); };
+function hzState(){ if(!st.hz){ st.hz={}; try{ st.hz=JSON.parse(localStorage.getItem("jh_heute")||"{}"); }catch(e){} try{ st.db&&st.db.doc("config/heute").get().then(d=>{ if(d.exists){ st.hz={...d.data(),...st.hz}; render(); } }).catch(()=>{}); }catch(e){} } const T=today(), alt=new Date(Date.now()-60*864e5).toISOString().slice(0,10); for(const k in st.hz){ const z=st.hz[k]; if((z.s==="done"&&z.t<alt)||(z.s==="bis"&&z.d<T)) delete st.hz[k]; } return st.hz; }
+async function hzSet(k,z){ hzState(); if(z) st.hz[k]=z; else delete st.hz[k]; try{ localStorage.setItem("jh_heute",JSON.stringify(st.hz)); }catch(e){} render(); try{ await st.db.doc("config/heute").set(st.hz); }catch(e){} }
 function vStart(){
   if(!isAdmin()) return vStartMa();
   const ym=curYm(), y=st.year;
@@ -3582,8 +3586,11 @@ function vStart(){
   
   <div><div class="small">${esc(fmtDate(today()))} · ${esc(ROLE_LABEL[st.role])}</div><h1 style="font-size:28px">${esc(gruss)}${vn?", "+esc(vn):""}</h1></div>
 
-  <section class="list"><div class="sec-title"><h2>Heute zu tun</h2><span>${att.length}</span></div>
-  ${att.length?att.map(x=>`<div class="item s-${x.c}"><div class="head"><div><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div></div><div class="row">${x.a}</div></div>`).join(""):emptyBox("Alles erledigt. Neues legst du oben mit + an.")}
+  ${(()=>{ const H=hzState(), T=today(), sh=[], wt=[]; att.forEach(x=>{ x.k=hzKey(x); const z=H[x.k]; if(!z) sh.push(x); else if(z.s==="warte") wt.push(x); else if(z.s==="bis"&&z.d<=T) sh.push(x); });
+  const it=x=>`<div class="item s-${x.c}"><div class="head"><div><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div></div><div class="row">${x.a}</div><div class="hzbar"><button data-act="hz" data-k="${esc(x.k)}" data-v="warte">Wartet</button><button data-act="hz" data-k="${esc(x.k)}" data-v="bis">Verschieben</button><button data-act="hz" data-k="${esc(x.k)}" data-v="done">✓ Erledigt</button></div></div>`;
+  return `<section class="list"><div class="sec-title"><h2>Heute zu tun</h2><span>${sh.length}</span></div>
+  ${sh.length?sh.map(it).join(""):emptyBox("Alles erledigt. Neues legst du oben mit + an.")}
+  ${wt.length?`<button class="btn ghost" style="width:100%" data-act="hzWarte">${st.hzW?"▴":"▾"} Wartet (${wt.length})</button>${st.hzW?wt.map(x=>`<div class="item ehem"><div class="head" style="align-items:center"><div style="flex:1"><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div><button class="btn sm" data-act="hz" data-k="${esc(x.k)}" data-v="zurueck">Zurückholen</button></div></div>`).join(""):""}`:""}`; })()}
   </section>
   ${bewertungBlock()}
   
@@ -3987,6 +3994,12 @@ const ACT={
   mehrGo:d=>{ const f=MEHR[+d.g]?.[1]?.[+d.i]; if(f){ closeSheet(); f[2](); } },
   plusGo:d=>{ const f=(window.__plusItems||[])[+d.i]; if(f){ closeSheet(); setTimeout(f[2],60); } },
   osubMehr:()=>{ st.osubMehr=!st.osubMehr; render(); },
+  hzWarte:()=>{ st.hzW=!st.hzW; render(); },
+  hz:d=>{ const k=d.k, add=n=>{ const x=new Date(); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); };
+    if(d.v==="done"){ hzSet(k,{s:"done",t:today()}); toast("Erledigt – ausgeblendet"); }
+    else if(d.v==="warte"){ hzSet(k,{s:"warte",t:today()}); toast("Unter „Wartet“ abgelegt"); }
+    else if(d.v==="zurueck") hzSet(k,null);
+    else plusSheet([["Morgen","",()=>hzSet(k,{s:"bis",d:add(1)})],["In 3 Tagen","",()=>hzSet(k,{s:"bis",d:add(3)})],["Nächste Woche","",()=>hzSet(k,{s:"bis",d:add(7)})],["Nächsten Monat","",()=>hzSet(k,{s:"bis",d:add(30)})]],"Verschieben auf …"); },
   vScanStatt:d=>{ closeSheet(); setTimeout(()=>scanVertrag(d.w||null),80); },
   zeigVerk:()=>{ st.zeigVerk=!st.zeigVerk; render(); },
   objWeg:d=>{ const o=st.data.objekte[d.id]; if(!o) return; const ws=list("wohnungen").filter(w=>w.objektId===o.id), ms=list("mieter").filter(m=>ws.some(w=>w.id===m.wohnungId)), as=list("ausgaben").filter(a=>a.objektId===o.id);

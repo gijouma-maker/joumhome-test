@@ -840,7 +840,7 @@ async function logT(col,id,text,extra={}){
 /* ---------- Formulare (Schema) ---------- */
 const SCH = {
   objekte:{t:"Objekt", f:[
-    {k:"name",l:"Bezeichnung",t:"text",req:1,full:1},{k:"adresse",l:"Adresse",t:"text",full:1},
+    {k:"verkauft",l:"Verkauft / entfernt am (blendet das Haus aus, Zahlen bleiben für die Steuer)",t:"date",full:1},{k:"name",l:"Bezeichnung",t:"text",req:1,full:1},{k:"adresse",l:"Adresse",t:"text",full:1},
     {k:"garten",l:"Gemeinschaftsgarten vorhanden",t:"bool",full:1},{k:"mietspiegel",l:"Ortsübliche Vergleichsmiete €/m² (Mietspiegel)",t:"number"},{k:"mietspiegelQuelle",l:"Quelle (z. B. Mietspiegel Bad Salzuflen 2026, Feld B3)",t:"text"},{k:"kappung15",l:"Gebiet mit abgesenkter Kappungsgrenze (15 %)",t:"bool",full:1},{k:"notiz",l:"Notizen",t:"textarea",full:1}]},
   wohnungen:{t:"Wohnung", f:[
     {k:"objektId",l:"Objekt",t:"objekt",req:1},{k:"lage",l:"Lage (z. B. EG links)",t:"text"},
@@ -849,7 +849,7 @@ const SCH = {
     {k:"nk",l:"NK-Vorauszahlung €",t:"number"},{k:"extra",l:"Sonstiges € (z. B. Parkplatz)",t:"number"},
     {k:"notiz",l:"Notizen",t:"textarea",full:1}], def:()=>({status:"Vermietet"})},
   mieter:{t:"Mieter", f:[
-    {k:"name",l:"Name",t:"text",req:1,full:1},{k:"wohnungId",l:"Wohnung",t:"wohnung",req:1,full:1},
+    {k:"name",l:"Name",t:"text",req:1,full:1},{k:"mitmieter",l:"Mitmieter (2. Person im Vertrag)",t:"text",full:1},{k:"wohnungId",l:"Wohnung",t:"wohnung",req:1,full:1},
     {k:"telefon",l:"Telefon (WhatsApp)",t:"tel"},{k:"sprache",l:"Sprache des Mieters",t:"selectkv",o:LANGS},{k:"email",l:"E-Mail",t:"email"},
     {k:"beginn",l:"Mietbeginn",t:"date"},{k:"personen",l:"Personen",t:"number"},
     {k:"mietart",l:"Mietart",t:"select",o:["Standard","Index","Staffel"]},{k:"letzteErhoehung",l:"Letzte Mieterhöhung am",t:"date"},{k:"vpiBasis",l:"Index-Stand bei letzter Anpassung (nur Indexmiete)",t:"number"},{k:"auszug",l:"Auszug am (falls bekannt)",t:"date"},
@@ -3035,6 +3035,7 @@ function openForm(col,id,prefill={},pending={},ai=null,hidden={}){
   F={col,id,vals,pending:{...pending},dirty:new Set(),fields:s.f,hidden};
   const h=`<div class="spread"><h2>${id?esc(s.t)+" bearbeiten":esc(s.t)+" anlegen"}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
     ${ai?`<div class="ai" id="aiBox"><span class="spin"></span><span id="aiTxt">${esc(ai)}</span></div>`:""}
+    ${col==="mieter"&&!id&&!ai?`<button class="btn pri" style="width:100%;margin:4px 0 10px;white-space:normal;height:auto;padding:12px" data-act="vScanStatt" data-w="${esc(vals.wohnungId||"")}">📄 Vertrag scannen statt abtippen</button>`:""}
     <div class="fields">${s.f.map(f=>fieldHtml(f,vals[f.k])).join("")}</div>
     <div class="row end">${id?`<button class="btn danger" data-act="del">Löschen</button>`:""}<button class="btn" data-act="close">Abbrechen</button><button class="btn pri" data-act="save">Speichern</button></div>`;
   openSheet(h);
@@ -3101,6 +3102,7 @@ async function saveForm(){
     await st.db.collection(form.col).doc(id).set(data);
     window.__jhLast={col:form.col,id,neu:!form.id,nr:data.nr||null,t:Date.now()};
     if(form.col==="ausgaben"&&form.ki&&typeof lernMerken==="function") lernMerken(form.ki,data).catch(()=>{});
+    if(form.col==="mieter"&&form.vki) vertragLernen(form.vki,data).catch(()=>{});
     if(typeof form.afterSave==="function"){ try{ await form.afterSave(id,data); }catch(err){ console.warn("afterSave",err); } }
     closeSheet(); toast(!form.id&&TCOLS.includes(form.col)?`Ticket #${data.nr} eröffnet`:"Gespeichert");
     if(form.col==="ausgaben"&&KAUF_RENO_KAT.includes(data.kategorie)&&data.objektId) setTimeout(()=>{ const g=grenze15(data.objektId); if(g&&g.aktiv&&g.r>=0.8) toast(g.r>1?`Achtung: 15-%-Grenze überschritten (${eur(g.netto)} von ${eur(g.lim)})`:`Achtung: 15-%-Grenze zu ${Math.round(g.r*100)} % erreicht – noch ${eur(Math.max(0,g.rest))} netto bis ${fmtDate(g.ende)}`); },2800);
@@ -3404,21 +3406,40 @@ function belegOrtVorschlag(form,v){ try{
   toast("Zugeordnet: "+objName(fr.objektId)+(fr.wohnungId?" · "+(wohn(fr.wohnungId)?.lage||""):"")+" – wie beim letzten Einkauf bei "+(v.haendler||"diesem Händler")+". Bitte prüfen.");
 }catch(e){} }
 /* Vertrag scannen */
+/* Lern-Speicher für Verträge: Korrekturen des Vermieters werden gemerkt und beim nächsten Vertrag mitgegeben */
+let VLERN=null;
+async function vLernLaden(){ if(VLERN) return VLERN; try{ const d=await st.db.doc("config/lernvertrag").get(); VLERN=d.exists?d.data():{k:[]}; }catch(e){ VLERN={k:[]}; } return VLERN; }
+function vLernTxt(){ const k=(VLERN?.k||[]).slice(-8); if(!k.length) return ""; return "\nFrühere Korrekturen des Vermieters bei solchen Verträgen – daraus lernen:\n"+k.map(x=>`- ${x.feld}: KI las "${x.ki}", richtig war "${x.ok}"`).join("\n"); }
+async function vertragLernen(roh,data){ await vLernLaden(); const w=wohn(data.wohnungId); const ok={name:data.name,mitmieter:data.mitmieter||"",beginn:data.beginn||"",kalt:data.kalt??"",kaution:data.kaution??"",personen:data.personen??"",lage:w?.lage||""};
+  const neu=[]; for(const f of Object.keys(ok)){ const a=String(roh[f==="mitmieter"?"name2":f]??"").trim(), b=String(ok[f]??"").trim(); if(b&&a.toLowerCase()!==b.toLowerCase()&&!(f==="lage"&&lageNorm(a)===lageNorm(b))&&!(/^(kalt|kaution|personen)$/.test(f)&&Number(a)===Number(b))) neu.push({feld:f,ki:a||"(nichts)",ok:b,t:today()}); }
+  VLERN.n=(VLERN.n||0)+1; if(neu.length) VLERN.k=(VLERN.k||[]).concat(neu).slice(-40); await st.db.doc("config/lernvertrag").set(VLERN); if(neu.length) toast(`Gelernt: ${neu.length} Korrektur${neu.length>1?"en":""} für den nächsten Vertrag`); }
+const lageNorm=x=>String(x||"").toLowerCase().replace(/erdgeschoss|parterre/g,"eg").replace(/obergeschoss|etage|stock/g,"og").replace(/dachgeschoss/g,"dg").replace(/souterrain|untergeschoss/g,"ug").replace(/erste[sr]?/g,"1").replace(/zweite[sr]?/g,"2").replace(/dritte[sr]?/g,"3").replace(/[^a-z0-9]/g,"");
+function vertragWohnung(v){ const ws=list("wohnungen").filter(w=>inMyObj(w.objektId)&&!st.data.objekte[w.objektId]?.verkauft); if(!ws.length) return null;
+  const adr=vNorm(v.adresse), lg=lageNorm(v.lage);
+  const sc=w=>{ const o=st.data.objekte[w.objektId]||{}; const t=vNorm([o.adresse,o.name].join(" ")); let x=adr.filter(a=>t.includes(a)).length; const wl=lageNorm(w.lage); if(lg&&wl&&(wl===lg||wl.includes(lg)||lg.includes(wl))) x+=3; if(!mieterOf(w.id)) x+=0.5; return x; };
+  const b=ws.map(w=>({w,s:sc(w)})).sort((a,b)=>b.s-a.s)[0]; return b&&b.s>=3?b.w:null; }
 async function scanVertrag(wid,vorher){
-  const files=vorher||await scanPages({multi:true,title:"Vertrag scannen",tip:"Jede Seite einzeln fotografieren. Danach auf „Fertig“ – daraus wird ein PDF, Claude liest die Mieterdaten aus."}); if(!files.length) return;
+  const files=vorher||await scanPages({multi:true,title:"Vertrag scannen",tip:"Jede Seite einzeln fotografieren, Screenshots oder ein PDF wählen. Wichtig ist die erste Seite mit Namen, Wohnung und Miete. Seite gerade halten, ganzes Blatt im Bild."}); if(!files.length) return;
   toast("Seiten werden vorbereitet …");
   const imgs=await Promise.all(files.map(f=>compress(f)));
   const pdf=await imagesToPdf(imgs);
-  const form=openForm("mieter",null,wid?{wohnungId:wid}:{},{vertragAsset:pdf},`KI liest den Mietvertrag (${imgs.length} Seite${imgs.length>1?"n":""}) …`);
-  const r=await aiJson(`Die Fotos zeigen die Seiten eines deutschen Wohnungs-Mietvertrags. Lies die Daten des Mieters aus.
+  const form=openForm("mieter",null,wid?{wohnungId:wid}:{},{vertragAsset:pdf},`KI liest den Mietvertrag (${imgs.length} Seite${imgs.length>1?"n":""}) … das kann auf dem eigenen Server 1–3 Minuten dauern.`);
+  await vLernLaden();
+  const kiImgs=await Promise.all(imgs.slice(0,3).map(b=>window.bonAufbereiten?window.bonAufbereiten(b):b));
+  const r=await aiJson(`Die Fotos zeigen die ersten Seiten eines deutschen Wohnungs-Mietvertrags (Formular, teils handschriftlich ausgefüllt; ein Foto kann auf dem Kopf stehen oder schief sein – dann trotzdem lesen).
+Lies die Vertragsdaten aus. Es kann ZWEI Mieter geben (z. B. Paar) – dann beide nennen. Beträge als Zahl ohne €-Zeichen, Komma als Dezimaltrenner beachten. Datum als YYYY-MM-DD.${vLernTxt()}
 Antworte nur mit einem JSON-Objekt:
-{"vermieter":"Name des Vermieters laut Vertrag (Person oder Firma) oder null","name":"Vor- und Nachname des (Haupt-)Mieters","telefon":"oder null","email":"oder null","beginn":"Mietbeginn YYYY-MM-DD oder null","kalt":Kaltmiete als Zahl oder null,"nk":Nebenkosten-Vorauszahlung als Zahl oder null,"kaution":Zahl oder null,"personen":Zahl oder null,"lage":"Lage der Wohnung im Haus oder null","adresse":"Adresse der Mietwohnung oder null"}`,imgs);
-  if(r.err){ aiDone(form,r.err,false); return; }
+{"vermieter":"Name des Vermieters oder null","name":"Vor- und Nachname des ersten Mieters","name2":"Vor- und Nachname des zweiten Mieters oder null","telefon":"oder null","email":"oder null","beginn":"Mietbeginn YYYY-MM-DD oder null","kalt":Kaltmiete oder null,"nk":Betriebskosten-Vorauszahlung oder null,"heiz":Heizkosten-Vorauszahlung oder null,"stellplatz":Stellplatz-Miete oder null,"kaution":Zahl oder null,"personen":Zahl oder null,"lage":"Lage der Wohnung im Haus, z. B. 1. OG links, oder null","adresse":"Straße Hausnummer, PLZ Ort der Mietwohnung oder null"}`,kiImgs);
+  if(r.err){ aiDone(form,r.err+" Tipp: nur die erste Seite gerade und hell fotografieren, dann noch einmal.",false); return; }
   const v=r.v||{};
   if(!vorher&&await vertragVermieterPruefen(v.vermieter,files)) return;
-  const n=fillForm(form,{name:v.name,telefon:v.telefon,email:v.email,beginn:v.beginn,kalt:num(v.kalt),kaution:num(v.kaution),personen:num(v.personen)});
-  const extra=[v.adresse,v.lage].filter(Boolean).join(", "); const nk=num(v.nk);
-  aiDone(form,n?`Vertrag ausgelesen${extra?" ("+extra+")":""}${nk!=null?", NK "+eur(nk):""} – bitte Wohnung wählen und prüfen.`:"Nichts erkannt – bitte selbst ausfüllen.",!!n);
+  if(form!==F) return; F.vki=v;
+  const w=!wid&&vertragWohnung(v);
+  const nk=(num(v.nk)||0)+(num(v.heiz)||0);
+  const notiz=[v.stellplatz?`Stellplatz ${eur(num(v.stellplatz))}`:"",nk?`Vorauszahlung NK+Heizung ${eur(nk)}`:""].filter(Boolean).join(" · ");
+  const n=fillForm(form,{name:v.name,mitmieter:v.name2,telefon:v.telefon,email:v.email,beginn:v.beginn,kalt:num(v.kalt),kaution:num(v.kaution),personen:num(v.personen),...(w?{wohnungId:w.id}:{}),...(notiz?{notiz}:{})});
+  const extra=[v.adresse,v.lage].filter(Boolean).join(", ");
+  aiDone(form,n?`Vertrag ausgelesen${extra?" ("+extra+")":""}${v.name2?` · 2 Mieter`:""}${w?` · Wohnung erkannt: ${w.lage||w.id}`:" – bitte Wohnung wählen"}. Kurz prüfen und Speichern – deine Korrekturen merkt sich die KI.`:"Nichts erkannt – bitte selbst ausfüllen. Tipp: erste Seite gerade und hell fotografieren.",!!n);
 }
 /* Vermieter im Vertrag erkennen: Master landet automatisch beim richtigen Vermieter-Profil */
 const vNorm=x=>String(x||"").toLowerCase().replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue").replace(/ß/g,"ss").replace(/[^a-z ]/g," ").split(/\s+/).filter(w=>w.length>2);
@@ -3439,7 +3460,7 @@ async function vertragVermieterPruefen(name,files){
     await fetch("/api/mandant-wahl",{method:"POST",headers:{"x-wn":"1","content-type":"application/json"},body:JSON.stringify({id:best.m.id,stamm:false})});
     setTimeout(()=>location.reload(),900); return true; }catch(e){ return false; }
 }
-async function vertragWeiter(){ try{ if(localStorage.getItem("joum_weiter")!=="vertrag") return; localStorage.removeItem("joum_weiter"); const f=await stashGet("vertrag"); await stashSet("vertrag",null); if(f&&f.length) scanVertrag(null,f); }catch(e){} }
+async function vertragWeiter(){ try{ if(/[?&]aktion=vertrag\b/.test(location.search)){ history.replaceState(null,"",location.pathname); setTimeout(()=>scanVertrag(null),600); return; } if(localStorage.getItem("joum_weiter")!=="vertrag") return; localStorage.removeItem("joum_weiter"); const f=await stashGet("vertrag"); await stashSet("vertrag",null); if(f&&f.length) scanVertrag(null,f); }catch(e){} }
 /* Zähler */
 async function scanZaehler(kat,pre={}){
   if(!kat){ openSheet(`<div class="spread"><h2>Welcher Zähler?</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="ztiles">${Object.keys(ZKAT).map(k=>`<button class="quick-k" data-act="scanZaehler" data-k="${k}">${ZKAT[k].ic}<b>${k}</b><span>${ZKAT[k].arten.join(", ")}</span></button>`).join("")}</div>`); return; }
@@ -3564,7 +3585,7 @@ function vStart(){
   try{ if(typeof extraAttention==="function") extraAttention(att); }catch(e){ console.warn(e); }
   try{ if(typeof vtAttention==="function") vtAttention(att); }catch(e){ console.warn(e); }
   { const fa=finAtt(y).filter(x=>x.c==="bad"); if(fa.length) att.push({c:"bad",t:fa[0].t,s:fa[0].s,a:`<button class="btn sm" data-act="go" data-tab="geld" data-sub="hub">Finanzen öffnen</button>`}); }
-  list("wohnungen").filter(w=>inMyObj(w.objektId)&&!mieterOf(w.id)).forEach(w=>{ const i=insOf(w.id); att.push({c:"neutral",t:`Wohnung frei: ${w.lage||w.id}`,s:`${st.data.objekte[w.objektId]?.name||""}${i&&i.status!=="Vermietet"?` · Neuvermietung: ${i.status}`:""}`,a:`<button class="btn sm pri" data-act="einziehen" data-w="${esc(w.id)}">Mieter einziehen</button>`}); });
+  list("wohnungen").filter(w=>inMyObj(w.objektId)&&!st.data.objekte[w.objektId]?.verkauft&&!mieterOf(w.id)).forEach(w=>{ const i=insOf(w.id); att.push({c:"neutral",t:`Wohnung frei: ${w.lage||w.id}`,s:`${st.data.objekte[w.objektId]?.name||""}${i&&i.status!=="Vermietet"?` · Neuvermietung: ${i.status}`:""}`,a:`<button class="btn sm pri" data-act="einziehen" data-w="${esc(w.id)}">Mieter einziehen</button>`}); });
   const noTel=ms.filter(m=>!m.telefon).length;
   if(noTel) att.push({c:"neutral",t:`${noTel} Mieter ohne Telefonnummer`,s:"Ohne Nummer funktionieren die WhatsApp-Knöpfe nicht.",a:`<button class="btn sm" data-act="go" data-tab="haeuser" data-sub="mieter">Mieter öffnen</button>`});
   const kw=list("objekte").map(o=>{ const r=kwEntries(o.id).find(r=>r.monat===ym); return r?{o,r}:null; }).filter(Boolean);
@@ -3609,9 +3630,9 @@ function vHaeuser(){
     <div class="filters"><input type="search" id="qMieter" placeholder="Mieter suchen" value="${esc(st.q)}" aria-label="Mieter suchen" style="flex:1"></div>
     <div class="card">${ms.length?ms.map((m,i)=>`${m.aktiv===false&&(i===0||ms[i-1].aktiv!==false)?`<div class="small" style="margin:14px 0 6px;font-weight:600">Ehemalige Mieter</div>`:""}<div class="${m.aktiv===false?"ehem":""}">${mieterCard(m)}<div class="small" style="margin:-6px 0 4px">${esc(wohnFull(m.wohnungId))}${m.aktiv===false&&m.auszug?` · ausgezogen ${esc(fmtDate(m.auszug))}`:""}</div></div>`).join(""):`<div class="small">Keine Mieter gefunden.</div>`}</div>`;
   }
-  const os=list("objekte").sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}));
+  const alle=list("objekte").sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true})), os=alle.filter(o=>!o.verkauft), vk=alle.filter(o=>o.verkauft);
   return `
-  <div class="spread"><h2>${os.length} Objekte</h2><button class="btn pri" data-act="new" data-col="objekte">Objekt anlegen</button></div>
+  <div class="spread"><h2>${os.length} ${os.length===1?"Objekt":"Objekte"}</h2><button class="btn pri" data-act="new" data-col="objekte">+ Objekt</button></div>
   <div class="list">${os.length?os.map(o=>{
     const ws=list("wohnungen").filter(w=>w.objektId===o.id), verm=ws.filter(w=>mieterOf(w.id)).length;
     const ausg=list("ausgaben").filter(a=>a.objektId===o.id && String(a.datum||"").startsWith(st.year)).reduce((s,a)=>s+(Number(a.betrag)||0),0);
@@ -3619,7 +3640,8 @@ function vHaeuser(){
     const cov=coverOf(o.id), ot=objTickets(o.id).filter(t=>t.s!=="Erledigt").length;
     const open=st.objOpen===o.id;
     return `<div class="card tap objcard${open?" open":""}${cov?" hero img":""}" data-act="objToggle" data-id="${esc(o.id)}" role="button" tabindex="0" aria-expanded="${open}"${cov?` style="background-image:url('${esc(cov)}')"`:""}><div class="spread"><div><h2>${esc(o.name||o.id)}</h2><div class="small">${esc(o.adresse||"Adresse fehlt")}</div></div><span class="pill neutral">${esc(o.id)}</span></div>
-    <div class="row" style="margin-top:10px"><button class="pill pbtn ${ws.length&&verm===ws.length?"ok":"neutral"}" data-act="objInfo" data-id="${esc(o.id)}" data-k="mieter">${verm}/${ws.length} vermietet ›</button>${ot?`<button class="pill pbtn bad" data-act="objInfo" data-id="${esc(o.id)}" data-k="tickets">${ot} ${ot===1?"Ticket":"Tickets"} offen ›</button>`:""}${o.garten?`<button class="pill pbtn" data-act="objInfo" data-id="${esc(o.id)}" data-k="garten">Garten ›</button>`:""}${(()=>{ const c=cashflow(o.id); return c.kosten||c.soll?`<span class="pill ${c.plus<0?"bad":"neutral"}">${c.plus>=0?"+":"−"}${eur(Math.abs(c.plus))}/Monat</span>`:""; })()}<span class="small num">Soll ${eur(miete)}/Monat · Ausgaben ${st.year}: ${eur(ausg)}</span><span class="chev-o">${open?"▴":"▾"}</span></div></div>${open?objUebersicht(o):""}`;}).join(""):emptyBox("Noch keine Objekte.")}</div>`;
+    <div class="row" style="margin-top:10px"><button class="pill pbtn ${ws.length&&verm===ws.length?"ok":"neutral"}" data-act="objInfo" data-id="${esc(o.id)}" data-k="mieter">${verm}/${ws.length} vermietet ›</button>${ot?`<button class="pill pbtn bad" data-act="objInfo" data-id="${esc(o.id)}" data-k="tickets">${ot} ${ot===1?"Ticket":"Tickets"} offen ›</button>`:""}${o.garten?`<button class="pill pbtn" data-act="objInfo" data-id="${esc(o.id)}" data-k="garten">Garten ›</button>`:""}${(()=>{ const c=cashflow(o.id); return c.kosten||c.soll?`<span class="pill ${c.plus<0?"bad":"neutral"}">${c.plus>=0?"+":"−"}${eur(Math.abs(c.plus))}/Monat</span>`:""; })()}<span class="small num">Soll ${eur(miete)}/Monat · Ausgaben ${st.year}: ${eur(ausg)}</span><span class="chev-o">${open?"▴":"▾"}</span></div></div>${open?objUebersicht(o):""}`;}).join(""):emptyBox("Noch keine Objekte.")}</div>
+  ${vk.length?`<button class="btn ghost" style="width:100%;margin-top:10px" data-act="zeigVerk">${st.zeigVerk?"▴":"▾"} Verkaufte / ausgeblendete Objekte (${vk.length})</button>${st.zeigVerk?`<div class="list">${vk.map(o=>`<div class="item ehem"><div class="head" style="align-items:center"><div style="flex:1"><b>${esc(o.name||o.id)}</b><div class="meta">${esc(o.adresse||"")} · verkauft ${esc(fmtDate(o.verkauft))}</div></div><button class="btn sm" data-act="objZurueck" data-id="${esc(o.id)}">Wieder einblenden</button></div></div>`).join("")}</div>`:""}`:""}`;
 }
 function coverOf(oid){ const f=list("medien").filter(x=>x.objektId===oid&&x.typ==="foto").sort((a,b)=>(a.cover?-1:0)-(b.cover?-1:0)||String(a.datum).localeCompare(String(b.datum)))[0]; return f?assetUrl(f.asset):""; }
 function objTickets(oid){ return tickets().filter(t=>wohn(t.d.wohnungId)?.objektId===oid); }
@@ -3687,7 +3709,7 @@ function vObjekt(oid){
   const verm=ws.filter(w=>mieterOf(w.id)).length, soll=ws.reduce((x,w)=>x+sollOf(w.id),0);
   return `<button class="back" data-act="backObj">‹ Alle Objekte</button>
   <div class="hero${cov?" img":""}"${cov?` style="background-image:url('${esc(cov)}')"`:""}>
-    <div class="spread"><span class="row" style="gap:6px"><span class="pill neutral" style="background:rgba(12,16,15,.6)">${esc(o.id)}</span>${o.garten?`<button class="pill pbtn" data-act="objInfo" data-id="${esc(oid)}" data-k="garten">Garten ›</button>`:""}</span><span class="row" style="gap:6px"><button class="btn sm" data-act="finHaus" data-o="${esc(oid)}">Finanzen</button><button class="btn sm" data-act="edit" data-col="objekte" data-id="${esc(oid)}">Bearbeiten</button></span></div>
+    <div class="spread"><span class="row" style="gap:6px"><span class="pill neutral" style="background:rgba(12,16,15,.6)">${esc(o.id)}</span>${o.garten?`<button class="pill pbtn" data-act="objInfo" data-id="${esc(oid)}" data-k="garten">Garten ›</button>`:""}</span><span class="row" style="gap:6px"><button class="btn sm" data-act="finHaus" data-o="${esc(oid)}">Finanzen</button><button class="btn sm" data-act="edit" data-col="objekte" data-id="${esc(oid)}">Bearbeiten</button><button class="btn sm ghost" data-act="objWeg" data-id="${esc(oid)}">Entfernen</button></span></div>
     <div class="big">${esc(o.name)}</div><div class="small">${esc(o.adresse||"Adresse fehlt")}</div>
     <div class="stats"><div class="tap" data-act="objInfo" data-id="${esc(oid)}" data-k="mieter" role="button" tabindex="0" style="cursor:pointer"><b>${verm}/${ws.length}</b><span>vermietet ›</span></div><div><b class="num">${eur(soll)}</b><span>Soll pro Monat</span></div><div class="tap" data-act="objInfo" data-id="${esc(oid)}" data-k="tickets" role="button" tabindex="0" style="cursor:pointer"><b style="color:${open?"var(--bad)":"var(--ink)"}">${open}</b><span>offene Tickets ›</span></div><div class="tap" data-act="objInfo" data-id="${esc(oid)}" data-k="mieter" role="button" tabindex="0" style="cursor:pointer"><b>${ms.filter(m=>m.aktiv!==false).length}</b><span>Mieter ›</span></div></div>
   </div>
@@ -3977,12 +3999,18 @@ const ACT={
   mehrGo:d=>{ const f=MEHR[+d.g]?.[1]?.[+d.i]; if(f){ closeSheet(); f[2](); } },
   plusGo:d=>{ const f=(window.__plusItems||[])[+d.i]; if(f){ closeSheet(); setTimeout(f[2],60); } },
   osubMehr:()=>{ st.osubMehr=!st.osubMehr; render(); },
+  vScanStatt:d=>{ closeSheet(); setTimeout(()=>scanVertrag(d.w||null),80); },
+  zeigVerk:()=>{ st.zeigVerk=!st.zeigVerk; render(); },
+  objWeg:d=>{ const o=st.data.objekte[d.id]; if(!o) return; const ws=list("wohnungen").filter(w=>w.objektId===o.id), ms=list("mieter").filter(m=>ws.some(w=>w.id===m.wohnungId)), as=list("ausgaben").filter(a=>a.objektId===o.id);
+    plusSheet([["Verkauft – ausblenden",`Haus verschwindet aus der Liste. Belege, Mieten und Steuer bleiben erhalten (wichtig fürs Finanzamt).`,async()=>{ const dt=prompt("Verkauft am (TT.MM.JJJJ):",fmtDate(today())); if(dt===null) return; await st.db.collection("objekte").doc(o.id).set({...o,verkauft:parseDE(dt)||today()}); st.objekt=null; render(); toast(`${o.name||o.id} ausgeblendet`); }],
+      ["Endgültig löschen",ms.length||as.length?`Nicht empfohlen: ${ms.length} Mieter und ${as.length} Belege hängen daran.`:`Haus und ${ws.length} Wohnung${ws.length===1?"":"en"} werden gelöscht.`,async()=>{ if(!await ask(`${o.name||o.id} mit ${ws.length} Wohnungen endgültig löschen?${ms.length||as.length?` ${ms.length} Mieter und ${as.length} Belege bleiben ohne Haus übrig.`:""}`)) return; for(const w of ws) await st.db.collection("wohnungen").doc(w.id).delete(); await st.db.collection("objekte").doc(o.id).delete(); st.objekt=null; render(); toast("Gelöscht"); }]],`${o.name||o.id} entfernen`); },
+  objZurueck:async d=>{ const o=st.data.objekte[d.id]; if(!o) return; const {verkauft,...r}=o; delete r.id; await st.db.collection("objekte").doc(o.id).set(r); render(); toast("Wieder eingeblendet"); },
   plus:()=>{ const oid=st.objekt||"";
     const it=[["Beleg oder Rechnung","Foto, Screenshot oder PDF",()=>ACT.scanBeleg()],["Viele Bons auf einmal","Stapel hochladen",()=>ACT.stapelOpen()],["Mieter einziehen","Vertrag scannen, erstellen oder von Hand",()=>ACT.einziehen({o:oid})],["Ticket","Schaden oder Verstoß",()=>plusSheet([["Schaden","Etwas ist kaputt",()=>ACT.new({col:"schaeden",preObjektId:oid||undefined})],["Verstoß","Gegen die Hausordnung",()=>ACT.new({col:"verstoesse",preObjektId:oid||undefined})]],"Neues Ticket")],["Zählerstand","Zähler fotografieren",()=>ACT.scanZaehler({})],["Laufende Kosten / Kredit","Vertrag oder Bescheid hochladen",()=>ACT.finKosten()],["Kaufvertrag","Kaufpreis, Übergabe, Baujahr",()=>ACT.scanKauf({o:oid})],...(st.role==="master"?[["Gehalt / Lohnsteuer","Für die echte Steuerberechnung",()=>ACT.ekScan({p:"ich"})]]:[]),["Aushang","Schwarzes Brett",()=>ACT.new({col:"brett"})]];
     if(oid) it.push(["Wohnung anlegen","In diesem Haus",()=>ACT.new({col:"wohnungen",preObjektId:oid})]); else it.push(["Haus anlegen","Neues Objekt mit Adresse",()=>ACT.new({col:"objekte"})]);
     plusSheet(it,oid?`Neu in ${st.data.objekte[oid]?.name||"diesem Haus"}`:"Neu anlegen"); },
   einziehen:d=>{ const w=d.w&&wohn(d.w);
-    if(!w){ const ws=list("wohnungen").filter(x=>inMyObj(x.objektId)&&(!d.o||x.objektId===d.o)).sort((a,b)=>(!!mieterOf(a.id))-(!!mieterOf(b.id))||a.id.localeCompare(b.id,undefined,{numeric:true}));
+    if(!w){ const ws=list("wohnungen").filter(x=>inMyObj(x.objektId)&&!st.data.objekte[x.objektId]?.verkauft&&(!d.o||x.objektId===d.o)).sort((a,b)=>(!!mieterOf(a.id))-(!!mieterOf(b.id))||a.id.localeCompare(b.id,undefined,{numeric:true}));
       if(!ws.length){ toast("Bitte zuerst eine Wohnung anlegen"); return ACT.new(d.o?{col:"wohnungen",preObjektId:d.o}:{col:"objekte"}); }
       return plusSheet(ws.map(x=>[`${st.data.objekte[x.objektId]?.name||""} · ${x.lage||x.id}`,mieterOf(x.id)?`bewohnt: ${mieterOf(x.id).name}`:"frei",()=>ACT.einziehen({w:x.id})]),"Welche Wohnung?"); }
     const ins=insOf(w.id), bew=ins&&(ins.leute||[]).length;

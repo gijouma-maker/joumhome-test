@@ -297,7 +297,7 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson }) {
     const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", {
       method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, stream: false, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: 8192 },
+        model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, stream: false, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: Number(CFG.numCtx) || (bilder?.length ? 16384 : 8192) }, /* Verträge mit mehreren Seiten + OCR-Text brauchen mehr Platz */
         ...(alsJson ? { format: "json" } : {}),
         messages: verlauf({ prompt, nachrichten, json: alsJson }).map((m, i, a) => i === a.length - 1 ? { ...m, images: (bilder || []).slice(0, 4).map(b => b.data).filter(Boolean) } : m),
       }),

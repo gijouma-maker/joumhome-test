@@ -69,5 +69,28 @@
     var s = 0; positionen.forEach(function (x) { var b = x && x[feld || "betrag"]; b = typeof b === "string" ? +b.replace(",", ".") : +b; if (isFinite(b)) s += b; });
     return { summe: r2(s), diff: r2(Math.abs(s - +gesamt)) };
   };
+
+  /* Prüf-Modus: Ergebnis der eigenen KI mit Claude vergleichen → Liste der Unterschiede */
+  window.bonVergleich = function (a, b, o) {
+    o = o || {}; var bf = o.betrag || "betrag", pf = o.pos || "betrag", u = [];
+    if (!a || !b) return u;
+    var w = function (x) { return String(x || "").toLowerCase().replace(/[^a-z0-9äöüß]+/g, " ").trim().split(" ")[0] || ""; };
+    var z = function (x) { x = typeof x === "string" ? +x.replace(",", ".") : +x; return isFinite(x) ? x : null; };
+    var eu = function (x) { return x == null ? "–" : x.toFixed(2).replace(".", ",") + " €"; };
+    if (w(a.haendler) !== w(b.haendler)) u.push({ feld: "Händler", lokal: a.haendler || "–", claude: b.haendler || "–" });
+    if (String(a.datum || "").slice(0, 10) !== String(b.datum || "").slice(0, 10)) u.push({ feld: "Datum", lokal: a.datum || "–", claude: b.datum || "–" });
+    var ba = z(a[bf]), bb = z(b[bf]); if (ba != null && bb != null && Math.abs(ba - bb) > 0.01) u.push({ feld: "Summe", lokal: eu(ba), claude: eu(bb) });
+    var pa = Array.isArray(a.positionen) ? a.positionen : [], pb = Array.isArray(b.positionen) ? b.positionen : [];
+    var sum = function (l, nur) { var s = 0; l.forEach(function (x) { if (nur && !x.privat) return; var v = z(x && x[pf]); if (v != null) s += v; }); return r2(s); };
+    if (pa.length !== pb.length) u.push({ feld: "Anzahl Artikel", lokal: String(pa.length), claude: String(pb.length) });
+    else if (Math.abs(sum(pa) - sum(pb)) > 0.05) u.push({ feld: "Artikel-Summe", lokal: eu(sum(pa)), claude: eu(sum(pb)) });
+    if (Math.abs(sum(pa, 1) - sum(pb, 1)) > 0.05) u.push({ feld: "Privat aussortiert", lokal: eu(sum(pa, 1)), claude: eu(sum(pb, 1)) });
+    return u;
+  };
+  window.bonVergleichHtml = function (u) {
+    var e = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+    if (!u.length) return "<b>✓ Claude hat geprüft:</b> stimmt mit der eigenen KI überein.";
+    return "<b>⚠ Claude sieht " + u.length + " Unterschied" + (u.length > 1 ? "e" : "") + ":</b>" + u.map(function (x) { return "<div>" + e(x.feld) + ": Lenovo <b>" + e(x.lokal) + "</b> · Claude <b>" + e(x.claude) + "</b></div>"; }).join("");
+  };
   window.bonQr = lesen; window.bonQrParse = parse;
 })();

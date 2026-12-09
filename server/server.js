@@ -587,6 +587,13 @@ async function api(req, res, url) {
   }
   if (p[0] === "ki" && req.method === "POST") {
     const d = await bodyJson(req, 30e6);
+    // Prüf-Modus: eigene KI liest den Beleg, Claude liest denselben Beleg gleichzeitig – die App vergleicht beides
+    if (d.pruefen && d.json && d.bilder?.length && darfClaude(u) && CFG.kiKey && CFG.ollamaUrl && CFG.kiArt !== "aus") {
+      const [l, c] = await Promise.allSettled([kiLokal(d), kiClaude(u, d)]);
+      if (l.status === "fulfilled") return json(res, 200, { text: l.value, ...(c.status === "fulfilled" ? { vergleich: c.value } : { vergleichFehler: String(c.reason?.message || "Claude nicht erreichbar") }) });
+      if (c.status === "fulfilled") return json(res, 200, { text: c.value, vergleichFehler: "Eigene KI: " + String(l.reason?.message || "Fehler") });
+      return json(res, l.reason?.status || 500, { fehler: l.reason?.message || "KI-Fehler", code: l.reason?.code || "fehler" });
+    }
     try { return json(res, 200, { text: await kiAnfrage(u, d) }); }
     catch (e) { return json(res, e.status || 500, { fehler: e.message, code: e.code || "fehler" }); }
   }

@@ -3286,15 +3286,16 @@ Zusätzlich im selben JSON-Objekt:
 "sperrig": true, wenn mindestens ein gekaufter Artikel nicht in einen normalen Pkw passt (z. B. Tür, Fenster, Badewanne, Duschwanne, Waschmaschine, Kühlschrank, Herd, Küchenmöbel, Schrank, Sofa, Matratze, Heizkörper, große Platten wie Gipskarton/OSB, Laminat oder Fliesen in größerer Menge, Holzbalken, viele Säcke Zement/Estrich), sonst false.
 "sperrigArtikel": kurze Bezeichnung des sperrigen Artikels (z. B. "Innentür 86 cm") oder null.`;
   let r=await aiJson(baue(""),[aiBlob]);
+  let vgl=window.__wnVergleich; // Prüf-Modus: Claude hat denselben Bon gelesen
   // Selbstkontrolle: Positionen müssen zur Summe passen – sonst ein zweites Mal genau lesen (mit Beispielen dieses Händlers)
   try{ const v=r.v||{}, ges=qr&&qr.gesamt>0?qr.gesamt:num(v.betrag), c=window.bonSummeDiff?window.bonSummeDiff(v.positionen,ges,"betrag"):null;
     if(!r.err&&c&&c.diff>0.05){
       const r2=await aiJson(baue(`KONTROLLE – ZWEITER DURCHGANG: Beim ersten Lesen ergaben die Positionen zusammen ${c.summe.toFixed(2)} €, die Summe des Bons ist aber ${(+ges).toFixed(2)} €. Lies jede Zeile noch einmal sehr genau (Menge × Preis, Rabatte, Pfand, verwechselte Ziffern 3/8, 1/7, 5/6, 0/9) und gib das korrigierte JSON zurück.\n\n`,v.haendler),[aiBlob]);
       const c2=r2.v?window.bonSummeDiff(r2.v.positionen,qr&&qr.gesamt>0?qr.gesamt:num(r2.v.betrag),"betrag"):null;
-      if(!r2.err&&c2&&c2.diff<c.diff){ r=r2; r.v._kontrolle=`2. Durchgang: ${c2.diff<=0.05?"Summe stimmt jetzt":"Abweichung "+c2.diff.toFixed(2)+" €"}`; }
+      if(!r2.err&&c2&&c2.diff<c.diff){ r=r2; vgl=window.__wnVergleich||vgl; r.v._kontrolle=`2. Durchgang: ${c2.diff<=0.05?"Summe stimmt jetzt":"Abweichung "+c2.diff.toFixed(2)+" €"}`; }
       else r.v._kontrolle=`Positionen weichen ${c.diff.toFixed(2)} € von der Summe ab – bitte prüfen`;
     } }catch(x){}
-  return {qr,r,blob};
+  return {qr,r,blob,vgl};
 }
 async function scanBeleg(o={}){
   const files=o.files||await scanPages({title:"Beleg scannen",tip:"Kassenbon oder Rechnung fotografieren – Claude liest jede Position aus und sortiert Privates (z. B. Kaugummi) automatisch aus."}); if(!files.length) return;
@@ -3318,8 +3319,22 @@ async function scanBeleg(o={}){
   aiDone(form,msg,!!n&&!(np.length&&np.length===P.length));
   if(typeof belegZuordnung==="function") belegZuordnung(form,v,o);
   if(!o.prefill?.objektId&&!o.hidden?.objektId) belegOrtVorschlag(form,v);
-  if(form===F){ form.ki=typeof lernSnap==="function"?lernSnap():null; if(form.ki){ form.ki.roh=v; form.ki.kasse=qr?.kasse||""; } if(o.afterSave) form.afterSave=o.afterSave; if(v._kontrolle) toast(v._kontrolle); }
+  if(form===F){ form.ki=o.kiAlt||(typeof lernSnap==="function"?lernSnap():null); if(form.ki&&!o.kiAlt){ form.ki.roh=v; form.ki.kasse=qr?.kasse||""; }
+    if(L.vgl&&window.bonVergleich&&!o.kiAlt) pruefAnzeigen(form,o,files,L,v); if(o.afterSave) form.afterSave=o.afterSave; if(v._kontrolle) toast(v._kontrolle); }
 }
+/* Prüf-Modus: Lenovo-Ergebnis vs. Claude anzeigen, auf Wunsch Claude-Ergebnis übernehmen */
+function pruefAnzeigen(form,o,files,L,v){
+  const box=document.getElementById("aiBox"); if(!box) return;
+  let h;
+  if(L.vgl.fehler){ h=`<b>Claude-Prüfung nicht möglich:</b> ${esc(L.vgl.fehler)}`; }
+  else { const c={...L.vgl.claude}; if(L.qr&&L.qr.gesamt>0){ c.betrag=L.qr.gesamt; if(L.qr.datum) c.datum=L.qr.datum; }
+    const u=bonVergleich({...v,betrag:L.qr?.gesamt>0?L.qr.gesamt:v.betrag},c,{betrag:"betrag",pos:"betrag"});
+    if(typeof lernVergleich==="function") lernVergleich(u,v.haendler);
+    window.__jhPruef={o,files,L,claude:c,ki:form.ki};
+    h=bonVergleichHtml(u)+(u.length?`<div style="margin-top:8px"><button type="button" class="btn sm" data-act="pruefClaude">Claude-Ergebnis übernehmen</button></div>`:""); }
+  const d=document.createElement("div"); d.className="ai"; d.id="pruefBox"; d.style.cssText="display:block;margin-top:8px"; d.innerHTML=h; box.after(d);
+}
+function pruefClaude(){ const P=window.__jhPruef; if(!P) return; closeSheet(); setTimeout(()=>scanBeleg({...P.o,files:P.files,pre:{qr:P.L.qr,r:{v:P.claude},blob:P.L.blob},kiAlt:P.ki}),350); }
 /* Haus/Wohnung automatisch vorschlagen: wie beim letzten Einkauf beim selben Händler (lernt mit jedem gespeicherten Beleg) */
 function belegOrtVorschlag(form,v){ try{
   if(!form||form!==F||form.dirty?.has("objektId")) return;
@@ -3892,6 +3907,7 @@ function render(){
 /* ---------- Aktionen ---------- */
 const prefillFrom=ds=>{ const p={}; if(ds.preObjektId) p.objektId=ds.preObjektId; if(ds.preWohnungId){ p.wohnungId=ds.preWohnungId; const w=wohn(ds.preWohnungId); if(w) p.objektId=w.objektId; } return p; };
 const ACT={
+  pruefClaude:()=>pruefClaude(),
   tab:d=>{ st.tab=d.tab; st.objekt=null; st.mieter=null; render(); window.scrollTo(0,0); },
   go:d=>{ closeSheet(); st.tab=d.tab; if(d.sub) st.sub[d.tab]=d.sub; st.objekt=null; st.mieter=null; render(); window.scrollTo(0,0); },
   sub:d=>{ st.sub[d.key]=d.v; render(); },

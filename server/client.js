@@ -94,11 +94,15 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     var bilder = [];
     for (var i of ((opts && opts.images) || [])) { var d = await bildDaten(i); if (d) bilder.push(d); }
     var nachr = Array.isArray(prompt) ? prompt : null;
-    return api("ki", { method: "POST", body: JSON.stringify({ prompt: nachr ? "" : String(prompt), nachrichten: nachr, bilder: bilder, json: !!alsJson }) });
+    return api("ki", { method: "POST", body: JSON.stringify({ prompt: nachr ? "" : String(prompt), nachrichten: nachr, bilder: bilder, json: !!alsJson, pruefen: !!(bilder.length && alsJson && window.__wnPruefen && window.__wnPruefen()) }) });
   }
   function leseJson(t) { t = String(t || "").replace(/```(?:json)?/g, "").trim(); try { return JSON.parse(t); } catch (e) {} var a = t.search(/[\[{]/), b = Math.max(t.lastIndexOf("}"), t.lastIndexOf("]")); if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1)); throw new Error("KI-Antwort unlesbar"); }
   var sample = async function (prompt, opts) { var r = await frage(prompt, opts, false); if (opts && typeof opts.onText === "function") { try { opts.onText({ text: r.text }); } catch (e) {} } return { text: r.text }; };
-  sample.json = async function (prompt, opts) { var r = await frage(prompt, opts, true); return leseJson(r.text); };
+  sample.json = async function (prompt, opts) { var r = await frage(prompt, opts, true); window.__wnVergleich = null;
+    if (r.vergleich) { try { window.__wnVergleich = { claude: leseJson(r.vergleich), zeit: Date.now() }; } catch (e) {} } else if (r.vergleichFehler) window.__wnVergleich = { fehler: r.vergleichFehler, zeit: Date.now() };
+    return leseJson(r.text); };
+  /* Prüf-Modus (nur Master/Claude-Freigabe mit Schlüssel): jeder Beleg wird zusätzlich von Claude gelesen und verglichen */
+  window.__wnPruefen = function () { try { return localStorage.getItem("joum_pruefen") === "1" && !!(window.__wnIch && window.__wnIch.claude && window.__wnIch.claudeSchluessel); } catch (e) { return false; } };
   sample.limits = async function () { return { images: { maxCount: window.__wnKiLangsam ? 4 : 8 } }; };
 
   /* ---------- Mikrofon (Spracherkennung des Browsers) ---------- */

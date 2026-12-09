@@ -47,6 +47,10 @@ window.lernMerken=async function(ki,data){
   if(neu.length) toast(`🧠 Gemerkt: ${neu.map(x=>({haendler:"Händler",kategorie:"Kategorie",umlage:"Umlage",datum:"Datum",betrag:"Betrag"})[x.feld]).join(", ")}`);
 };
 
+/* Prüf-Modus: Unterschiede Lenovo ↔ Claude mitschreiben (für die Auswertung mit Claude) */
+window.lernVergleich=async function(u,h){ try{ if(!isAdmin()||isTenant()) return;
+  const d=JSON.parse(JSON.stringify(lernDaten())); d.vg=(d.vg||0)+(u.length?0:1); d.vu=(d.vu||0)+(u.length?1:0);
+  d.v=(d.v||[]).concat(u.length?[{t:new Date().toISOString(),h:h||"",u}]:[]).slice(-300); L=d; await st.db.doc("config/lernen").set(d); }catch(e){} };
 window.lernAnwenden=function(v){ try{
   const d=lernDaten(); if(!v) return;
   const nk=LN(v.haendler); if(nk&&d.n?.[nk]) v.haendler=d.n[nk];
@@ -73,12 +77,15 @@ ACT.lernOpen=()=>{ const d=lernDaten(), e=(d.e||[]).slice().reverse(), r=Object.
   openSheet(`<div class="spread"><h2>Lern-Speicher</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <p class="muted">Die KI lernt nicht von selbst – aber jede Korrektur von dir wird hier gemerkt und beim nächsten Bon mitgegeben. Alles bleibt auf deinem Server.</p>
   ${quote!=null?`<div class="item"><div class="head"><b>Trefferquote</b><span class="pill">${quote} %</span></div><div class="meta">${d.ok||0} Bons ohne Korrektur · ${d.korr||0} mit Korrektur</div></div>`:""}
+  ${(()=>{ const ich=window.__wnIch||{}, an=localStorage.getItem("joum_pruefen")==="1", geht=ich.claude&&ich.claudeSchluessel, n=(d.vg||0)+(d.vu||0);
+    return `<div class="item"><div class="head"><b>Prüf-Modus: Claude liest mit</b>${geht?`<button class="btn sm ${an?"pri":"ghost"}" data-act="pruefToggle">${an?"An":"Aus"}</button>`:`<span class="pill">wartet auf Schlüssel</span>`}</div><div class="meta">${geht?"Jeder Bon wird gleichzeitig von der eigenen KI und von Claude gelesen. Die App zeigt sofort, wo die beiden sich unterscheiden (ca. 1–2 Cent pro Bon).":"Wird aktiv, sobald der Claude-Schlüssel auf dem Lenovo eingetragen ist."}${n?`<br>Bisher: ${d.vg||0} Bons gleich gelesen · ${d.vu||0} mit Unterschieden`:""}</div></div>`; })()}
   ${(()=>{ const t=Object.values(st.data.ausgaben||{}).filter(a=>a.kiGeprueft&&a.belegAsset).length, z=300; return `<div class="item"><div class="head"><b>Trainings-Beispiele</b><span class="pill">${t} / ${z}</span></div><div class="meta">Jeder geprüfte Bon (Foto + richtiges Ergebnis) wird gesammelt. Ab ca. ${z} kann die eigene KI damit nachtrainiert werden.</div><div style="height:6px;border-radius:3px;background:rgba(128,128,128,.25);margin-top:8px"><div style="height:6px;border-radius:3px;background:var(--acc,#e0b040);width:${Math.min(100,t/z*100)}%"></div></div></div>`; })()}
   ${r.length?`<h3>Händler-Regeln</h3>${r.slice(0,30).map(x=>`<div class="item"><div class="head"><b>${esc(x.name)}</b><span class="pill">${esc(x.kategorie)}</span></div><div class="meta">${x.n}× so gespeichert${x.umlage?" · umlagefähig":""}</div></div>`).join("")}`:""}
   <h3>Letzte Korrekturen</h3>${e.length?e.slice(0,40).map(x=>`<div class="item"><div class="head"><b>${esc(x.h||"–")}</b><span class="pill">${FN[x.feld]||x.feld}</span></div><div class="meta">KI: ${esc(String(x.ki))} → richtig: ${esc(String(x.ok))} · ${fmtDate(String(x.t).slice(0,10))}</div></div>`).join(""):`<p class="muted">Noch keine Korrekturen.</p>`}
   <div class="row" style="margin-top:12px"><button class="btn pri" data-act="lernExport">Liste exportieren (für Claude)</button>${e.length||r.length?`<button class="btn ghost" data-act="lernLeeren">Leeren</button>`:""}</div>`); };
+ACT.pruefToggle=()=>{ try{ localStorage.setItem("joum_pruefen",localStorage.getItem("joum_pruefen")==="1"?"0":"1"); }catch(e){} toast(localStorage.getItem("joum_pruefen")==="1"?"Prüf-Modus an – Claude liest jeden Bon mit":"Prüf-Modus aus"); ACT.lernOpen(); };
 ACT.lernExport=async()=>{ const d=lernDaten(); const q=x=>`"${String(x??"").replace(/"/g,'""')}"`;
-  const csv="﻿Zeit;Händler;Feld;KI las;Richtig\n"+(d.e||[]).map(x=>[x.t,x.h,FN[x.feld]||x.feld,x.ki,x.ok].map(q).join(";")).join("\n")+"\n\nHändler;Kategorie;Umlage;Anzahl\n"+Object.values(d.k||{}).map(x=>[x.name,x.kategorie,x.umlage?"ja":"nein",x.n].map(q).join(";")).join("\n");
+  const csv="﻿Zeit;Händler;Feld;KI las;Richtig\n"+(d.e||[]).map(x=>[x.t,x.h,FN[x.feld]||x.feld,x.ki,x.ok].map(q).join(";")).join("\n")+"\n\nPrüf-Modus: Zeit;Händler;Feld;Lenovo;Claude\n"+(d.v||[]).flatMap(x=>x.u.map(y=>[x.t,x.h,y.feld,y.lokal,y.claude].map(q).join(";"))).join("\n")+"\n\nHändler;Kategorie;Umlage;Anzahl\n"+Object.values(d.k||{}).map(x=>[x.name,x.kategorie,x.umlage?"ja":"nein",x.n].map(q).join(";")).join("\n");
   await saveFile(`KI-Lernliste_${new Date().toISOString().slice(0,10)}.csv`,new Blob([csv],{type:"text/csv"})); };
 ACT.lernLeeren=async()=>{ if(!window.confirm("Lern-Speicher wirklich leeren?")) return; L={e:[],n:{},k:{}}; await st.db.doc("config/lernen").set(L); toast("Lern-Speicher geleert"); ACT.lernOpen(); };
 

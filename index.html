@@ -791,6 +791,11 @@ function scoreOf(m){
 }
 const scoreCls = s => s>=90?"ok":(s>=60?"warn":"bad");
 function kwEntries(oid){ return list("reinigung").filter(r=>r.objektId===oid).sort((a,b)=>a.monat.localeCompare(b.monat)); }
+/* Kehrwoche: Zeitraum je Eintrag – monatlich (monat="JJJJ-MM") oder wöchentlich/alle 2 Wochen (monat=Startdatum, bis=Enddatum) */
+const kwAktuell=r=>r.bis?(r.monat<=today()&&today()<=r.bis):r.monat===curYm();
+const kwOffen=r=>r.bis?r.bis>=today():r.monat>=curYm();
+const kwVorbei=r=>r.bis?r.bis<today():r.monat<curYm();
+const kwLabel=(r,lang)=>r.bis?`${fmtDate(r.monat).slice(0,6)}–${fmtDate(r.bis)}`:fmtYm(r.monat,lang);
 function o_kwTausch(oid){ return st.data.objekte[oid]?.kwTausch!==false; }
 function kwWho(r){ return r.tauschId||r.wohnungId; }
 function gartenStatus(g){
@@ -897,7 +902,7 @@ const SCH = {
     {k:"handwerker",l:"Handwerker",t:"text"},{k:"kosten",l:"Kosten €",t:"number"},{k:"erledigt",l:"Erledigt am",t:"date"},
     {k:"fotoAsset",l:"Foto",t:"photo",full:1},{k:"notiz",l:"Notizen",t:"textarea",full:1}], def:()=>({datum:today(),status:"Gemeldet",prio:"Normal",quelle:"Mieter per WhatsApp"})},
   reinigung:{t:"Kehrwoche", f:[
-    {k:"monat",l:"Monat",t:"month",req:1},{k:"objektId",l:"Objekt",t:"objekt",req:1},
+    {k:"monat",l:"Zeitraum ab (Monat JJJJ-MM oder Datum JJJJ-MM-TT)",t:"text",req:1},{k:"bis",l:"Bis (nur bei Wochen-Rhythmus)",t:"date"},{k:"objektId",l:"Objekt",t:"objekt",req:1},
     {k:"wohnungId",l:"Laut Plan",t:"wohnung",req:1},{k:"tauschId",l:"Getauscht mit",t:"wohnung",opt:1},
     {k:"bereich",l:"Bereich",t:"text",full:1},{k:"erledigt",l:"Erledigt",t:"bool",full:1},{k:"notiz",l:"Notizen",t:"textarea",full:1}]},
   brett:{t:"Aushang", f:[
@@ -1679,13 +1684,14 @@ function buildPortal(m){
   const tk=[...list("schaeden").filter(d=>d.wohnungId===m.wohnungId||mine(d)).map(d=>({col:"schaeden",d})),...list("verstoesse").filter(d=>(d.wohnungId===m.wohnungId&&(!m.beginn||d.datum>=m.beginn))||mine(d)).map(d=>({col:"verstoesse",d}))]
     .sort((a,b)=>String(b.d.datum).localeCompare(String(a.d.datum))).slice(0,30)
     .map(({col,d})=>({id:d.id,col,nr:d.nr||"",titel:col==="schaeden"?(d.beschreibung||"Schaden"):(d.art||"Verstoß"),datum:d.datum||"",status:tStatus(col,d),gegenMich:col==="verstoesse"&&d.wohnungId===m.wohnungId,eigen:mine(d),foto:d.fotoAsset||""}));
-  const done={}; for(const c of ["schaeden","verstoesse","zaehler","garten","brett","anfragen","nachrichten","vertraege"]) for(const d of list(c)) if(d.eingangId&&d.eingangVon===uid) done[d.eingangId]=c==="schaeden"?d.status:(c==="verstoesse"?(d.tstatus||"Neu"):(d.status||"übernommen"));
+  const done={}; for(const a of list("ausgaben")) if(a.eingangId&&a.eingangVon===uid) done[a.eingangId]=a.mieterAuslage?.offen===false?"erstattet":"in Prüfung";
+  for(const c of ["schaeden","verstoesse","zaehler","garten","brett","anfragen","nachrichten","vertraege"]) for(const d of list(c)) if(d.eingangId&&d.eingangVon===uid) done[d.eingangId]=c==="schaeden"?d.status:(c==="verstoesse"?(d.tstatus||"Neu"):(d.status||"übernommen"));
   for(const r of list("reinigung")) for(const e of (r.ein||[])) done[e]="übernommen";
   const docs=list("vertraege").filter(v=>v.mieterId===m.id&&v.status==="Unterschrieben"&&v.pdfAsset).sort((a,b)=>String(b.datum).localeCompare(String(a.datum))).map(v=>({titel:v.titel,datum:v.datum,pdf:v.pdfAsset}));
   if(m.vertragAsset&&!docs.some(d=>d.pdf===m.vertragAsset)) docs.push({titel:"Mietvertrag",datum:m.beginn||"",pdf:m.vertragAsset});
   list("mahnungen").filter(x=>x.mieterId===m.id&&x.pdfAsset&&x.versendet&&(x.kanal||[]).includes("App")).forEach(x=>docs.push({titel:`${x.stufe}. Mahnung`,datum:x.datum,pdf:x.pdfAsset}));
   const anf=list("anfragen").filter(a=>a.mieterId===m.id).sort((a,b)=>String(b.datum).localeCompare(String(a.datum))).slice(0,10).map(a=>({art:a.art,datum:a.datum,status:a.status}));
-  const kw=o?kwEntries(o.id).filter(r=>kwWho(r)===m.wohnungId&&r.monat>=cur).slice(0,3).map(r=>({monat:r.monat,bereich:r.bereich||"",erledigt:!!r.erledigt,getauscht:!!r.tauschId})):[];
+  const kw=o?kwEntries(o.id).filter(r=>kwWho(r)===m.wohnungId&&kwOffen(r)).slice(0,3).map(r=>({monat:r.monat,bis:r.bis||"",label:kwLabel(r),aktuell:kwAktuell(r),bereich:r.bereich||"",erledigt:!!r.erledigt,getauscht:!!r.tauschId})):[];
   const kwTausch=o?o.kwTausch!==false:false, kwNachbarn=o?list("wohnungen").filter(x=>x.objektId===o.id&&x.id!==m.wohnungId&&mieterOf(x.id)).map(x=>({id:x.id,l:x.lage||x.id})):[];
   const zl=list("zaehler").filter(z=>z.wohnungId===m.wohnungId).sort((a,b)=>String(b.datum).localeCompare(String(a.datum))).slice(0,6).map(z=>({art:z.art,nummer:z.nummer||"",stand:z.stand,datum:z.datum}));
   return {name:m.name||"",sprache:m.sprache||"de",mieterId:m.id,
@@ -1730,7 +1736,7 @@ async function processEingang(){
             st.data.reinigung[r.id]={id:r.id,...up}; await st.db.collection("reinigung").doc(r.id).set(up); } }catch(err){ console.warn("kw",err); } continue; }
         if(it.typ==="signatur"){ try{ if(typeof vtSigIn==="function") await vtSigIn(m,it); }catch(err){ console.warn("signatur",err); } continue; }
         const base={eingangId:it.id,eingangVon:uid};
-        const col={schaden:"schaeden",verstoss:"verstoesse",zaehler:"zaehler",garten:"garten",brett:"brett",anfrage:"anfragen",antwort:"nachrichten",kuendigung:"vertraege",dokument:"vertraege"}[it.typ]; if(!col||st.data[col]?.[did]) continue;
+        const col={schaden:"schaeden",verstoss:"verstoesse",zaehler:"zaehler",garten:"garten",brett:"brett",anfrage:"anfragen",antwort:"nachrichten",kuendigung:"vertraege",dokument:"vertraege",beleg:"ausgaben"}[it.typ]; if(!col||st.data[col]?.[did]) continue;
         let doc=null;
         if(it.typ==="schaden") doc={nr:nextNr(),datum:it.datum||today(),wohnungId:m.wohnungId,beschreibung:it.text||"",status:"Gemeldet",prio:it.dringend?"Dringend":"Normal",quelle:"Mieter über App",gemeldetVon:m.name,fotoAsset:it.foto||null,...(it.kiKat||it.kiTipp?{notiz:`KI-Erstantwort: ${it.kiKat||""}${it.kiTipp?" · Tipp an Mieter: "+it.kiTipp:""}`}:{})};
         if(it.typ==="verstoss") doc={nr:nextNr(),datum:it.datum||today(),wohnungId:it.wohnungId||"",objektId:oid,art:it.art||"Sonstiges",tstatus:"Neu",prio:"Normal",quelle:"Mieter über App",gemeldetVon:m.name,fotoAsset:it.foto||null,notiz:it.text||""};
@@ -1739,6 +1745,7 @@ async function processEingang(){
         if(it.typ==="brett") doc={objektId:oid,vonWohnungId:m.wohnungId,art:it.art||"Sonstiges",datum:today(),text:it.text||"",preis:it.preis??null,wann:it.wann||"",fotoAsset:it.foto||null,status:"Aktiv"};
         if(it.typ==="anfrage"){ const {id:_i,typ:_t,ts:_ts,datum:_d,art:_a,text:_x,...fx}=it; doc={mieterId:m.id,art:it.art,zweck:it.text||"",felder:fx,datum:it.datum||today(),status:"Offen"}; }
         if(it.typ==="kuendigung"||it.typ==="dokument") doc={tpl:it.tpl||"kuendM",titel:(VTPL[it.tpl||"kuendM"]||VTPL.kuendM).t,mieterId:m.id,wohnungId:m.wohnungId,objektId:oid,felder:it.felder||{},text:it.text||"",ort:"",datum:it.datum||today(),status:"Unterschrieben",sigVermieter:null,sigMieter:it.sig||null,pdfAsset:it.pdf||null,erstellt:it.ts||new Date().toISOString(),von:"Mieter über App"};
+        if(it.typ==="beleg") doc={datum:it.datum||today(),betrag:Number(it.betrag)||0,haendler:"",beschreibung:`Vom Mieter ausgelegt: ${it.text||""}`.slice(0,200),objektId:oid,wohnungId:m.wohnungId,kategorie:"Reparatur/Handwerker",kostentraeger:"Vermieter",umlage:false,belegAsset:it.foto||null,pruefen:true,mieterAuslage:{mieterId:m.id,name:m.name,betrag:Number(it.betrag)||0,art:it.erstattung||"Mit der nächsten Miete verrechnen",iban:it.iban||"",offen:true}};
         if(it.typ==="antwort") doc={mieterId:m.id,von:"mieter",text:it.text||"",datum:it.ts||new Date().toISOString(),foto:it.foto||null};
         if(!doc) continue;
         try{ st.data[col]=st.data[col]||{}; st.data[col][did]={id:did,...doc,...base}; await st.db.collection(col).doc(did).set({...doc,...base}); if(it.typ==="anfrage"&&typeof vtAuto==="function") await vtAuto(did).catch(e=>console.warn("vtAuto",e)); }catch(err){ console.warn("eingang",err); delete st.data[col][did]; }
@@ -1778,14 +1785,14 @@ function vMStart(){
   if(p.aktiv===false) return `<div class="empty">Dein Zugang ist nicht mehr aktiv.</div>`;
   const hr=new Date().getHours(), gruss=hr<11?"Guten Morgen":(hr<18?"Guten Tag":"Guten Abend");
   const sc={score:p.score.score,rate:p.score.rate,v:p.score.v}, ym=curYm(), z0=p.miete.zahlungen.find(z=>z.monat===ym);
-  const pend=(st.preview?[]:(st.ein?.items||[])).filter(i=>!p.done?.[i.id]&&["schaden","verstoss","zaehler"].includes(i.typ));
+  const pend=(st.preview?[]:(st.ein?.items||[])).filter(i=>!p.done?.[i.id]&&["schaden","verstoss","zaehler","beleg"].includes(i.typ));
   const un=mUnread();
   return `${previewBar()}${typeof vtSignBlock==="function"?vtSignBlock():""}${typeof wlTile==="function"?wlTile():""}
   ${un.imp.length?`<div class="item tap s-bad" data-act="tab" data-tab="haeuser" role="button" tabindex="0"><div class="head"><div><b>Wichtige Nachricht vom Vermieter</b><div class="meta">${esc(un.imp[un.imp.length-1].betreff||un.imp[un.imp.length-1].text.slice(0,90))}</div></div><span class="pill bad">${un.imp.length}</span></div></div>`:(un.msg?`<div class="item tap" data-act="tab" data-tab="haeuser" role="button" tabindex="0"><div class="head"><b>${un.msg} neue Nachricht${un.msg>1?"en":""} vom Vermieter</b><span class="pill bad">${un.msg}</span></div></div>`:"")}
   ${un.brett?`<div class="item tap" data-act="tab" data-tab="gemein" role="button" tabindex="0"><div class="head"><b>${un.brett>1?`${un.brett} neue Aushänge im Haus`:"1 neuer Aushang im Haus"}</b><span class="pill bad">${un.brett}</span></div></div>`:""}
-  ${(()=>{ const k=(p.kw||[]).find(r=>r.monat===curYm()); if(!k) return ""; const gesendet=(st.ein?.items||[]).some(i=>i.typ==="kw"&&i.monat===k.monat&&!p.done?.[i.id]);
-    if(k.erledigt) return `<div class="item s-ok"><div class="head"><div><b>🧹 Kehrwoche ${esc(fmtYm(k.monat))}: erledigt ✓</b><div class="meta">Danke!</div></div></div></div>`;
-    return `<div class="item s-warn kwdran"><div class="head" style="align-items:center"><span style="font-size:30px">🧹</span><div style="flex:1"><b>Du bist dran: Kehrwoche ${esc(fmtYm(k.monat))}</b><div class="meta">${esc(k.bereich||"Treppenhaus und Eingang")}</div></div></div>
+  ${(()=>{ const k=(p.kw||[]).find(r=>r.aktuell||(!r.bis&&r.monat===curYm())); if(!k) return ""; const gesendet=(st.ein?.items||[]).some(i=>i.typ==="kw"&&i.monat===k.monat&&!p.done?.[i.id]);
+    if(k.erledigt) return `<div class="item s-ok"><div class="head"><div><b>🧹 Kehrwoche ${esc(k.label||fmtYm(k.monat))}: erledigt ✓</b><div class="meta">Danke!</div></div></div></div>`;
+    return `<div class="item s-warn kwdran"><div class="head" style="align-items:center"><span style="font-size:30px">🧹</span><div style="flex:1"><b>Du bist dran: Kehrwoche ${esc(k.label||fmtYm(k.monat))}</b><div class="meta">${esc(k.bereich||"Treppenhaus und Eingang")}</div></div></div>
       ${gesendet?`<div class="small">Gesendet – dein Vermieter bekommt Bescheid.</div>`:`<div class="row"><button class="btn sm pri" data-act="mKw" data-v="erledigt" data-m="${esc(k.monat)}">✓ Erledigt</button>${p.kwTausch&&(p.kwNachbarn||[]).length?`<button class="btn sm" data-act="mKw" data-v="tausch" data-m="${esc(k.monat)}">Ich habe getauscht</button>`:""}</div>`}</div>`; })()}
   <div><div class="small">${esc(fmtDate(today()))} · ${esc(p.wohnung.objekt)}${p.wohnung.lage?` · ${esc(p.wohnung.lage)}`:""}</div><h1 style="font-size:28px">${esc(gruss)}, ${esc((p.name||"").split(" ")[0])}</h1></div>
   <section class="card" style="display:flex;flex-direction:column;gap:8px"><div class="spread"><h3>Meine Miete</h3><span class="pill ${p.miete.offen>0?"bad":"ok"}">${p.miete.offen>0?`${esc(eur(p.miete.offen))} offen`:"alles bezahlt"}</span></div>
@@ -1797,8 +1804,8 @@ function vMStart(){
   ${(()=>{ const h=`${p.anfragen.filter(a=>a.status==="Offen").map(a=>`<div class="item"><div class="head"><div><b>${esc(MB_ART[a.art]||a.art)}</b><div class="meta">angefordert am ${esc(fmtDate(a.datum))}</div></div><span class="pill warn">In Arbeit</span></div></div>`).join("")}
   ${(st.preview?[]:(st.ein?.items||[])).filter(i=>i.typ==="anfrage"&&!p.done?.[i.id]).map(i=>`<div class="item"><div class="head"><b>${esc(MB_ART[i.art]||i.art)}</b><span class="pill warn">Gesendet</span></div></div>`).join("")}`; return h.trim()?`<section class="list"><div class="sec-title"><h2>Deine Anträge</h2></div>${h}</section>`:""; })()}
   <section class="card mehrg"><button class="mehr-row" data-act="mAntraege"><span><b>Anträge, Verträge & Kündigung</b><small>Stellplatz, Bescheinigung, Ratenzahlung, Vollmacht, WLAN …</small></span><span class="chev">›</span></button></section>
-  ${pend.length?`<section class="list"><div class="sec-title"><h2>Gesendet</h2><span>${pend.length}</span></div>${pend.map(i=>`<div class="item"><div class="head"><div><b>${esc({schaden:"Schaden",verstoss:"Verstoß",zaehler:"Zählerstand"}[i.typ])}</b><div class="meta">${esc(i.text||i.art||"")}</div></div><span class="pill warn">Gesendet</span></div></div>`).join("")}</section>`:""}
-  ${p.kw.length?`<section class="list"><div class="sec-title"><h2>Meine Kehrwoche</h2></div>${p.kw.map(r=>`<div class="item"><div class="head"><div><b>${esc(fmtYm(r.monat))}</b><div class="meta">${esc(r.bereich)}</div></div><span class="pill ${r.erledigt?"ok":"neutral"}">${r.erledigt?"Erledigt":"Geplant"}</span></div></div>`).join("")}</section>`:""}
+  ${pend.length?`<section class="list"><div class="sec-title"><h2>Gesendet</h2><span>${pend.length}</span></div>${pend.map(i=>`<div class="item"><div class="head"><div><b>${esc({schaden:"Schaden",verstoss:"Verstoß",zaehler:"Zählerstand",beleg:`Beleg ${i.betrag!=null?eur(i.betrag):""}`}[i.typ])}</b><div class="meta">${esc(i.text||i.art||"")}</div></div><span class="pill warn">Gesendet</span></div></div>`).join("")}</section>`:""}
+  ${p.kw.length?`<section class="list"><div class="sec-title"><h2>Meine Kehrwoche</h2></div>${p.kw.map(r=>`<div class="item"><div class="head"><div><b>${esc(r.label||fmtYm(r.monat))}</b><div class="meta">${esc(r.bereich)}</div></div><span class="pill ${r.erledigt?"ok":"neutral"}">${r.erledigt?"Erledigt":"Geplant"}</span></div></div>`).join("")}</section>`:""}
   ${p.kuendigung?`<div class="item s-warn"><div class="head"><div><b>Gekündigt zum ${esc(fmtDate(p.kuendigung.ende))}</b><div class="meta">Bitte vereinbare einen Termin für die Wohnungsübergabe.</div></div></div></div>`:""}
   <div class="duo"><div class="card" style="display:flex;flex-direction:column;align-items:center;gap:6px" data-act="mScore" role="button" tabindex="0"><div class="small" style="align-self:flex-start">Mein Mieter-Score</div>${scoreRing(sc,118)}<b>Stufe ${esc(p.score.stufe)}</b><div class="small">${esc(p.score.text)}</div></div>${speedTile()}</div>
   <section class="list"><div class="sec-title"><h2>Meine Dokumente</h2><span>${p.docs.length}</span></div>
@@ -1819,16 +1826,17 @@ function vMGemein(){
   const p=pm(); if(!p) return previewBar(); const oid=myObj(), ym=curYm();
   const bs=list("brett").filter(b=>b.objektId===oid&&b.status!=="Erledigt").sort((a,b)=>String(b.datum).localeCompare(String(a.datum)));
   const gs=list("garten").filter(g=>g.objektId===oid&&g.datum>=today()&&g.status!=="Abgelehnt").sort((a,b)=>(a.datum+a.von).localeCompare(b.datum+b.von));
-  const kw=kwEntries(oid).filter(r=>r.monat>=ym).slice(0,6);
+  const kw=kwEntries(oid).filter(kwOffen).slice(0,6);
   const wl=id=>{ const w=wohn(id); return w?.lage||"Wohnung"; };
   const s0={...mSeen()}; setTimeout(()=>markSeen(mBrett().map(b=>"b:"+b.id)),60);
   return `${previewBar()}<div class="row"><button class="btn pri" data-act="mNew" data-t="brett">Aushang erstellen</button>${p.wohnung.garten?`<button class="btn" data-act="mNew" data-t="garten">Garten reservieren</button>`:""}</div>
   <section class="list"><div class="sec-title"><h2>Schwarzes Brett · ${esc(p.wohnung.objekt)}</h2></div><div class="small">Hier siehst du nur Aushänge aus deinem Haus. Deine Aushänge sehen nur Nachbarn aus deinem Haus.</div>
   ${bs.length?bs.map(b=>`<div class="item${b.vonWohnungId!==p.wohnung.id&&!s0["b:"+b.id]?" s-bad":""}"><div class="head"><div><b>${b.vonWohnungId!==p.wohnung.id&&!s0["b:"+b.id]?`<span class="pill bad" style="margin-inline-end:6px">Neu</span>`:""}${esc(b.art)}</b><div class="meta">${esc(fmtDate(b.datum))} · ${b.vonWohnungId?(b.vonWohnungId===p.wohnung.id?"von dir":esc(wl(b.vonWohnungId))):"Vermieter"}</div></div>${b.preis?`<span class="pill neutral">${esc(eur(b.preis))}</span>`:""}</div>${b.fotoAsset?`<a href="${esc(assetUrl(b.fotoAsset))}" target="_blank" rel="noopener" class="brett-img"><img src="${esc(assetUrl(b.fotoAsset))}" alt="Foto zum Aushang" loading="lazy"></a>`:""}<div>${esc(b.text||"")}</div>${b.wann?`<div class="small">${esc(fmtDT(b.wann))}</div>`:""}</div>`).join(""):emptyBox("Noch keine Aushänge.")}</section>
   ${p.wohnung.garten?`<section class="list"><div class="sec-title"><h2>Garten – belegt</h2></div>${gs.length?gs.map(g=>`<div class="item"><div class="head"><div><b>${esc(fmtDate(g.datum))} · ${esc(g.von)}–${esc(g.bis)}</b><div class="meta">${g.wohnungId===p.wohnung.id?"deine Reservierung":esc(wl(g.wohnungId))}</div></div><span class="pill ${g.status==="Bestätigt"?"ok":"warn"}">${esc(g.status)}</span></div></div>`).join(""):emptyBox("Keine Reservierungen.")}</section>`:""}
-  <section class="list"><div class="sec-title"><h2>Kehrwoche</h2></div>${kw.length?kw.map(r=>`<div class="item"><div class="head"><div><b>${esc(fmtYm(r.monat))}</b><div class="meta">${esc(wl(kwWho(r)))}${kwWho(r)===p.wohnung.id?" (du)":""} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"neutral"}">${r.erledigt?"Erledigt":"Geplant"}</span></div></div>`).join(""):emptyBox("Noch kein Plan.")}</section>`;
+  <section class="list"><div class="sec-title"><h2>Kehrwoche</h2></div>${kw.length?kw.map(r=>`<div class="item"><div class="head"><div><b>${esc(kwLabel(r))}</b><div class="meta">${esc(wl(kwWho(r)))}${kwWho(r)===p.wohnung.id?" (du)":""} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"neutral"}">${r.erledigt?"Erledigt":"Geplant"}</span></div></div>`).join(""):emptyBox("Noch kein Plan.")}</section>`;
 }
 const MFORM={
+  beleg:{t:"Beleg einreichen (Geld zurück)",f:[{k:"foto",l:"Foto vom Bon / der Rechnung",t:"photo",full:1},{k:"betrag",l:"Betrag €",t:"number",req:1},{k:"datum",l:"Gekauft am",t:"date"},{k:"text",l:"Was hast du gekauft und wofür?",t:"textarea",req:1,full:1},{k:"erstattung",l:"Wie möchtest du das Geld zurück?",t:"select",o:["Mit der nächsten Miete verrechnen","Überweisung auf mein Konto"],full:1},{k:"iban",l:"IBAN (nur bei Überweisung)",t:"text",full:1}]},
   schaden:{t:"Schaden melden",f:[{k:"text",l:"Was ist kaputt?",t:"textarea",req:1,full:1},{k:"dringend",l:"Dringend (z. B. Wasser läuft, keine Heizung)",t:"bool",full:1},{k:"foto",l:"Foto",t:"photo",full:1}]},
   verstoss:{t:"Verstoß melden",f:[{k:"art",l:"Art",t:"select",o:VERSTOSS,req:1,full:1},{k:"wohnungId",l:"Betrifft (falls bekannt)",t:"mwohn",full:1},{k:"text",l:"Beschreibung",t:"textarea",full:1},{k:"foto",l:"Foto",t:"photo",full:1}]},
   zaehler:{t:"Zählerstand melden",f:[{k:"art",l:"Zähler",t:"select",o:ZAEHLER,req:1},{k:"nummer",l:"Zählernummer",t:"text"},{k:"stand",l:"Stand",t:"number",req:1},{k:"foto",l:"Foto vom Zähler",t:"photo",full:1}]},
@@ -3586,7 +3594,7 @@ const IC={
 
 function vStartMa(){
   const tk=tickets().filter(t=>t.s!=="Erledigt"&&inMyObj(wohn(t.d.wohnungId)?.objektId)).sort((a,b)=>String(a.d.datum).localeCompare(String(b.d.datum)));
-  const ym=curYm(); const kw=list("objekte").filter(o=>inMyObj(o.id)).map(o=>{ const r=kwEntries(o.id).find(r=>r.monat===ym); return r?{o,r}:null; }).filter(Boolean);
+  const ym=curYm(); const kw=list("objekte").filter(o=>inMyObj(o.id)).map(o=>{ const r=kwEntries(o.id).find(kwAktuell); return r?{o,r}:null; }).filter(Boolean);
   const hr=new Date().getHours(), gruss=hr<11?"Guten Morgen":(hr<18?"Guten Tag":"Guten Abend");
   return `
   <div><div class="small">${esc(fmtDate(today()))} · ${esc(ROLE_LABEL[st.role])}</div><h1 style="font-size:28px">${esc(gruss)}</h1></div>
@@ -3594,7 +3602,7 @@ function vStartMa(){
   <div class="quick"><button data-act="new" data-col="schaeden">${IC.schaden}Schaden</button><button data-act="new" data-col="verstoesse">${IC.muell}Verstoß melden</button><button data-act="scanZaehler">${IC.zaehler}Zählerstand</button></div>
   <div class="duo" style="grid-template-columns:1fr">${speedTile()}</div>
   <section class="list"><div class="sec-title"><h2>Offene Tickets</h2><span>${tk.length}</span></div>${tk.length?tk.map(t=>tItem(t.col,t.d)).join(""):emptyBox("Keine offenen Tickets.")}</section>
-  <section class="list"><div class="sec-title"><h2>Kehrwoche ${esc(fmtYm(ym))}</h2></div>${kw.length?kw.map(({o,r})=>`<div class="item"><div class="head"><div><b>${esc(o.name)}</b><div class="meta">${esc(wohnLabel(kwWho(r)))} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"warn"}">${r.erledigt?"Erledigt":"Offen"}</span></div><div class="row"><button class="btn sm" data-act="kwDone" data-id="${esc(r.id)}">${r.erledigt?"Doch nicht erledigt":"Erledigt"}</button></div></div>`).join(""):emptyBox("Kein Plan für diesen Monat.")}</section>`;
+  <section class="list"><div class="sec-title"><h2>Kehrwoche aktuell</h2></div>${kw.length?kw.map(({o,r})=>`<div class="item"><div class="head"><div><b>${esc(o.name)}</b><div class="meta">${esc(wohnLabel(kwWho(r)))} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"warn"}">${r.erledigt?"Erledigt":"Offen"}</span></div><div class="row"><button class="btn sm" data-act="kwDone" data-id="${esc(r.id)}">${r.erledigt?"Doch nicht erledigt":"Erledigt"}</button></div></div>`).join(""):emptyBox("Kein Plan für diesen Monat.")}</section>`;
 }
 /* Heute-Liste wie bei Apple: Wartet · Verschieben · Erledigt (je Gerät + gemeinsam gespeichert) */
 const hzKey=x=>{ let h=0; const t=String(x.t)+"|"+String(x.s); for(let i=0;i<t.length;i++) h=(h*31+t.charCodeAt(i))|0; return "h"+(h>>>0).toString(36); };
@@ -3623,6 +3631,7 @@ function vStart(){
   { const fa=finAtt(y).filter(x=>x.c==="bad"); if(fa.length) att.push({c:"bad",t:fa[0].t,s:fa[0].s,a:`<button class="btn sm" data-act="go" data-tab="geld" data-sub="hub">Finanzen öffnen</button>`}); }
   list("wohnungen").filter(w=>inMyObj(w.objektId)&&!st.data.objekte[w.objektId]?.verkauft&&!mieterOf(w.id)).forEach(w=>{ const i=insOf(w.id); att.push({c:"neutral",t:`Wohnung frei: ${w.lage||w.id}`,s:`${st.data.objekte[w.objektId]?.name||""}${i&&i.status!=="Vermietet"?` · Neuvermietung: ${i.status}`:""}`,a:`<button class="btn sm pri" data-act="einziehen" data-w="${esc(w.id)}">Mieter einziehen</button>`}); });
   try{ if(typeof stapelAufgaben==="function") stapelAufgaben(att); }catch(e){}
+  list("ausgaben").filter(a=>a.mieterAuslage?.offen).forEach(a=>att.unshift({c:"warn",t:`Geld zurück an ${a.mieterAuslage.name}: ${eur(a.mieterAuslage.betrag)}`,s:`${a.mieterAuslage.art}${a.mieterAuslage.iban?` · IBAN ${a.mieterAuslage.iban}`:""} · ${a.beschreibung||""}`.slice(0,160),a:`<button class="btn sm pri" data-act="auslageErstattet" data-id="${esc(a.id)}">✓ Erstattet</button>${a.belegAsset?`<a class="btn sm" href="${esc(assetUrl(a.belegAsset))}" target="_blank" rel="noopener">Beleg</a>`:""}`}));
   if(st.vjob){ const j=st.vjob, sek=Math.round((Date.now()-(j.t0||Date.now()))/1000);
     if(j.status==="liest") att.unshift({c:"neutral",t:"Vertrag wird im Hintergrund gelesen …",s:`${j.n} Seite${j.n>1?"n":""} · seit ${sek<60?sek+" Sek.":Math.floor(sek/60)+" Min."} – du kannst weiterarbeiten`,a:""});
     else if(j.status==="fehler") att.unshift({c:"bad",t:"Vertrag konnte nicht gelesen werden",s:j.err||"",a:`<button class="btn sm pri" data-act="vjobNochmal">Nochmal lesen</button><button class="btn sm" data-act="vjobHand">Von Hand eintragen</button><button class="btn sm ghost" data-act="vjobWeg">Verwerfen</button>`});
@@ -3631,7 +3640,7 @@ function vStart(){
   list("mieter").filter(m=>m.pruefen&&m.aktiv!==false).forEach(m=>att.unshift({c:"warn",t:`Neuer Mieter aus Vertrag: ${m.name}${m.mitmieter?" & "+m.mitmieter:""}`,s:`${wohnFull(m.wohnungId)} · Kaltmiete ${m.kalt!=null?eur(m.kalt):"?"} · Beginn ${m.beginn?fmtDate(m.beginn):"?"} – bitte prüfen`,a:`<button class="btn sm pri" data-act="vjobPruefen" data-id="${esc(m.id)}">Prüfen</button><button class="btn sm" data-act="vjobPasst" data-id="${esc(m.id)}">✓ Passt</button>`}));
   const noTel=ms.filter(m=>!m.telefon).length;
   if(noTel) att.push({c:"neutral",t:`${noTel} Mieter ohne Telefonnummer`,s:"Ohne Nummer funktionieren die WhatsApp-Knöpfe nicht.",a:`<button class="btn sm" data-act="go" data-tab="haeuser" data-sub="mieter">Mieter öffnen</button>`});
-  const kw=list("objekte").map(o=>{ const r=kwEntries(o.id).find(r=>r.monat===ym); return r?{o,r}:null; }).filter(Boolean);
+  const kw=list("objekte").map(o=>{ const r=kwEntries(o.id).find(kwAktuell); return r?{o,r}:null; }).filter(Boolean);
   const hr=new Date().getHours(), gruss=hr<11?"Guten Morgen":(hr<18?"Guten Tag":"Guten Abend"), vn=((window.__wnIch&&!window.__wnIch.master&&window.__wnIch.name)||st.cfg?.name||"").split(" ")[0];
   return `
   
@@ -3654,7 +3663,7 @@ function vStart(){
     <div class="kpi ${sOpen.length?"warn":""}" data-act="go" data-tab="tickets" style="cursor:pointer"><div class="v">${sOpen.length}</div><div class="l">Offene Tickets</div></div>
     <div class="kpi"><div class="v">${ms.length}</div><div class="l">Aktive Mieter</div></div>
   </div>
-  <section class="list"><div class="sec-title"><h2>Kehrwoche ${esc(fmtYm(ym))}</h2></div>
+  <section class="list"><div class="sec-title"><h2>Kehrwoche aktuell</h2></div>
   ${kw.length?kw.map(({o,r})=>{const m=mieterOf(kwWho(r));return `<div class="item s-${r.erledigt?"ok":"neutral"}"><div class="head"><div><b>${esc(o.name)}</b><div class="meta">${esc(m?.name||wohnLabel(kwWho(r)))} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"neutral"}">${r.erledigt?"Erledigt":"Offen"}</span></div></div>`;}).join(""):emptyBox(`Noch kein Reinigungsplan. <button class="btn sm" data-act="go" data-tab="gemein" data-sub="kehrwoche">Plan anlegen</button>`)}
   </section>`;
 }
@@ -3930,10 +3939,10 @@ function vGemein(){
   const sub=st.sub.gemein;
   if(sub!=="garten"&&sub!=="brett"){
     const os=list("objekte").sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true})); if(!st.kwObj && os[0]) st.kwObj=os[0].id;
-    const rs=kwEntries(st.kwObj).filter(r=>r.monat>=ymAdd(curYm(),-2));
+    const rs=kwEntries(st.kwObj).filter(r=>(r.bis||r.monat)>=ymAdd(curYm(),-2));
     return `${tabs}<div class="filters"><select data-change="kwObj" aria-label="Objekt">${objOptions(st.kwObj)}</select><button class="btn pri" data-act="kwPlan">Plan erstellen</button><button class="btn" data-act="new" data-col="reinigung" data-pre-objekt-id="${esc(st.kwObj)}">Monat hinzufügen</button></div>
-    <div class="list">${rs.length?rs.map(r=>{const who=kwWho(r), m=mieterOf(who), cur=r.monat===curYm();return `<div class="item s-${r.erledigt?"ok":(r.monat<curYm()?"bad":(cur?"warn":"neutral"))}"><div class="head"><div><b>${esc(fmtYm(r.monat))}${cur?" · aktuell":""}</b><div class="meta">${esc(m?.name||wohnLabel(who))}${r.tauschId?` (getauscht mit ${esc(mieterOf(r.wohnungId)?.name||wohnLabel(r.wohnungId))})`:""} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"neutral"}">${r.erledigt?"Erledigt":"Offen"}</span></div>
-      <div class="row"><button class="btn sm" data-act="kwDone" data-id="${esc(r.id)}">${r.erledigt?"Doch nicht erledigt":"Erledigt"}</button>${waBtn(m?.telefon,tmsg(m,"kw",fmtYm(r.monat,mL(m)),r.bereich||tr("Hausmeister/Reinigung",mL(m))),"Erinnern")}<button class="btn sm" data-act="edit" data-col="reinigung" data-id="${esc(r.id)}">Tauschen / Bearbeiten</button>${!r.erledigt&&r.monat<=curYm()?`<button class="btn sm danger" data-act="kwFail" data-id="${esc(r.id)}">Nicht erledigt melden</button>`:""}</div></div>`;}).join(""):emptyBox("Für dieses Haus gibt es noch keinen Plan. „Plan erstellen“ verteilt die Monate reihum auf die Wohnungen.")}</div>`;
+    <div class="list">${rs.length?rs.map(r=>{const who=kwWho(r), m=mieterOf(who), cur=kwAktuell(r);return `<div class="item s-${r.erledigt?"ok":(kwVorbei(r)?"bad":(cur?"warn":"neutral"))}"><div class="head"><div><b>${esc(kwLabel(r))}${cur?" · aktuell":""}</b><div class="meta">${esc(m?.name||wohnLabel(who))}${r.tauschId?` (getauscht mit ${esc(mieterOf(r.wohnungId)?.name||wohnLabel(r.wohnungId))})`:""} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"neutral"}">${r.erledigt?"Erledigt":"Offen"}</span></div>
+      <div class="row"><button class="btn sm" data-act="kwDone" data-id="${esc(r.id)}">${r.erledigt?"Doch nicht erledigt":"Erledigt"}</button>${waBtn(m?.telefon,tmsg(m,"kw",kwLabel(r,mL(m)),r.bereich||tr("Hausmeister/Reinigung",mL(m))),"Erinnern")}<button class="btn sm" data-act="edit" data-col="reinigung" data-id="${esc(r.id)}">Tauschen / Bearbeiten</button>${!r.erledigt&&(r.bis?r.monat<=today():r.monat<=curYm())?`<button class="btn sm danger" data-act="kwFail" data-id="${esc(r.id)}">Nicht erledigt melden</button>`:""}</div></div>`;}).join(""):emptyBox("Für dieses Haus gibt es noch keinen Plan. „Plan erstellen“ verteilt die Monate reihum auf die Wohnungen.")}</div>`;
   }
   if(sub==="garten"){
     const gs=list("garten").filter(g=>g.datum>=today()).sort((a,b)=>(a.datum+a.von).localeCompare(b.datum+b.von));
@@ -4054,6 +4063,7 @@ const ACT={
     else if(d.v==="warte"){ hzSet(k,{s:"warte",t:today()}); toast("Unter „Wartet“ abgelegt"); }
     else if(d.v==="zurueck") hzSet(k,null);
     else plusSheet([["Morgen","",()=>hzSet(k,{s:"bis",d:add(1)})],["In 3 Tagen","",()=>hzSet(k,{s:"bis",d:add(3)})],["Nächste Woche","",()=>hzSet(k,{s:"bis",d:add(7)})],["Nächsten Monat","",()=>hzSet(k,{s:"bis",d:add(30)})]],"Verschieben auf …"); },
+  auslageErstattet:async d=>{ const a=st.data.ausgaben[d.id]; if(!a) return; const {id:_i,...r}=a; r.mieterAuslage={...r.mieterAuslage,offen:false,erstattetAm:today()}; await st.db.collection("ausgaben").doc(d.id).set(r); toast("Als erstattet markiert – der Mieter sieht es"); },
   vjobNochmal:()=>{ const j=st.vjob; if(!j?.files) return; vertragHintergrund(j.files,j.wid,true); },
   vjobHand:()=>{ const j=st.vjob; st.vjob=null; stashSet("vjob",null).catch(()=>{}); render(); openForm("mieter",null,j?.wid?{wohnungId:j.wid}:{},{}); },
   vjobWeg:()=>{ st.vjob=null; stashSet("vjob",null).catch(()=>{}); render(); toast("Verworfen"); },
@@ -4073,7 +4083,7 @@ const ACT={
   mAntraege:()=>{ const p=pm(); if(!p) return; const it=[["Stellplatz / Garage mieten","",()=>ACT.mNew({t:"vstell"})],["Bescheinigung anfordern","Mietbescheinigung, Wohnungsgeber",()=>ACT.mNew({t:"anfrage"})],["Ratenzahlung beantragen","",()=>ACT.mNew({t:"vrate"})],["Vollmacht erteilen","z. B. für Übergabe, Schlüssel",()=>ACT.mVollm({})],["Zwischenzähler-Vereinbarung","",()=>ACT.mNew({t:"vverbr"})],["Internet / WLAN beantragen","Eigenes Passwort für deine Wohnung",()=>ACT.mNew({t:"vwlan"})]];
     if(!p.kuendigung) it.push(["Kündigen","Wohnung, Stellplatz, Strom oder Internet – mit Frist und PDF",()=>ACT.mKuend({})]);
     plusSheet(it,"Anträge & Verträge"); },
-  plus:()=>{ if(isTenant()){ const p=pm(); const it=[["Schaden melden","Etwas ist kaputt",()=>ACT.mNew({t:"schaden"})],["Verstoß melden","Gegen die Hausordnung",()=>ACT.mNew({t:"verstoss"})],["Zählerstand","Zähler fotografieren",()=>ACT.mNew({t:"zaehler"})],["Aushang","Schwarzes Brett",()=>ACT.mNew({t:"brett"})]]; if(p?.wohnung?.garten) it.push(["Garten reservieren","",()=>ACT.mNew({t:"garten"})]); it.push(["Antrag oder Vertrag","Stellplatz, Bescheinigung, Kündigung …",()=>ACT.mAntraege()]); return plusSheet(it,"Was möchtest du tun?"); }
+  plus:()=>{ if(isTenant()){ const p=pm(); const it=[["Schaden melden","Etwas ist kaputt",()=>ACT.mNew({t:"schaden"})],["Verstoß melden","Gegen die Hausordnung",()=>ACT.mNew({t:"verstoss"})],["Zählerstand","Zähler fotografieren",()=>ACT.mNew({t:"zaehler"})],["Aushang","Schwarzes Brett",()=>ACT.mNew({t:"brett"})]]; if(p?.wohnung?.garten) it.push(["Garten reservieren","",()=>ACT.mNew({t:"garten"})]); it.push(["Antrag oder Vertrag","Stellplatz, Bescheinigung, Kündigung …",()=>ACT.mAntraege()]); it.splice(3,0,["Beleg einreichen","Selbst bezahlt (z. B. Ersatzteil) – Geld zurück",()=>ACT.mNew({t:"beleg"})]); return plusSheet(it,"Was möchtest du tun?"); }
     const oid=st.objekt||"";
     const it=[["Belege & Rechnungen","Fotografieren oder Fotos/PDFs wählen – auch viele auf einmal",()=>ACT.belegeNeu()],["Mieter einziehen","Vertrag scannen, erstellen oder von Hand",()=>ACT.einziehen({o:oid})],["Ticket","Schaden oder Verstoß",()=>ACT.plusTicket({o:oid})],["Zählerstand","Zähler fotografieren",()=>ACT.scanZaehler({})],["Laufende Kosten / Kredit","Vertrag oder Bescheid hochladen",()=>ACT.finKosten()],["Kaufvertrag","Kaufpreis, Übergabe, Baujahr",()=>ACT.scanKauf({o:oid})],...(st.role==="master"?[["Gehalt / Lohnsteuer","Für die echte Steuerberechnung",()=>ACT.ekScan({p:"ich"})]]:[]),["Aushang","Schwarzes Brett",()=>ACT.new({col:"brett"})]];
     if(oid) it.push(["Wohnung anlegen","In diesem Haus",()=>ACT.new({col:"wohnungen",preObjektId:oid})]); else it.push(["Haus anlegen","Neues Objekt mit Adresse",()=>ACT.new({col:"objekte"})]);
@@ -4171,7 +4181,7 @@ const ACT={
   garten:async d=>{ await st.db.collection("garten").doc(d.id).update({status:d.s}); toast(d.s); if(st.oi&&$("#bd").classList.contains("open")) setTimeout(()=>openObjInfo(st.oi.oid,st.oi.k),200); },
   brettDone:async d=>{ const b=st.data.brett[d.id]; await st.db.collection("brett").doc(d.id).update({status:b.status==="Erledigt"?"Aktiv":"Erledigt"}); },
   kwDone:async d=>{ const r=st.data.reinigung[d.id]; await st.db.collection("reinigung").doc(d.id).update({erledigt:!r.erledigt}); },
-  kwFail:d=>{ const r=st.data.reinigung[d.id]; openForm("verstoesse",null,{wohnungId:kwWho(r),art:"Kehrwoche nicht erledigt",notiz:`Kehrwoche ${fmtYm(r.monat)}: ${r.bereich||""}`}); },
+  kwFail:d=>{ const r=st.data.reinigung[d.id]; openForm("verstoesse",null,{wohnungId:kwWho(r),art:"Kehrwoche nicht erledigt",notiz:`Kehrwoche ${kwLabel(r)}: ${r.bereich||""}`}); },
   kwPlan:()=>openPlan(),
   settings:()=>isTenant()?openMProfil():openSettings(),
   funcs:()=>openFuncs(),
@@ -5577,8 +5587,9 @@ function openPlan(){
   const oid=st.kwObj; const o=st.data.objekte[oid]; if(!o){ toast("Bitte zuerst ein Objekt anlegen"); return; }
   const ws=list("wohnungen").filter(w=>w.objektId===oid).sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}));
   openSheet(`<div class="spread"><h2>Kehrwochen-Plan: ${esc(o.name)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
-  <p class="small" style="margin:0">Die Monate werden reihum auf die ausgewählten Wohnungen verteilt, in der angezeigten Reihenfolge. Einzelne Monate kannst du danach tauschen.</p>
-  <div class="fields"><div class="field"><label for="p_start">Erster Monat</label><input id="p_start" type="month" value="${curYm()}"></div><div class="field"><label for="p_n">Anzahl Monate</label><input id="p_n" type="number" value="12" min="1" max="36"></div>
+  <p class="small" style="margin:0">Die Termine werden reihum auf die ausgewählten Wohnungen verteilt, in der angezeigten Reihenfolge. Einzelne Termine kannst du danach tauschen – oder die Mieter melden einen Tausch selbst in der App.</p>
+  <div class="fields"><div class="field full"><label for="p_rh">Rhythmus</label><select id="p_rh"><option value="14"${(o.kwRhythmus||14)==14?" selected":""}>Alle 2 Wochen</option><option value="7"${o.kwRhythmus==7?" selected":""}>Jede Woche</option><option value="m"${o.kwRhythmus==="m"?" selected":""}>Jeden Monat</option></select></div>
+  <div class="field"><label for="p_start">Beginnt am</label><input id="p_start" type="date" value="${(()=>{ const d=new Date(); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d.toISOString().slice(0,10); })()}"></div><div class="field"><label for="p_n">Wie viele Termine</label><input id="p_n" type="number" value="${(o.kwRhythmus||14)==="m"?12:26}" min="1" max="36"></div>
   <div class="field full"><label for="p_b">Bereich</label><input id="p_b" type="text" value="Treppenhaus, Kellertreppe, Außentreppen, Vorgarten${o.garten?", Gemeinschaftsgarten":""}"></div>
   <div class="field full"><label>Wohnungen in Reihenfolge</label>${ws.length?ws.map((w,i)=>{const m=mieterOf(w.id);return `<div class="field chk"><input type="checkbox" id="p_w${i}" data-w="${esc(w.id)}"${m?" checked":""}><label for="p_w${i}">${esc(w.lage||w.id)} – ${esc(m?.name||"leer")}</label></div>`;}).join(""):`<div class="small">Keine Wohnungen in diesem Haus.</div>`}</div>
   <div class="field chk full"><input type="checkbox" id="p_tausch"${o.kwTausch===false?"":" checked"}><label for="p_tausch">Mieter dürfen untereinander tauschen (sie melden es in der App)</label></div>
@@ -5587,11 +5598,14 @@ function openPlan(){
   $("#p_go").onclick=async()=>{
     const order=[...document.querySelectorAll("#sheet input[data-w]")].filter(x=>x.checked).map(x=>x.dataset.w);
     if(!order.length){ toast("Mindestens eine Wohnung auswählen"); return; }
-    const start=$("#p_start").value||curYm(), n=Math.min(36,Math.max(1,Number($("#p_n").value)||12)), bereich=$("#p_b").value.trim(), over=$("#p_over").checked;
+    const rh=$("#p_rh").value, startD=$("#p_start").value||today(), start=rh==="m"?startD.slice(0,7):startD, n=Math.min(rh==="m"?36:104,Math.max(1,Number($("#p_n").value)||(rh==="m"?12:26))), bereich=$("#p_b").value.trim(), over=$("#p_over").checked;
+    const addT=(d,t)=>{ const x=new Date(d+"T12:00:00"); x.setDate(x.getDate()+t); return x.toISOString().slice(0,10); };
     $("#p_go").disabled=true; let c=0; try{ const {id:_o,...or}=o; await st.db.collection("objekte").doc(oid).set({...or,kwTausch:$("#p_tausch").checked}); }catch(e){}
-    for(let i=0;i<n;i++){ const ym=ymAdd(start,i), id=`${oid}_${ym}`; if(st.data.reinigung[id]&&!over) continue;
-      await st.db.collection("reinigung").doc(id).set({monat:ym,objektId:oid,wohnungId:order[i%order.length],tauschId:"",bereich,erledigt:false,notiz:"",geaendert:new Date().toISOString()}); c++; }
-    closeSheet(); toast(`${c} Monat(e) eingeplant`);
+    try{ const {id:_o2,...or2}=st.data.objekte[oid]||o; await st.db.collection("objekte").doc(oid).set({...or2,kwRhythmus:rh==="m"?"m":+rh}); }catch(e){}
+    if(over) for(const r of kwEntries(oid).filter(r=>kwOffen(r)&&!r.erledigt)) await st.db.collection("reinigung").doc(r.id).delete();
+    for(let i=0;i<n;i++){ const ym=rh==="m"?ymAdd(start,i):addT(start,i*(+rh)), bis=rh==="m"?"":addT(ym,(+rh)-1), id=`${oid}_${ym}`; if(st.data.reinigung[id]&&!over) continue;
+      await st.db.collection("reinigung").doc(id).set({monat:ym,...(bis?{bis}:{}),objektId:oid,wohnungId:order[i%order.length],tauschId:"",bereich,erledigt:false,notiz:"",geaendert:new Date().toISOString()}); c++; }
+    closeSheet(); toast(`${c} Termin(e) eingeplant`);
   };
 }
 async function renderRollen(){

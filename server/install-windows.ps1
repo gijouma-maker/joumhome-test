@@ -39,7 +39,7 @@ if ($nv -lt 22) { throw "Node $nv ist zu alt (mind. 22). Bitte: winget upgrade O
 
 Schritt "2/6 Eigene KI laden (Qwen3-VL + DeepSeek-OCR, zusammen ca. 13 GB – dauert etwas)"
 try { ollama list | Out-Null } catch { Start-Process ollama -ArgumentList "serve" -WindowStyle Hidden; Start-Sleep 5 }
-ollama pull qwen3-vl:8b
+ollama pull qwen3-vl:4b-instruct
 ollama pull deepseek-ocr
 [Environment]::SetEnvironmentVariable("OLLAMA_IGPU_ENABLE", "1", "Machine") # AMD-Grafikchip im Laptop mitrechnen lassen (Ollama lässt ihn sonst weg)
 ollama pull qwen3:4b
@@ -70,7 +70,7 @@ foreach ($a in $Apps) {
     $code = -join ((48..57) + (65..90) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
     @(
       "WN_KI=lokal",
-      "WN_OLLAMA_MODELL=qwen3-vl:8b",
+      "WN_OLLAMA_MODELL=qwen3-vl:4b-instruct",
       "WN_OCR_MODELL=deepseek-ocr",
       "WN_TEXT_MODELL=qwen3:4b",
       "WN_SETUP_CODE=$code",

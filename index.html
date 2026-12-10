@@ -4080,6 +4080,26 @@ const prefillFrom=ds=>{ const p={}; if(ds.preObjektId) p.objektId=ds.preObjektId
 /* Was die eigene KI auf dem Server gerade tut (für „Heute“) */
 let KIST=null, KIST_T=0;
 function kiStatusHol(){ if(!window.JH?.server) return null; if(Date.now()-KIST_T>8000){ KIST_T=Date.now(); fetch("/api/ki-status",{credentials:"same-origin",headers:{"x-wn":"1"}}).then(r=>r.ok?r.json():null).then(j=>{ const neu=JSON.stringify(j)!==JSON.stringify(KIST); KIST=j; if(neu&&st.tab==="start"&&!$("#bd").classList.contains("open")) render(); }).catch(()=>{}); } return KIST; }
+/* KI-Check: zeigt, wo die Zeit hängt (Laden, Bild lesen, Antworten) und ob der Grafikchip mitrechnet */
+async function kiCheck(){
+  openSheet(`<div class="spread"><h2>KI-Check</h2><button class="btn sm" data-act="close">Schließen</button></div><p class="small">Wird geprüft …</p>`);
+  let d; try{ const r=await fetch("/api/ki-diagnose",{credentials:"same-origin",headers:{"x-wn":"1"}}); d=await r.json(); }catch(e){ d=null; }
+  if(!d){ $("#sheet").innerHTML=`<div class="spread"><h2>KI-Check</h2><button class="btn sm" data-act="close">Schließen</button></div><p>Server nicht erreichbar.</p>`; return; }
+  const gpu=d.modelle.length?Math.max(...d.modelle.map(m=>m.grafikAnteil)):null, M=d.messungen||[], tipps=[];
+  if(!d.erreichbar) tipps.push("Die eigene KI (Ollama) antwortet nicht. Lenovo neu starten oder Ollama öffnen.");
+  if(gpu===0) tipps.push("Der Grafikchip rechnet nicht mit – alles läuft nur auf dem Prozessor. Ollama auf die neueste Version bringen (nutzt dann den Radeon-Grafikchip über Vulkan) und den AMD-Grafiktreiber aktualisieren.");
+  if(M.filter(m=>m.laden>15).length>=2) tipps.push("Die KI-Modelle werden immer wieder neu geladen (jedes Mal viele Sekunden). Abhilfe: in Windows die Umgebungsvariable OLLAMA_MAX_LOADED_MODELS=2 setzen und Ollama neu starten.");
+  if(M.some(m=>m.lesenTokens>2500)) tipps.push("Die Fotos sind für die KI sehr groß (viele Bildteile). Die App verkleinert sie ab diesem Update stärker.");
+  const z=m=>`<div class="item"><div class="head"><b>${m.art==="ocr"?"Text erkennen":m.art==="bild"?"Lesen mit Bild":"Einordnen"}</b><span class="meta">${m.gesamt} Sek.</span></div><div class="meta">Laden ${m.laden} s · Lesen ${m.lesen} s (${m.lesenTokens} Teile) · Antworten ${m.antworten} s · ${esc(m.modell)}</div></div>`;
+  const txt=JSON.stringify({ollama:d.ollama,modelle:d.modelle,messungen:M,einstellung:d.einstellung},null,1);
+  $("#sheet").innerHTML=`<div class="spread"><h2>KI-Check</h2><button class="btn sm" data-act="close">Schließen</button></div>
+   <div class="card"><b>Ollama ${esc(d.ollama||"–")}</b> · ${d.erreichbar?"läuft":"antwortet nicht"}<div class="meta">${d.modelle.length?d.modelle.map(m=>`${esc(m.name)}: ${m.groesseGB} GB, ${m.grafikAnteil} % im Grafikchip`).join("<br>"):"Gerade kein Modell geladen"}</div>
+   <div class="meta">Rechnet auf: ${gpu==null?"(erst nach dem nächsten Beleg sichtbar)":gpu>=90?"Grafikchip ✓":gpu>0?`teils Grafikchip (${gpu} %)`:"nur Prozessor"}</div></div>
+   ${tipps.length?`<div class="card"><b>Was hilft</b>${tipps.map(t=>`<p class="small">• ${esc(t)}</p>`).join("")}</div>`:""}
+   <h3>Letzte Durchläufe</h3><div class="list">${M.length?M.slice().reverse().map(z).join(""):`<p class="small">Noch keine Messung seit dem letzten Server-Start.</p>`}</div>
+   <button class="btn" id="kiCopy" style="margin-top:10px">Für Claude kopieren</button><p class="small">Kopieren und in den Claude-Chat einfügen – dann sehe ich, wo es hängt.</p>`;
+  $("#kiCopy").onclick=async()=>{ try{ await navigator.clipboard.writeText(txt); toast("Kopiert"); }catch(e){ prompt("Kopieren:",txt); } };
+}
 function minTxt(sek){ sek=Math.round(sek); return sek<60?sek+" Sek.":sek<5400?Math.round(sek/60)+" Min.":Math.round(sek/360)/10+" Std."; }
 setInterval(()=>{ try{ if(st.tab==="start"&&(st.vjob?.status==="liest"||window.__stapelOffen?.())) kiStatusHol(); }catch(e){} },10000);
 const PROFI=()=>{ try{ return localStorage.getItem("jh_profi")==="1"; }catch(e){ return false; } };
@@ -4090,7 +4110,7 @@ const MEHR=[
  ["Belege",[["Belege & Rechnungen","Fotografieren oder Fotos/PDFs wählen",()=>ACT.belegeNeu()],["Belege prüfen","Neu gelesene Bons bestätigen",()=>ACT.belegPruefliste()]]],
  ["Haus & App",[["Gemeinschaft","Kehrwoche, Garten, Schwarzes Brett",()=>goView("gemein","kehrwoche")],["Einstellungen","Profil, Sicherung, alle Funktionen",()=>ACT.einstellungen()]]]
 ];
-function einstellItems(){ return [["Mein Profil","IBAN, Anschrift, Rollen",()=>ACT.settings()],[PROFI()?"✓ Alle Funktionen werden gezeigt":"Alle Funktionen zeigen",PROFI()?"Tippen für die einfache Ansicht":"Neuvermietung, Rendite, Anlage V, Wartung, WLAN …",()=>ACT.profi()],["Datensicherung","Sichern und wiederherstellen",()=>ACT.bkOpen()],["Fristen & Termine","In den Handy-Kalender",()=>ACT.fristen()],["KI-Assistent","Frage stellen",()=>ACT.chat()],["Belege für Claude zum Gegenprüfen","ZIP mit Bon-Fotos und Ergebnissen",()=>ACT.belegExportClaude()],["Lern-Speicher der KI","Was die KI sich gemerkt hat",()=>ACT.lernOpen()],["Pakete","Dein Paket",()=>openPakete()],["Speedtest","Internet messen",()=>ACT.speed()],["Datenschutzhinweise","Muster für Mieter",()=>ACT.dsInfo()]]; }
+function einstellItems(){ return [["Mein Profil","IBAN, Anschrift, Rollen",()=>ACT.settings()],...(window.JH?.server?[["KI-Check","Warum dauert das Lesen so lange?",()=>kiCheck()]]:[]),[PROFI()?"✓ Alle Funktionen werden gezeigt":"Alle Funktionen zeigen",PROFI()?"Tippen für die einfache Ansicht":"Neuvermietung, Rendite, Anlage V, Wartung, WLAN …",()=>ACT.profi()],["Datensicherung","Sichern und wiederherstellen",()=>ACT.bkOpen()],["Fristen & Termine","In den Handy-Kalender",()=>ACT.fristen()],["KI-Assistent","Frage stellen",()=>ACT.chat()],["Belege für Claude zum Gegenprüfen","ZIP mit Bon-Fotos und Ergebnissen",()=>ACT.belegExportClaude()],["Lern-Speicher der KI","Was die KI sich gemerkt hat",()=>ACT.lernOpen()],["Pakete","Dein Paket",()=>openPakete()],["Speedtest","Internet messen",()=>ACT.speed()],["Datenschutzhinweise","Muster für Mieter",()=>ACT.dsInfo()]]; }
 
 function vMehr(){
   const pr=PROFI();

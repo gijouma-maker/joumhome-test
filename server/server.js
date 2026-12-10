@@ -313,14 +313,34 @@ async function googleOcr(b64) {
     return String(j.responses?.[0]?.fullTextAnnotation?.text || "").trim();
   } catch (e) { console.error("Google Vision:", e.message); return null; } finally { clearTimeout(t); }
 }
+/* Ollama immer mit stream:true aufrufen. Grund (Fehler 10.12.2026 „fetch failed“): Node-fetch bricht ab, wenn 5 Minuten
+   lang keine Antwort-Kopfzeile kommt (undici headersTimeout). Bei stream:true schickt Ollama sofort Kopf und dann laufend Teile.
+   Nebenbei: Ollama liefert Zeiten (Laden, Bild/Text lesen, Antworten) → /api/ki-diagnose zeigt, wo die Zeit hängt. */
+const KIMESS = [];
+async function ollamaChat(body, ms, art) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms), t0 = Date.now();
+  try {
+    const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, stream: true }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error((art === "ocr" ? "OCR (" + body.model + "): " : "Eigene KI: ") + (j.error || r.status)), { status: 502, code: "ki_fehler" }); }
+    const dec = new TextDecoder(); let rest = "", text = "", ende = null;
+    for await (const teil of r.body) {
+      rest += dec.decode(teil, { stream: true }); let i;
+      while ((i = rest.indexOf("\n")) >= 0) { const z = rest.slice(0, i).trim(); rest = rest.slice(i + 1); if (!z) continue; let j; try { j = JSON.parse(z); } catch (e) { continue; }
+        if (j.error) throw Object.assign(new Error("Eigene KI: " + j.error), { status: 502, code: "ki_fehler" });
+        if (j.message?.content) text += j.message.content; if (j.done) ende = j; }
+    }
+    const s = x => Math.round((x || 0) / 1e9 * 10) / 10;
+    if (ende) { KIMESS.push({ art, modell: body.model, bilder: (body.messages?.at(-1)?.images || []).length, gesamt: s(ende.total_duration), laden: s(ende.load_duration), lesen: s(ende.prompt_eval_duration), lesenTokens: ende.prompt_eval_count || 0, antworten: s(ende.eval_duration), antwortTokens: ende.eval_count || 0, zeit: jetzt() }); if (KIMESS.length > 20) KIMESS.shift(); }
+    return text;
+  } catch (e) {
+    if (e.name === "AbortError") throw Object.assign(new Error("Eigene KI hat zu lange gebraucht (" + Math.round((Date.now() - t0) / 60e3) + " Min.)."), { status: 504, code: "ki_fehler" });
+    if (e.cause?.code === "ECONNREFUSED") throw Object.assign(new Error("Eigene KI (Ollama) läuft nicht."), { status: 503, code: "no_key" });
+    throw e;
+  } finally { clearTimeout(t); }
+}
 async function ollamaOcr(b64) { // DeepSeek-OCR: Bild → reiner Text
-  const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: CFG.ocrModell, stream: false, keep_alive: "30m", options: { temperature: 0 }, messages: [{ role: "user", content: "Free OCR.", images: [b64] }] }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error("OCR (" + CFG.ocrModell + "): " + (j.error || r.status)), { status: 502, code: "ki_fehler" });
-  return String(j.message?.content || "").trim();
+  const t = await ollamaChat({ model: CFG.ocrModell, keep_alive: "24h", options: { temperature: 0 }, messages: [{ role: "user", content: "Free OCR.", images: [b64] }] }, 10 * 60e3, "ocr");
+  return String(t || "").trim();
 }
 async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
   const istBeleg = bilder?.length && kiArtVon({ prompt, nachrichten, bilder }) === "beleg";
@@ -342,24 +362,12 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
       if (!mitBild) bilder = [];
     }
   }
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), (bilder?.length ? 12 : 6) * 60e3);
-  try {
-    const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", {
-      method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, stream: false, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: Number(CFG.numCtx) || (bilder?.length || String(prompt || "").length + JSON.stringify(nachrichten || "").length > 6000 ? 16384 : 8192) }, /* Verträge mit mehreren Seiten + OCR-Text brauchen mehr Platz */
-        ...(alsJson ? { format: "json" } : {}),
-        messages: verlauf({ prompt, nachrichten, json: alsJson }).map((m, i, a) => i === a.length - 1 ? { ...m, images: (bilder || []).slice(0, 4).map(b => b.data).filter(Boolean) } : m),
-      }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error("Eigene KI: " + (j.error || r.status)), { status: 502, code: "ki_fehler" });
-    return String(j.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-  } catch (e) {
-    if (e.name === "AbortError") throw Object.assign(new Error("Eigene KI hat zu lange gebraucht."), { status: 504, code: "ki_fehler" });
-    if (e.cause?.code === "ECONNREFUSED") throw Object.assign(new Error("Eigene KI (Ollama) läuft nicht."), { status: 503, code: "no_key" });
-    throw e;
-  } finally { clearTimeout(t); }
+  const text = await ollamaChat({
+    model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: Number(CFG.numCtx) || (bilder?.length || String(prompt || "").length + JSON.stringify(nachrichten || "").length > 6000 ? 16384 : 8192) }, /* Verträge mit mehreren Seiten + OCR-Text brauchen mehr Platz */
+    ...(alsJson ? { format: "json" } : {}),
+    messages: verlauf({ prompt, nachrichten, json: alsJson }).map((m, i, a) => i === a.length - 1 ? { ...m, images: (bilder || []).slice(0, 4).map(b => b.data).filter(Boolean) } : m),
+  }, (bilder?.length ? 15 : 8) * 60e3, bilder?.length ? "bild" : "text");
+  return String(text || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 }
 /* Wer darf Claude benutzen? Nur der Master und die Vermieter, die er freischaltet – alle anderen nutzen die eigene KI */
 /* Chef-Rechte: in Apps mit Mandanten (JoumHome) der Master, in Apps ohne Mandanten (WN, JoumLive) der Inhaber/Chef */
@@ -539,6 +547,12 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, login, pass, name, telefon: dd.telefon || String(d.telefon || "") });
   }
   if (p[0] === "ki-status" && req.method === "GET") return json(res, 200, kiStatus());
+  if (p[0] === "ki-diagnose" && req.method === "GET") {
+    const o = CFG.ollamaUrl.replace(/\/$/, ""), hol = async u => { try { const r = await fetch(o + u, { signal: AbortSignal.timeout(5000) }); return await r.json(); } catch (e) { return null; } };
+    const [ver, ps] = await Promise.all([hol("/api/version"), hol("/api/ps")]);
+    const modelle = (ps?.models || []).map(m => ({ name: m.name, groesseGB: Math.round(m.size / 1e8) / 10, imGrafikchipGB: Math.round((m.size_vram || 0) / 1e8) / 10, grafikAnteil: m.size ? Math.round((m.size_vram || 0) / m.size * 100) : 0 }));
+    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), einstellung: { modell: CFG.ollamaModell, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
+  }
   if (p[0] === "zugang-vorschlag" && req.method === "GET") { if (!istOwner(u) && !u.master) return json(res, 403, { fehler: "Nur für den Vermieter." }); return json(res, 200, { login: loginVorschlag(url.searchParams.get("name") || ""), pass: startPasswort() }); }
   /* Personen aus übernommenen Daten, die noch keinen Zugang haben */
   if (p[0] === "ohnezugang" && req.method === "GET") {

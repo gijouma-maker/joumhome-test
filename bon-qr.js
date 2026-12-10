@@ -95,7 +95,7 @@
       var V = grauVon(img, 600), rahmen = null; try { rahmen = papierRahmen(V, 20); } catch (e) {}
       var sx = 0, sy = 0, sw = img.width, sh = img.height;
       if (rahmen) { sx = Math.round(rahmen.x * img.width); sy = Math.round(rahmen.y * img.height); sw = Math.round(rahmen.w * img.width); sh = Math.round(rahmen.h * img.height); }
-      var maxS = opt.fein ? 2600 : 2000, sc = Math.min(opt.fein ? 2 : 1.5, maxS / Math.max(sw, sh)); // kleine Fotos etwas vergrößern
+      var maxS = opt.fein ? 2200 : 1600, sc = Math.min(opt.fein ? 1.6 : 1.2, maxS / Math.max(sw, sh)); // Größe begrenzt: jedes Bildteil kostet auf dem Laptop Rechenzeit (1600 px ≈ halb so viel wie 2000 px)
       var w = Math.round(sw * sc), h = Math.round(sh * sc);
       var c = document.createElement("canvas"); c.width = w; c.height = h; var g = c.getContext("2d", { willReadFrequently: true });
       g.imageSmoothingQuality = "high"; g.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);

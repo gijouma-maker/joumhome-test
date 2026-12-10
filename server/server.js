@@ -325,6 +325,15 @@ async function googleOcr(b64) {
    lang keine Antwort-Kopfzeile kommt (undici headersTimeout). Bei stream:true schickt Ollama sofort Kopf und dann laufend Teile.
    Nebenbei: Ollama liefert Zeiten (Laden, Bild/Text lesen, Antworten) → /api/ki-diagnose zeigt, wo die Zeit hängt. */
 const KIMESS = [];
+/* Rechnet Ollama nur auf dem Prozessor? (alle 5 Min. über /api/ps geprüft). Dann bekommt das Hauptmodell kein Bild mehr,
+   sobald die Texterkennung genug Text gefunden hat – Bilder kosten ohne Grafikchip viele Minuten (Lenovo 10.12.: >10 Min. pro Vertrag). */
+const KIGPU = { nurCpu: null, t: 0 };
+async function nurCpu() {
+  if (Date.now() - KIGPU.t < 5 * 60e3 && KIGPU.nurCpu != null) return KIGPU.nurCpu;
+  try { const j = await (await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/ps", { signal: AbortSignal.timeout(4000) })).json(); const m = j.models || [];
+    if (m.length) { KIGPU.nurCpu = m.every(x => !x.size_vram); KIGPU.t = Date.now(); } } catch (e) {}
+  return process.env.WN_KI_BILDER === "immer" ? false : !!KIGPU.nurCpu;
+}
 async function ollamaChat(body, ms, art) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms), t0 = Date.now();
   if (KISTAT.jetzt) Object.assign(KISTAT.jetzt, { schritt: art, phase: "lesen", zeichen: 0, schrittSeit: t0 });
@@ -365,7 +374,8 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
       const zusatz = "\n\nText, der auf dem Foto steht (per OCR gelesen, kann kleine Lesefehler haben):\n---\n" + texte.join("\n---\n").slice(0, 12000) + "\n---";
       const genugText = texte.join("").replace(/\s+/g, "").length >= 80 * Math.max(1, texte.length);
       if (schnell && !genugText && kiArtVon({ prompt, nachrichten, bilder }) === "beleg") throw Object.assign(new Error("schwer lesbar"), { status: 422, code: "schwer" }); // schneller Durchgang: später gründlich
-      const mitBild = /vl|vision|llava|gemma3/i.test(CFG.ollamaModell) && !(process.env.WN_OCR_NUR_TEXT !== "0" && genugText && kiArtVon({ prompt, nachrichten, bilder }) === "beleg"); // Verträge (oft handschriftlich) behalten das Bild // Bild nur, wenn die OCR zu wenig Text fand – spart auf dem Laptop viele Minuten
+      const nurText = process.env.WN_OCR_NUR_TEXT !== "0" && genugText && (kiArtVon({ prompt, nachrichten, bilder }) === "beleg" || await nurCpu());
+      const mitBild = /vl|vision|llava|gemma3/i.test(CFG.ollamaModell) && !nurText; // Verträge (oft handschriftlich) behalten das Bild // Bild nur, wenn die OCR zu wenig Text fand – spart auf dem Laptop viele Minuten
       if (Array.isArray(nachrichten) && nachrichten.length) { nachrichten = nachrichten.slice(); const l = nachrichten.at(-1); nachrichten[nachrichten.length - 1] = { ...l, content: (typeof l.content === "string" ? l.content : JSON.stringify(l.content)) + zusatz }; }
       else prompt = String(prompt || "") + zusatz;
       if (!mitBild) bilder = [];
@@ -568,7 +578,7 @@ async function api(req, res, url) {
         const zl = b.toString("utf8").split(/\r?\n/), kurz = z => z.replace(/\b[A-Z]:\\Users\\[^\\]+/gi, "…").slice(0, 300);
         gpuLog = [...zl.filter(z => /inference compute|vulkan|rocm|hip|no compatible gpu|discovering|amdgpu|radeon/i.test(z)).slice(-8), ...zl.filter(z => /reloading model|offload/i.test(z)).slice(-3)].map(kurz); } } catch (e) {}
     const tags = await hol("/api/tags");
-    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
+    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
   }
   if (p[0] === "ki-modell" && req.method === "POST") { // Chef: schnelles (4b) oder genaues (8b) Bild-Modell wählen, fehlendes Modell lädt Ollama selbst herunter
     if (!istChef(u)) return json(res, 403, { fehler: "Nur für den Master/Chef" });

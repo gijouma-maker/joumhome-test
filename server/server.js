@@ -96,11 +96,14 @@ a{color:#E8B931!important}.z{border-top-color:#262626!important}
 img#lo{border-radius:18px}
 </style>`;
 }
+/* Immer dieselbe Kontextgröße: Wechselt num_ctx (z. B. 4096 ↔ 16384), lädt Ollama das ganze Modell neu
+   (Protokoll Lenovo 10.12.: „reloading model, reason=runner options changed“ alle paar Minuten). 62 GB RAM reichen für 16384. */
+const KI_CTX = Number(CFG.numCtx) || 16384;
 /* KI vorwärmen: Modell gleich beim Start in den Speicher laden, damit die erste Frage nicht eine Minute dauert */
 setTimeout(() => {
   if (CFG.kiArt !== "lokal" || !CFG.ollamaUrl) return;
   for (const m of [...new Set([CFG.textModell, CFG.ollamaModell].filter(Boolean))])
-    fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: m, keep_alive: "24h" }) })
+    fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: m, keep_alive: "24h", options: { num_ctx: KI_CTX } }) })
       .then(r => console.log("KI vorgewärmt:", m, r.status)).catch(() => {});
 }, 5000);
 /* Joum 4D Build läuft mit auf diesem Server unter /j4d/ (gleiche Adresse → gleiche Anmeldung, eigene KI, gemeinsame Daten).
@@ -367,7 +370,7 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
     }
   }
   const text = await ollamaChat({
-    model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: Number(CFG.numCtx) || (bilder?.length || String(prompt || "").length + JSON.stringify(nachrichten || "").length > 6000 ? 16384 : 8192) }, /* Verträge mit mehreren Seiten + OCR-Text brauchen mehr Platz */
+    model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: KI_CTX }, /* immer gleich, sonst lädt Ollama das Modell neu */
     ...(alsJson ? { format: "json" } : {}),
     messages: verlauf({ prompt, nachrichten, json: alsJson }).map((m, i, a) => i === a.length - 1 ? { ...m, images: (bilder || []).slice(0, 4).map(b => b.data).filter(Boolean) } : m),
   }, (bilder?.length ? 15 : 8) * 60e3, bilder?.length ? "bild" : "text");
@@ -558,8 +561,9 @@ async function api(req, res, url) {
     // Warum (nicht) Grafikchip? Ollama schreibt es beim Start in sein Protokoll (Windows: %LOCALAPPDATA%\Ollama\server.log)
     let gpuLog = [];
     try { const lp = process.env.OLLAMA_LOG || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Ollama", "server.log") : "");
-      if (lp && fs.existsSync(lp)) { const st = fs.statSync(lp), fd = fs.openSync(lp, "r"), n = Math.min(st.size, 400000), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); fs.closeSync(fd);
-        gpuLog = b.toString("utf8").split(/\r?\n/).filter(z => /inference compute|vulkan|rocm|no compatible gpu|offload|vram|gpu/i.test(z)).slice(-12).map(z => z.replace(/\b[A-Z]:\\Users\\[^\\]+/gi, "…").slice(0, 300)); } } catch (e) {}
+      if (lp && fs.existsSync(lp)) { const st = fs.statSync(lp), fd = fs.openSync(lp, "r"), n = Math.min(st.size, 3000000), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); fs.closeSync(fd);
+        const zl = b.toString("utf8").split(/\r?\n/), kurz = z => z.replace(/\b[A-Z]:\\Users\\[^\\]+/gi, "…").slice(0, 300);
+        gpuLog = [...zl.filter(z => /inference compute|vulkan|rocm|hip|no compatible gpu|discovering|amdgpu|radeon/i.test(z)).slice(-8), ...zl.filter(z => /reloading model|offload/i.test(z)).slice(-3)].map(kurz); } } catch (e) {}
     const tags = await hol("/api/tags");
     return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
   }

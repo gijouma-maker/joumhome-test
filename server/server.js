@@ -101,7 +101,7 @@ img#lo{border-radius:18px}
 const KI_CTX = Number(CFG.numCtx) || 16384;
 /* Nicht alle Kerne belegen: Der Lenovo ist Server UND Arbeitsgerät. Volle Dauerlast über Stunden → Hitze, Lüfter, Abstürze (10.12. zweimal).
    Gleicher Wert bei JEDEM Aufruf, sonst lädt Ollama das Modell neu. Ändern: .env WN_KI_THREADS=8 (schneller) oder 4 (kühler). */
-const KI_THREADS = Number(process.env.WN_KI_THREADS) || 4; // 10.12.: nach 3 Abstürzen von 6 auf 4 gesenkt
+const KI_THREADS = Number(process.env.WN_KI_THREADS) || 6; // 10.12.: Abstürze kamen vom Grafiktreiber (0x139), nicht von Hitze (30 °C) → wieder 6
 /* KI vorwärmen: Modell gleich beim Start in den Speicher laden, damit die erste Frage nicht eine Minute dauert */
 setTimeout(() => {
   if (CFG.kiArt !== "lokal" || !CFG.ollamaUrl) return;

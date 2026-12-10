@@ -8,6 +8,11 @@ $t = @()
 $t += "=== Joum Absturz-Check $(Get-Date -Format 'dd.MM.yyyy HH:mm') ==="
 $t += "Laufzeit seit Start: " + ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).ToString("hh\:mm")
 try { $tz = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -First 1; $t += "Temperatur jetzt: " + [math]::Round($tz.CurrentTemperature / 10 - 273.15) + " °C" } catch {}
+$t += "Grafikchip-Schalter OLLAMA_IGPU_ENABLE: Maschine=" + [Environment]::GetEnvironmentVariable("OLLAMA_IGPU_ENABLE", "Machine") + " Benutzer=" + [Environment]::GetEnvironmentVariable("OLLAMA_IGPU_ENABLE", "User") + " (leer = aus)"
+$dumps = Get-ChildItem C:\Windows\Minidump -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5
+if ($dumps) { $t += "Absturzberichte: " + (($dumps | ForEach-Object { $_.LastWriteTime.ToString("dd.MM HH:mm") }) -join ", ") }
+$wu = Get-WinEvent -FilterHashtable @{ LogName = "System"; ProviderName = "Microsoft-Windows-WindowsUpdateClient"; StartTime = (Get-Date).AddHours(-6) } -ErrorAction SilentlyContinue | Select-Object -First 6
+foreach ($x in $wu) { $t += "Update: $($x.TimeCreated.ToString('dd.MM HH:mm')) | " + (($x.Message -split "`n")[0]).Trim().Substring(0, [Math]::Min(140, (($x.Message -split "`n")[0]).Trim().Length)) }
 $t += "Freier Arbeitsspeicher: " + [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1) + " GB"
 $t += "--- System ---"
 foreach ($x in $e) { $t += "$($x.TimeCreated.ToString('dd.MM HH:mm')) | $($x.Id) | $($x.ProviderName) | " + (($x.Message -split "`n")[0]).Trim().Substring(0, [Math]::Min(160, (($x.Message -split "`n")[0]).Trim().Length)) }

@@ -99,11 +99,14 @@ img#lo{border-radius:18px}
 /* Immer dieselbe Kontextgröße: Wechselt num_ctx (z. B. 4096 ↔ 16384), lädt Ollama das ganze Modell neu
    (Protokoll Lenovo 10.12.: „reloading model, reason=runner options changed“ alle paar Minuten). 62 GB RAM reichen für 16384. */
 const KI_CTX = Number(CFG.numCtx) || 16384;
+/* Nicht alle Kerne belegen: Der Lenovo ist Server UND Arbeitsgerät. Volle Dauerlast über Stunden → Hitze, Lüfter, Abstürze (10.12. zweimal).
+   Gleicher Wert bei JEDEM Aufruf, sonst lädt Ollama das Modell neu. Ändern: .env WN_KI_THREADS=8 (schneller) oder 4 (kühler). */
+const KI_THREADS = Number(process.env.WN_KI_THREADS) || 6;
 /* KI vorwärmen: Modell gleich beim Start in den Speicher laden, damit die erste Frage nicht eine Minute dauert */
 setTimeout(() => {
   if (CFG.kiArt !== "lokal" || !CFG.ollamaUrl) return;
   for (const m of [...new Set([CFG.textModell, CFG.ollamaModell].filter(Boolean))])
-    fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: m, keep_alive: "24h", options: { num_ctx: KI_CTX } }) })
+    fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: m, keep_alive: "24h", options: { num_ctx: KI_CTX, num_thread: KI_THREADS } }) })
       .then(r => console.log("KI vorgewärmt:", m, r.status)).catch(() => {});
 }, 5000);
 /* Joum 4D Build läuft mit auf diesem Server unter /j4d/ (gleiche Adresse → gleiche Anmeldung, eigene KI, gemeinsame Daten).
@@ -126,8 +129,10 @@ fs.mkdirSync(path.join(CFG.daten, "sicherung"), { recursive: true });
 
 /* ---------- Datenbank ---------- */
 /* Modell-Wahl aus der App (KI-Check) überschreibt .env */
-const KIWAHL_DATEI = path.join(CFG.daten, "ki-modell.json");
-try { const w = JSON.parse(fs.readFileSync(KIWAHL_DATEI, "utf8")); if (w.modell) CFG.ollamaModell = w.modell; } catch (e) {}
+const KIWAHL_DATEI = path.join(CFG.daten, "ki-modell.json"), KIWAHL_GEMEINSAM = path.join(require("node:os").homedir(), ".joum-ki-modell.json");
+/* Wahl gilt für alle Apps auf dem Lenovo – sonst lädt WN/JoumLive zusätzlich das große 8b-Modell (8 GB RAM, mehr Hitze) */
+for (const f of [KIWAHL_DATEI, KIWAHL_GEMEINSAM]) { try { const w = JSON.parse(fs.readFileSync(f, "utf8")); if (w.modell) { CFG.ollamaModell = w.modell; break; } } catch (e) {} }
+try { if (fs.existsSync(KIWAHL_DATEI) && !fs.existsSync(KIWAHL_GEMEINSAM)) fs.copyFileSync(KIWAHL_DATEI, KIWAHL_GEMEINSAM); } catch (e) {}
 const KIPULL = { modell: "", status: "", fehler: "" };
 const db = new DatabaseSync(path.join(CFG.daten, APP.datenbank || "app.db"));
 db.exec(`PRAGMA journal_mode=WAL;
@@ -357,7 +362,7 @@ async function ollamaChat(body, ms, art) {
   } finally { clearTimeout(t); }
 }
 async function ollamaOcr(b64) { // DeepSeek-OCR: Bild → reiner Text
-  const t = await ollamaChat({ model: CFG.ocrModell, keep_alive: "24h", options: { temperature: 0 }, messages: [{ role: "user", content: "Free OCR.", images: [b64] }] }, 10 * 60e3, "ocr");
+  const t = await ollamaChat({ model: CFG.ocrModell, keep_alive: "24h", options: { temperature: 0, num_thread: KI_THREADS }, messages: [{ role: "user", content: "Free OCR.", images: [b64] }] }, 10 * 60e3, "ocr");
   return String(t || "").trim();
 }
 async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
@@ -383,7 +388,7 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
     }
   }
   const text = await ollamaChat({
-    model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: KI_CTX }, /* immer gleich, sonst lädt Ollama das Modell neu */
+    model: (!bilder?.length && CFG.textModell) ? CFG.textModell : CFG.ollamaModell, keep_alive: "24h", think: false, options: { temperature: 0.1, num_ctx: KI_CTX, num_thread: KI_THREADS }, /* immer gleich, sonst lädt Ollama das Modell neu */
     ...(alsJson ? { format: "json" } : {}),
     messages: verlauf({ prompt, nachrichten, json: alsJson }).map((m, i, a) => i === a.length - 1 ? { ...m, images: (bilder || []).slice(0, 4).map(b => b.data).filter(Boolean) } : m),
   }, (bilder?.length ? 15 : 8) * 60e3, bilder?.length ? "bild" : "text");
@@ -578,13 +583,13 @@ async function api(req, res, url) {
         const zl = b.toString("utf8").split(/\r?\n/), kurz = z => z.replace(/\b[A-Z]:\\Users\\[^\\]+/gi, "…").slice(0, 300);
         gpuLog = [...zl.filter(z => /inference compute|vulkan|rocm|hip|no compatible gpu|discovering|amdgpu|radeon/i.test(z)).slice(-8), ...zl.filter(z => /reloading model|offload/i.test(z)).slice(-3)].map(kurz); } } catch (e) {}
     const tags = await hol("/api/tags");
-    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, fehler: KIFEHLER.slice(-8), warteschlange: warteschlange.length, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
+    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, fehler: KIFEHLER.slice(-8), warteschlange: warteschlange.length, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { threads: KI_THREADS, modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
   }
   if (p[0] === "ki-modell" && req.method === "POST") { // Chef: schnelles (4b) oder genaues (8b) Bild-Modell wählen, fehlendes Modell lädt Ollama selbst herunter
     if (!istChef(u)) return json(res, 403, { fehler: "Nur für den Master/Chef" });
     const d = await bodyJson(req, 1e3); const m = String(d.modell || ""); if (!["qwen3-vl:2b", "qwen3-vl:4b", "qwen3-vl:8b"].includes(m)) return json(res, 400, { fehler: "Unbekanntes Modell" });
     const o = CFG.ollamaUrl.replace(/\/$/, "");
-    const setzen = () => { CFG.ollamaModell = m; try { fs.writeFileSync(KIWAHL_DATEI, JSON.stringify({ modell: m, zeit: jetzt() })); } catch (e) {} };
+    const setzen = () => { CFG.ollamaModell = m; for (const f of [KIWAHL_DATEI, KIWAHL_GEMEINSAM]) { try { fs.writeFileSync(f, JSON.stringify({ modell: m, zeit: jetzt() })); } catch (e) {} } };
     let da = false; try { const t = await (await fetch(o + "/api/tags", { signal: AbortSignal.timeout(5000) })).json(); da = (t.models || []).some(x => x.name === m || x.name === m + ":latest"); } catch (e) {}
     if (da) { setzen(); KIPULL.modell = m; KIPULL.status = "fertig"; KIPULL.fehler = ""; return json(res, 200, { ok: true, modell: m }); }
     if (KIPULL.status === "lädt") return json(res, 200, { ok: true, laedt: KIPULL.modell });

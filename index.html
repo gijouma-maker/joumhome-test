@@ -3671,7 +3671,7 @@ function vStart(){
   if(st.vjob){ const j=st.vjob, sek=Math.round((Date.now()-(j.t0||Date.now()))/1000);
     if(j.status==="liest"){ const K=kiStatusHol(), seiten=Math.min(j.n,3); let s=`${j.n} Seite${j.n>1?"n":""} · seit ${minTxt(sek)}`, pct=null;
       if(K){ if(K.jetzt?.art==="vertrag"){ const J=K.jetzt, ges=Math.min(J.seiten||seiten,3)*K.schnitt.vertragSeite, rest=ges-J.seit; pct=Math.min(95,Math.round(J.seit/ges*100));
-          const was=J.schritt==="ocr"?"erkennt den Text der Seiten":J.phase==="schreiben"?`schreibt das Ergebnis (${J.zeichen} Zeichen) – gleich fertig`:"liest die Seiten genau (dauert auf dem Laptop am längsten)";
+          const was=J.schritt==="ocr"?"erkennt den Text der Seiten":J.phase==="denkt"?`denkt nach (${J.denk} Zeichen)`:J.phase==="schreiben"?`schreibt das Ergebnis (${J.zeichen} Zeichen) – gleich fertig`:"liest die Seiten genau (dauert auf dem Laptop am längsten)";
           s=`Die KI ${was} · seit ${minTxt(J.seit)}${rest>30?` · noch ca. ${minTxt(rest)}`:J.phase==="schreiben"?"":" · dauert länger als geschätzt, läuft aber"}`; }
         else if(K.jetzt) s=`Wartet – die KI liest gerade ${K.jetzt.art==="beleg"?"einen Beleg":"etwas anderes"}. Danach kommt der Vertrag dran.`; }
       att.unshift({c:"neutral",prog:1,pct,t:"Vertrag wird gelesen …",s:s+" · Läuft auf dem Server weiter, auch wenn du die App schließt.",a:""}); }

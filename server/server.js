@@ -294,7 +294,7 @@ function kiStatus() {
   const d = a => { const l = KISTAT.dauer.filter(x => x.art === a).slice(-10); return l.length ? Math.round(l.reduce((s, x) => s + x.s, 0) / l.length) : null; };
   const seite = (() => { const l = KISTAT.dauer.filter(x => x.art === "vertrag").slice(-5); return l.length ? Math.round(l.reduce((s, x) => s + x.s / x.seiten, 0) / l.length) : null; })();
   const J = KISTAT.jetzt;
-  return { jetzt: J ? { art: J.art, seit: Math.round((Date.now() - J.seit) / 1000), seiten: J.seiten, schritt: J.schritt || "", phase: J.phase || "", zeichen: J.zeichen || 0, schrittSeit: J.schrittSeit ? Math.round((Date.now() - J.schrittSeit) / 1000) : 0 } : null,
+  return { jetzt: J ? { art: J.art, seit: Math.round((Date.now() - J.seit) / 1000), seiten: J.seiten, schritt: J.schritt || "", phase: J.phase || "", zeichen: J.zeichen || 0, denk: J.denk || 0, schrittSeit: J.schrittSeit ? Math.round((Date.now() - J.schrittSeit) / 1000) : 0 } : null,
     wartend: { beleg: warteschlange.filter(w => kiArtVon(w.job) === "beleg").length, vertrag: warteschlange.filter(w => kiArtVon(w.job) === "vertrag").length, text: warteschlange.filter(w => !w.job.bilder?.length).length },
     schnitt: { beleg: d("beleg") ?? 90, vertragSeite: seite ?? 150 }, art: CFG.kiArt, google: CFG.googleKey ? { monat: googleZaehler(false), grenze: CFG.googleLimit } : null };
 }
@@ -345,7 +345,7 @@ async function ollamaChat(body, ms, art) {
       rest += dec.decode(teil, { stream: true }); let i;
       while ((i = rest.indexOf("\n")) >= 0) { const z = rest.slice(0, i).trim(); rest = rest.slice(i + 1); if (!z) continue; let j; try { j = JSON.parse(z); } catch (e) { continue; }
         if (j.error) throw Object.assign(new Error("Eigene KI: " + j.error), { status: 502, code: "ki_fehler" });
-        if (j.message?.content) { text += j.message.content; if (KISTAT.jetzt) { KISTAT.jetzt.phase = "schreiben"; KISTAT.jetzt.zeichen = text.length; } } if (j.done) ende = j; }
+        if (j.message?.content) { text += j.message.content; if (KISTAT.jetzt) { KISTAT.jetzt.phase = "schreiben"; KISTAT.jetzt.zeichen = text.length; } } else if (j.message?.thinking && KISTAT.jetzt) { KISTAT.jetzt.phase = "denkt"; KISTAT.jetzt.denk = (KISTAT.jetzt.denk || 0) + j.message.thinking.length; } if (j.done) ende = j; }
     }
     const s = x => Math.round((x || 0) / 1e9 * 10) / 10;
     if (ende) { KIMESS.push({ art, modell: body.model, bilder: (body.messages?.at(-1)?.images || []).length, gesamt: s(ende.total_duration), laden: s(ende.load_duration), lesen: s(ende.prompt_eval_duration), lesenTokens: ende.prompt_eval_count || 0, antworten: s(ende.eval_duration), antwortTokens: ende.eval_count || 0, zeit: jetzt() }); if (KIMESS.length > 20) KIMESS.shift(); }

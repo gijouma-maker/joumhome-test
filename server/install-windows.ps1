@@ -41,6 +41,7 @@ Schritt "2/6 Eigene KI laden (Qwen3-VL + DeepSeek-OCR, zusammen ca. 13 GB – da
 try { ollama list | Out-Null } catch { Start-Process ollama -ArgumentList "serve" -WindowStyle Hidden; Start-Sleep 5 }
 ollama pull qwen3-vl:8b
 ollama pull deepseek-ocr
+[Environment]::SetEnvironmentVariable("OLLAMA_IGPU_ENABLE", "1", "Machine") # AMD-Grafikchip im Laptop mitrechnen lassen (Ollama lässt ihn sonst weg)
 ollama pull qwen3:4b
 
 Schritt "Externe Festplatte / USB-Stick für die Sicherung"

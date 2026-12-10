@@ -293,7 +293,8 @@ async function naechste() {
 function kiStatus() {
   const d = a => { const l = KISTAT.dauer.filter(x => x.art === a).slice(-10); return l.length ? Math.round(l.reduce((s, x) => s + x.s, 0) / l.length) : null; };
   const seite = (() => { const l = KISTAT.dauer.filter(x => x.art === "vertrag").slice(-5); return l.length ? Math.round(l.reduce((s, x) => s + x.s / x.seiten, 0) / l.length) : null; })();
-  return { jetzt: KISTAT.jetzt ? { art: KISTAT.jetzt.art, seit: Math.round((Date.now() - KISTAT.jetzt.seit) / 1000), seiten: KISTAT.jetzt.seiten } : null,
+  const J = KISTAT.jetzt;
+  return { jetzt: J ? { art: J.art, seit: Math.round((Date.now() - J.seit) / 1000), seiten: J.seiten, schritt: J.schritt || "", phase: J.phase || "", zeichen: J.zeichen || 0, schrittSeit: J.schrittSeit ? Math.round((Date.now() - J.schrittSeit) / 1000) : 0 } : null,
     wartend: { beleg: warteschlange.filter(w => kiArtVon(w.job) === "beleg").length, vertrag: warteschlange.filter(w => kiArtVon(w.job) === "vertrag").length, text: warteschlange.filter(w => !w.job.bilder?.length).length },
     schnitt: { beleg: d("beleg") ?? 90, vertragSeite: seite ?? 150 }, art: CFG.kiArt, google: CFG.googleKey ? { monat: googleZaehler(false), grenze: CFG.googleLimit } : null };
 }
@@ -326,6 +327,7 @@ async function googleOcr(b64) {
 const KIMESS = [];
 async function ollamaChat(body, ms, art) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms), t0 = Date.now();
+  if (KISTAT.jetzt) Object.assign(KISTAT.jetzt, { schritt: art, phase: "lesen", zeichen: 0, schrittSeit: t0 });
   try {
     const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, stream: true }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error((art === "ocr" ? "OCR (" + body.model + "): " : "Eigene KI: ") + (j.error || r.status)), { status: 502, code: "ki_fehler" }); }
@@ -334,7 +336,7 @@ async function ollamaChat(body, ms, art) {
       rest += dec.decode(teil, { stream: true }); let i;
       while ((i = rest.indexOf("\n")) >= 0) { const z = rest.slice(0, i).trim(); rest = rest.slice(i + 1); if (!z) continue; let j; try { j = JSON.parse(z); } catch (e) { continue; }
         if (j.error) throw Object.assign(new Error("Eigene KI: " + j.error), { status: 502, code: "ki_fehler" });
-        if (j.message?.content) text += j.message.content; if (j.done) ende = j; }
+        if (j.message?.content) { text += j.message.content; if (KISTAT.jetzt) { KISTAT.jetzt.phase = "schreiben"; KISTAT.jetzt.zeichen = text.length; } } if (j.done) ende = j; }
     }
     const s = x => Math.round((x || 0) / 1e9 * 10) / 10;
     if (ende) { KIMESS.push({ art, modell: body.model, bilder: (body.messages?.at(-1)?.images || []).length, gesamt: s(ende.total_duration), laden: s(ende.load_duration), lesen: s(ende.prompt_eval_duration), lesenTokens: ende.prompt_eval_count || 0, antworten: s(ende.eval_duration), antwortTokens: ende.eval_count || 0, zeit: jetzt() }); if (KIMESS.length > 20) KIMESS.shift(); }
@@ -367,6 +369,7 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
       if (Array.isArray(nachrichten) && nachrichten.length) { nachrichten = nachrichten.slice(); const l = nachrichten.at(-1); nachrichten[nachrichten.length - 1] = { ...l, content: (typeof l.content === "string" ? l.content : JSON.stringify(l.content)) + zusatz }; }
       else prompt = String(prompt || "") + zusatz;
       if (!mitBild) bilder = [];
+      else if (kiArtVon({ prompt, nachrichten, bilder }) === "vertrag" && bilder.length > 2) bilder = bilder.slice(0, 2); // jedes Bild kostet auf dem Prozessor Minuten; Text aller Seiten ist schon dabei
     }
   }
   const text = await ollamaChat({

@@ -159,7 +159,7 @@ window.stapelAufgaben=function(att){ try{
     const schw=z("schwer")+S.items.filter(i=>i.status==="lesen"&&i.durchgang==="gruendlich").length;
     let s2=fertig+" · du kannst weiterarbeiten";
     if(K){ const proBon=K.schnitt.beleg, belegeZeit=offen*proBon;
-      if(K.jetzt?.art==="vertrag"){ const rest=Math.max(30,Math.min(K.jetzt.seiten,3)*K.schnitt.vertragSeite-K.jetzt.seit); s2=`Wartet, bis der Vertrag fertig gelesen ist (noch ca. ${mt(rest)}). Danach ca. ${mt(belegeZeit)} für ${offen} Beleg${offen>1?"e":""}.`; }
+      if(K.jetzt?.art==="vertrag"){ const rest=Math.min(K.jetzt.seiten,3)*K.schnitt.vertragSeite-K.jetzt.seit; s2=`Wartet, bis der Vertrag fertig gelesen ist${rest>30?` (noch ca. ${mt(rest)})`:""}. Danach ca. ${mt(belegeZeit)} für ${offen} Beleg${offen>1?"e":""}.`; }
       else if(S.durchgang==="gruendlich") s2=`${fertig} · jetzt die schwer lesbaren: noch ${schw}, ca. ${mt(schw*proBon*2)}`;
       else s2=`${fertig} · noch ca. ${mt(Math.max(0,offen-schw)*proBon)} für die gut lesbaren${schw?`, ${schw} schwer lesbare kommen am Ende dran`:""}`; }
     else if(schw) s2=`${fertig} · ${schw} schwer lesbare kommen am Ende dran`;

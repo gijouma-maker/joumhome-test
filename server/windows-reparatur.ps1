@@ -4,6 +4,14 @@
 #   irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/windows-reparatur.ps1 | iex
 # Dauer: 20–40 Minuten. Laptop am Strom lassen. Persönliche Dateien und die Joum-Daten werden nicht angefasst.
 $ErrorActionPreference = "Continue"
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) {
+  Write-Host ""
+  Write-Host "STOPP: Diese PowerShell hat keine Administrator-Rechte – so kann Windows nicht repariert werden." -ForegroundColor Red
+  Write-Host "Bitte: Startmenü → 'PowerShell' eintippen → RECHTSKLICK → 'Als Administrator ausführen' → Befehl nochmal einfügen." -ForegroundColor Yellow
+  Write-Host "(Im Fenstertitel steht dann 'Administrator: Windows PowerShell' und vorne 'PS C:\WINDOWS\system32>')."
+  return
+}
 $log = Join-Path $env:USERPROFILE "Desktop\joum-windows-reparatur.txt"
 function Schritt($t) { Write-Host ""; Write-Host "== $t ==" -ForegroundColor Cyan; Add-Content $log "== $t == $(Get-Date -Format 'HH:mm')" }
 "Joum Windows-Reparatur $(Get-Date -Format 'dd.MM.yyyy HH:mm')" | Set-Content $log

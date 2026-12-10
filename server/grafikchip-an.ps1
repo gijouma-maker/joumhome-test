@@ -1,6 +1,7 @@
 # Joum: Grafikchip (AMD Radeon 780M) für die eigene KI (Ollama) einschalten
 # Grund: Ollama findet den Chip über Vulkan, lässt ihn aber weg ("dropping integrated GPU; to enable, set OLLAMA_IGPU_ENABLE=1").
 # Ausführen: PowerShell als Administrator →  irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/grafikchip-an.ps1 | iex
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Host "STOPP: Bitte PowerShell mit Rechtsklick 'Als Administrator ausführen' öffnen und den Befehl nochmal einfügen." -ForegroundColor Red; return }
 Write-Host "Grafikchip für Ollama einschalten ..." -ForegroundColor Cyan
 [Environment]::SetEnvironmentVariable("OLLAMA_IGPU_ENABLE", "1", "Machine")
 [Environment]::SetEnvironmentVariable("OLLAMA_IGPU_ENABLE", "1", "User")

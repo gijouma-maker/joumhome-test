@@ -1,5 +1,6 @@
 # Joum: Grafikchip für Ollama wieder ausschalten (falls der Lenovo damit abstürzt)
 # Ausführen: PowerShell als Administrator →  irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/grafikchip-aus.ps1 | iex
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Host "STOPP: Bitte PowerShell mit Rechtsklick 'Als Administrator ausführen' öffnen und den Befehl nochmal einfügen." -ForegroundColor Red; return }
 [Environment]::SetEnvironmentVariable("OLLAMA_IGPU_ENABLE", $null, "Machine")
 [Environment]::SetEnvironmentVariable("OLLAMA_IGPU_ENABLE", $null, "User")
 Remove-Item Env:OLLAMA_IGPU_ENABLE -ErrorAction SilentlyContinue

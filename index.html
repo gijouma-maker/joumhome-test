@@ -3479,7 +3479,8 @@ function vPlausi(v){ const p=[], n=x=>num(x)||0;
   (Array.isArray(v.unsicher)?v.unsicher:[]).forEach(f=>{ if(typeof f==="string") p.push(f); });
   return [...new Set(p)].filter(f=>/^(kalt|nk|heiz|gesamt|kaution|beginn|telefon|name|name2|stellplatz|personen|lage|adresse|email)$/.test(f)); }
 async function vertragHintergrund(files,wid,ohneWechsel){
-  st.vjob={status:"liest",t0:Date.now(),n:files.length}; render();
+  let t0=Date.now(); try{ const alt=await stashGet("vjob"); if(alt?.t&&Date.now()-alt.t<24*3600e3) t0=alt.t; }catch(e){}
+  st.vjob={status:"liest",t0,n:files.length}; render();
   const tick=setInterval(()=>{ if(st.vjob?.status!=="liest"){ clearInterval(tick); return; } if(st.tab==="start"&&!$("#bd").classList.contains("open")) render(); },15000);
   try{
     const imgs=await Promise.all(files.map(f=>compress(f)));
@@ -4094,7 +4095,7 @@ async function kiCheck(){
   if(M.some(m=>m.lesenTokens>2500)) tipps.push("Die Fotos sind für die KI sehr groß (viele Bildteile). Die App verkleinert sie ab diesem Update stärker.");
   if(gpu===0&&/8b/.test(d.einstellung?.modell||"")) tipps.push("Ohne Grafikchip ist das große Bild-Modell (8b) sehr langsam. Unten „Schnell (4b)“ wählen – etwa doppelt so schnell, für Kassenbons meist genauso gut.");
   const z=m=>`<div class="item"><div class="head"><b>${m.art==="ocr"?"Text erkennen":m.art==="bild"?"Lesen mit Bild":"Einordnen"}</b><span class="meta">${m.gesamt} Sek.</span></div><div class="meta">Laden ${m.laden} s · Lesen ${m.lesen} s (${m.lesenTokens} Teile) · Antworten ${m.antworten} s · ${esc(m.modell)}</div></div>`;
-  const txt=JSON.stringify({ollama:d.ollama,modelle:d.modelle,messungen:M,einstellung:d.einstellung,gpuLog:d.gpuLog,vorhanden:d.vorhanden,download:d.download},null,1);
+  const txt=JSON.stringify({ollama:d.ollama,nurCpu:d.nurCpu,warteschlange:d.warteschlange,fehler:d.fehler,modelle:d.modelle,messungen:M,einstellung:d.einstellung,gpuLog:d.gpuLog,vorhanden:d.vorhanden,download:d.download},null,1);
   const akt=d.einstellung?.modell||"", dl=d.download||{};
   const wahl=[["qwen3-vl:4b","Schnell (4b)","etwa doppelt so schnell"],["qwen3-vl:8b","Genau (8b)","besser bei schwieriger Handschrift"]].map(([m,t,u])=>`<button class="btn ${akt===m?"pri":""}" data-km="${m}" style="display:block;width:100%;text-align:left;white-space:normal;height:auto;padding:10px 14px">${akt===m?"✓ ":""}${t}<div class="meta" style="font-weight:400">${u}${(d.vorhanden||[]).some(x=>x===m)?"":" · wird geladen (ca. 3–6 GB)"}</div></button>`).join("");
   $("#sheet").innerHTML=`<div class="spread"><h2>KI-Check</h2><button class="btn sm" data-act="close">Schließen</button></div>
@@ -4102,6 +4103,8 @@ async function kiCheck(){
    <div class="meta">Rechnet auf: ${gpu==null?"(erst nach dem nächsten Beleg sichtbar)":gpu>=90?"Grafikchip ✓":gpu>0?`teils Grafikchip (${gpu} %)`:"nur Prozessor"}</div></div>
    ${tipps.length?`<div class="card"><b>Was hilft</b>${tipps.map(t=>`<p class="small">• ${esc(t)}</p>`).join("")}</div>`:""}
    <div class="card"><b>Bild-Modell</b><div style="display:grid;gap:8px;margin-top:8px">${wahl}</div>${dl.status==="lädt"?`<p class="small">⏳ ${esc(dl.modell)} wird heruntergeladen … (KI-Check später erneut öffnen)</p>`:dl.status==="fehler"?`<p class="small">Download fehlgeschlagen: ${esc(dl.fehler)}</p>`:""}</div>
+   ${(d.fehler||[]).length?`<div class="card"><b>Letzte Fehler</b>${d.fehler.slice().reverse().map(f=>`<p class="small">${esc(String(f.zeit).slice(11,16))} · ${esc(f.art)}: ${esc(f.fehler)}</p>`).join("")}</div>`:""}
+   <p class="small">In der Warteschlange: ${d.warteschlange??"–"}</p>
    <h3>Letzte Durchläufe</h3><div class="list">${M.length?M.slice().reverse().map(z).join(""):`<p class="small">Noch keine Messung seit dem letzten Server-Start.</p>`}</div>
    <button class="btn" id="kiCopy" style="margin-top:10px">Für Claude kopieren</button><p class="small">Kopieren und in den Claude-Chat einfügen – dann sehe ich, wo es hängt.</p>`;
   document.querySelectorAll("[data-km]").forEach(b=>b.onclick=async()=>{ try{ const r=await fetch("/api/ki-modell",{method:"POST",credentials:"same-origin",headers:{"x-wn":"1","content-type":"application/json"},body:JSON.stringify({modell:b.dataset.km})}); const j=await r.json(); if(!r.ok) throw new Error(j.fehler||j.error||r.status); toast(j.laedt?"Wird heruntergeladen – dauert ein paar Minuten":"Umgestellt auf "+j.modell); kiCheck(); }catch(e){ toast(e.message||"Ging nicht"); } });
@@ -4140,7 +4143,7 @@ const ACT={
     else if(d.v==="zurueck") hzSet(k,null);
     else plusSheet([["Morgen","",()=>hzSet(k,{s:"bis",d:add(1)})],["In 3 Tagen","",()=>hzSet(k,{s:"bis",d:add(3)})],["Nächste Woche","",()=>hzSet(k,{s:"bis",d:add(7)})],["Nächsten Monat","",()=>hzSet(k,{s:"bis",d:add(30)})]],"Verschieben auf …"); },
   auslageErstattet:async d=>{ const a=st.data.ausgaben[d.id]; if(!a) return; const {id:_i,...r}=a; r.mieterAuslage={...r.mieterAuslage,offen:false,erstattetAm:today()}; await st.db.collection("ausgaben").doc(d.id).set(r); toast("Als erstattet markiert – der Mieter sieht es"); },
-  vjobNochmal:()=>{ const j=st.vjob; if(!j?.files) return; vertragHintergrund(j.files,j.wid,true); },
+  vjobNochmal:async()=>{ const j=st.vjob; if(!j?.files) return; try{ await stashSet("vjob",{files:j.files,wid:j.wid||null,t:Date.now()}); }catch(e){} st.vjob=null; vertragHintergrund(j.files,j.wid,true); },
   vjobHand:()=>{ const j=st.vjob; st.vjob=null; stashSet("vjob",null).catch(()=>{}); render(); openForm("mieter",null,j?.wid?{wohnungId:j.wid}:{},{}); },
   vjobWeg:()=>{ st.vjob=null; stashSet("vjob",null).catch(()=>{}); render(); toast("Verworfen"); },
   vjobZuordnen:()=>{ const j=st.vjob; if(!j) return; st.vjob=null; render(); const f=openForm("mieter",null,j.daten,{vertragAsset:j.pdf},"Vertrag gelesen – bitte Wohnung wählen und speichern."); if(F) F.vki=j.v; aiDone(F,"Vertrag gelesen – bitte Wohnung wählen und speichern. Deine Korrekturen merkt sich die KI.",true); },

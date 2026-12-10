@@ -324,7 +324,7 @@ async function googleOcr(b64) {
 /* Ollama immer mit stream:true aufrufen. Grund (Fehler 10.12.2026 „fetch failed“): Node-fetch bricht ab, wenn 5 Minuten
    lang keine Antwort-Kopfzeile kommt (undici headersTimeout). Bei stream:true schickt Ollama sofort Kopf und dann laufend Teile.
    Nebenbei: Ollama liefert Zeiten (Laden, Bild/Text lesen, Antworten) → /api/ki-diagnose zeigt, wo die Zeit hängt. */
-const KIMESS = [];
+const KIMESS = [], KIFEHLER = [];
 /* Rechnet Ollama nur auf dem Prozessor? (alle 5 Min. über /api/ps geprüft). Dann bekommt das Hauptmodell kein Bild mehr,
    sobald die Texterkennung genug Text gefunden hat – Bilder kosten ohne Grafikchip viele Minuten (Lenovo 10.12.: >10 Min. pro Vertrag). */
 const KIGPU = { nurCpu: null, t: 0 };
@@ -578,7 +578,7 @@ async function api(req, res, url) {
         const zl = b.toString("utf8").split(/\r?\n/), kurz = z => z.replace(/\b[A-Z]:\\Users\\[^\\]+/gi, "…").slice(0, 300);
         gpuLog = [...zl.filter(z => /inference compute|vulkan|rocm|hip|no compatible gpu|discovering|amdgpu|radeon/i.test(z)).slice(-8), ...zl.filter(z => /reloading model|offload/i.test(z)).slice(-3)].map(kurz); } } catch (e) {}
     const tags = await hol("/api/tags");
-    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
+    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, fehler: KIFEHLER.slice(-8), warteschlange: warteschlange.length, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
   }
   if (p[0] === "ki-modell" && req.method === "POST") { // Chef: schnelles (4b) oder genaues (8b) Bild-Modell wählen, fehlendes Modell lädt Ollama selbst herunter
     if (!istChef(u)) return json(res, 403, { fehler: "Nur für den Master/Chef" });
@@ -756,13 +756,19 @@ async function api(req, res, url) {
   /* KI im Hintergrund: Auftrag abgeben, sofort eine Nummer zurück, Ergebnis später abholen.
      So bricht nichts ab, wenn die eigene KI mehrere Minuten braucht, das Handy kurz offline ist oder die App im Hintergrund war. */
   if (p[0] === "ki-job" && !p[1] && req.method === "POST") {
-    const d = await bodyJson(req, 30e6); const id = neueId("kj_");
-    KIJOBS.set(id, { u: u.id, status: "laeuft", t: Date.now() });
+    const d = await bodyJson(req, 30e6);
+    /* Gleicher Auftrag schon unterwegs? (App neu geöffnet → schickt denselben Vertrag/Bon nochmal) → dieselbe Nummer zurück,
+       statt ihn ein zweites Mal in die Warteschlange zu stellen (Lenovo 10.12.: Vertrag lag mehrfach in der Schlange). */
+    const schluessel = crypto.createHash("sha1").update(u.id + "|" + JSON.stringify(d)).digest("hex");
+    for (const [k, v] of KIJOBS) if (v.schluessel === schluessel && (v.status === "laeuft" || (v.status === "fertig" && Date.now() - v.t < 30 * 60e3))) return json(res, 202, { id: k, schon: true });
+    const id = neueId("kj_");
+    KIJOBS.set(id, { u: u.id, status: "laeuft", t: Date.now(), schluessel });
     (async () => {
       let st = 200, j;
       const fake = { headersSent: false, writeHead(c) { st = c; }, setHeader() {}, end(b) { try { j = JSON.parse(b); } catch (e) { j = {}; } } };
       try { await kiRoute(u, d, fake); } catch (e) { st = e.status || 500; j = { fehler: e.message, code: e.code || "fehler" }; }
-      KIJOBS.set(id, st < 300 ? { u: u.id, status: "fertig", r: j, t: Date.now() } : { u: u.id, status: "fehler", fehler: j?.fehler || "KI-Fehler", code: j?.code || "fehler", t: Date.now() });
+      KIJOBS.set(id, st < 300 ? { u: u.id, status: "fertig", r: j, t: Date.now(), schluessel } : { u: u.id, status: "fehler", fehler: j?.fehler || "KI-Fehler", code: j?.code || "fehler", t: Date.now() });
+      if (st >= 300 && j?.code !== "schwer") { KIFEHLER.push({ zeit: jetzt(), art: kiArtVon(d), fehler: String(j?.fehler || "KI-Fehler").slice(0, 200), code: j?.code || "" }); if (KIFEHLER.length > 15) KIFEHLER.shift(); }
     })();
     for (const [k, v] of KIJOBS) if (Date.now() - v.t > 2 * 3600e3) KIJOBS.delete(k);
     return json(res, 202, { id });

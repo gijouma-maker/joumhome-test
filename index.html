@@ -519,6 +519,9 @@ html[data-theme="papier"] nav.tabs button[aria-current="page"],html[data-theme="
 .pgTitle{font-size:22px;font-weight:600;margin:0 0 2px;letter-spacing:-.01em}
 .ehem{opacity:.5;filter:grayscale(1)}.ehem:hover,.ehem:focus-within{opacity:.85}
 .kibar{height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin:10px 0 2px}.kibar span{display:block;height:100%;background:var(--gold,#E3B341);border-radius:99px;transition:width .6s}
+.karte-x,.sheet-x{all:unset;cursor:pointer;flex:0 0 auto;width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:16px;line-height:1;color:var(--mut,#9a9a9a);background:rgba(255,255,255,.06);margin-left:8px}
+.karte-x:hover,.sheet-x:hover{background:rgba(255,255,255,.14);color:var(--ink,#fff)}
+.sheet-x-fix{position:sticky;top:0;float:right;z-index:5;margin:0 0 4px 8px}
 </style>
 </head>
 <body>
@@ -3025,7 +3028,11 @@ function initDict(d){
 
 /* ---------- Sheet / Dialoge ---------- */
 let F=null;
-function openSheet(html){ navSheetAuf(); if(typeof hideTip==="function"&&!(st.speakHints&&st.tts)) hideTip(); $("#sheet").innerHTML=html; markLocks($("#sheet")); $("#bd").classList.add("open"); setTimeout(()=>{const f=$("#sheet").querySelector("input:not([type=file]):not([type=checkbox]),select,textarea"); if(f && matchMedia("(min-width:700px)").matches) f.focus();},50); }
+function openSheet(html){ navSheetAuf(); if(typeof hideTip==="function"&&!(st.speakHints&&st.tts)) hideTip(); $("#sheet").innerHTML=html; markLocks($("#sheet")); sheetX(); $("#bd").classList.add("open"); setTimeout(()=>{const f=$("#sheet").querySelector("input:not([type=file]):not([type=checkbox]),select,textarea"); if(f && matchMedia("(min-width:700px)").matches) f.focus();},50); }
+/* Jedes Fenster bekommt oben rechts ein ✕ (Wunsch Giyan 10.12.): vorhandener „Schließen“-Knopf im Kopf wird zum ✕, sonst wird eins eingefügt */
+function sheetX(){ const sh=$("#sheet"); if(!sh) return; const kopf=sh.querySelector(".spread [data-act=close], .spread [data-act=closeSheet]");
+  if(kopf){ kopf.textContent="✕"; kopf.className="sheet-x"; kopf.setAttribute("aria-label","Schließen"); return; }
+  if(!sh.querySelector(".sheet-x")){ const b=document.createElement("button"); b.className="sheet-x sheet-x-fix"; b.setAttribute("data-act","close"); b.setAttribute("aria-label","Schließen"); b.textContent="✕"; sh.prepend(b); } }
 /* Zurück-Taste (Android) / Wischen (iPhone): einen Schritt zurück statt App schließen */
 let NAV_LAST="", NAV_POP=false, NAV_IGN=0;
 const navKey=()=>JSON.stringify({t:st.tab,s:st.sub[st.tab]||null,o:st.objekt||null,m:st.mieter||null,os:st.objekt?(st.osub||null):null});
@@ -3690,7 +3697,7 @@ function vStart(){
           const was=J.schritt==="ocr"?"erkennt den Text der Seiten":J.phase==="denkt"?`denkt nach (${J.denk} Zeichen)`:J.phase==="schreiben"?`schreibt das Ergebnis (${J.zeichen} Zeichen) – gleich fertig`:"liest die Seiten genau (dauert auf dem Laptop am längsten)";
           s=`Die KI ${was} · seit ${minTxt(J.seit)}${rest>30?` · noch ca. ${minTxt(rest)}`:J.phase==="schreiben"?"":" · dauert länger als geschätzt, läuft aber"}`; }
         else if(K.jetzt) s=`Wartet – die KI liest gerade ${K.jetzt.art==="beleg"?"einen Beleg":"etwas anderes"}. Danach kommt der Vertrag dran.`; }
-      att.unshift({c:"neutral",prog:1,pct,t:"Vertrag wird gelesen …",s:s+" · Läuft auf dem Server weiter, auch wenn du die App schließt.",a:`<button class="btn sm" data-act="vjobAbbruch">Abbrechen</button>`}); }
+      att.unshift({c:"neutral",prog:1,pct,t:"Vertrag wird gelesen …",s:s+" · Läuft auf dem Server weiter, auch wenn du die App schließt.",x:`data-act="vjobAbbruch"`,a:""}); }
     else if(j.status==="fehler") att.unshift({c:"bad",t:"Vertrag konnte nicht gelesen werden",s:j.err||"",a:`<button class="btn sm pri" data-act="vjobNochmal">Nochmal lesen</button><button class="btn sm" data-act="vjobClaude">Datei von Claude</button><button class="btn sm" data-act="vjobHand">Von Hand eintragen</button><button class="btn sm ghost" data-act="vjobWeg">Verwerfen</button>`});
     else if(j.status==="zuordnen") att.unshift({c:"warn",t:`Vertrag gelesen: ${j.daten.name}${j.daten.mitmieter?" & "+j.daten.mitmieter:""}`,s:"Wohnung nicht eindeutig erkannt – bitte zuordnen und speichern",a:`<button class="btn sm pri" data-act="vjobZuordnen">Wohnung wählen</button><button class="btn sm ghost" data-act="vjobWeg">Verwerfen</button>`});
   }
@@ -3704,7 +3711,8 @@ function vStart(){
   <div><div class="small">${esc(fmtDate(today()))} · ${esc(ROLE_LABEL[st.role])}</div><h1 style="font-size:28px">${esc(gruss)}${vn?", "+esc(vn):""}</h1></div>
 
   ${(()=>{ const H=hzState(), T=today(), sh=[], wt=[]; att.forEach(x=>{ x.k=hzKey(x); const z=H[x.k]; if(!z) sh.push(x); else if(z.s==="warte") wt.push(x); else if(z.s==="bis"&&z.d<=T) sh.push(x); });
-  const it=x=>`<div class="item s-${x.c}"><div class="head"><div><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div></div>${x.pct!=null?`<div class="kibar"><span style="width:${x.pct}%"></span></div>`:""}${x.a?`<div class="row">${x.a}</div>`:""}${x.prog?"":`<div class="hzbar"><button data-act="hz" data-k="${esc(x.k)}" data-v="warte">Wartet</button><button data-act="hz" data-k="${esc(x.k)}" data-v="bis">Verschieben</button><button data-act="hz" data-k="${esc(x.k)}" data-v="done">✓ Erledigt</button></div>`}</div>`;
+  const xKnopf=x=>x.x?`<button class="karte-x" ${x.x} aria-label="Schließen" title="Schließen">✕</button>`:x.prog?"":`<button class="karte-x" data-act="hz" data-k="${esc(x.k)}" data-v="done" aria-label="Erledigt" title="Erledigt – ausblenden">✕</button>`;
+  const it=x=>`<div class="item s-${x.c}"><div class="head"><div style="flex:1;min-width:0"><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div>${xKnopf(x)}</div>${x.pct!=null?`<div class="kibar"><span style="width:${x.pct}%"></span></div>`:""}${x.a?`<div class="row">${x.a}</div>`:""}${x.prog?"":`<div class="hzbar"><button data-act="hz" data-k="${esc(x.k)}" data-v="warte">Wartet</button><button data-act="hz" data-k="${esc(x.k)}" data-v="bis">Verschieben</button><button data-act="hz" data-k="${esc(x.k)}" data-v="done">✓ Erledigt</button></div>`}</div>`;
   return `<section class="list"><div class="sec-title"><h2>Heute zu tun</h2><span>${sh.length}</span></div>
   ${sh.length?sh.map(it).join(""):emptyBox("Alles erledigt. Neues legst du oben mit + an.")}
   ${wt.length?`<button class="btn ghost" style="width:100%" data-act="hzWarte">${st.hzW?"▴":"▾"} Wartet (${wt.length})</button>${st.hzW?wt.map(x=>`<div class="item ehem"><div class="head" style="align-items:center"><div style="flex:1"><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div><button class="btn sm" data-act="hz" data-k="${esc(x.k)}" data-v="zurueck">Zurückholen</button></div></div>`).join(""):""}`:""}`; })()}

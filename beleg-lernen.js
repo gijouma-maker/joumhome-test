@@ -163,7 +163,7 @@ window.stapelAufgaben=function(att){ try{
       else if(S.durchgang==="gruendlich") s2=`${fertig} · jetzt die schwer lesbaren: noch ${schw}, ca. ${mt(schw*proBon*2)}`;
       else s2=`${fertig} · noch ca. ${mt(Math.max(0,offen-schw)*proBon)} für die gut lesbaren${schw?`, ${schw} schwer lesbare kommen am Ende dran`:""}`; }
     else if(schw) s2=`${fertig} · ${schw} schwer lesbare kommen am Ende dran`;
-    att.unshift({c:"neutral",prog:1,pct:Math.round((n-offen)/n*100),t:`Belege werden gelesen: ${n-offen} von ${n}${S.durchgang==="gruendlich"?" · 2. Durchgang":""}`,s:s2+" · Bitte die App ab und zu öffnen – geschlossen pausiert das Lesen.",a:""}); }
+    att.unshift({c:"neutral",prog:1,x:`data-act="stapelAbbruch"`,pct:Math.round((n-offen)/n*100),t:`Belege werden gelesen: ${n-offen} von ${n}${S.durchgang==="gruendlich"?" · 2. Durchgang":""}`,s:s2+" · Bitte die App ab und zu öffnen – geschlossen pausiert das Lesen.",a:""}); }
   const fe=S.items.filter(i=>i.status==="fehler");
   if(fe.length&&!offen) att.unshift({c:"bad",t:`${fe.length} Bon${fe.length>1?"s":""} nicht lesbar`,s:fe[0].err||"Bitte einzeln scannen oder von Hand eintragen",a:`<button class="btn sm" data-act="stapelFehler">Ansehen</button><button class="btn sm ghost" data-act="stapelLeeren">Ausblenden</button>`});
   const pr=list("ausgaben").filter(a=>a.pruefen);
@@ -202,6 +202,7 @@ ACT.belegAllePassen=async()=>{ const l=list("ausgaben").filter(a=>a.pruefen&&a.o
 ACT.belegAendern=d=>{ closeSheet(); setTimeout(()=>openForm("ausgaben",d.id),60); };
 ACT.belegWeg=async d=>{ if(!await ask("Diesen Beleg wieder löschen?")) return; await st.db.collection("ausgaben").doc(d.id).delete(); setTimeout(ACT.belegPruefliste,150); };
 ACT.stapelFehler=()=>{ const fe=S.items.filter(i=>i.status==="fehler"); openSheet(`<div class="spread"><h2>Nicht lesbare Bons</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="list">${fe.map(i=>`<div class="item"><div class="head"><b>${esc(i.file?.name||"Foto")}</b></div><div class="meta">${esc(i.err||"")}</div><div class="row"><button class="btn sm pri" data-act="stapelEinzeln" data-id="${i.id}">Einzeln scannen</button><button class="btn sm ghost" data-act="stapelSkip" data-id="${i.id}">Weg</button></div></div>`).join("")}</div>`); };
+ACT.stapelAbbruch=async()=>{ const n=S.items.filter(i=>offenSt.includes(i.status)).length; if(!confirm(`Die restlichen ${n} Belege nicht mehr lesen? (Die Fotos werden verworfen – schon angelegte Belege bleiben.)`)) return; S.items=S.items.filter(i=>!offenSt.includes(i.status)||i.status==="lesen"); S.items.forEach(i=>{ if(i.status==="lesen") i.abbruch=true; }); await sichern(); render(); toast("Beleg-Lesen gestoppt"); };
 ACT.stapelLeeren=()=>{ S.items=S.items.filter(i=>offenSt.includes(i.status)); render(); };
 ACT.stapelEinzeln=d=>{ const it=S.items.find(i=>i.id===d.id); if(!it) return; closeSheet(); it.status="uebersprungen"; setTimeout(()=>scanBeleg({files:[it.file]}),80); };
 ACT.stapelSkip=d=>{ const it=S.items.find(i=>i.id===d.id); if(it) it.status="uebersprungen"; ACT.stapelFehler(); if(!S.items.some(i=>i.status==="fehler")) closeSheet(); render(); };

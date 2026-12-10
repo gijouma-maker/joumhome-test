@@ -9,7 +9,7 @@ $t += "=== Joum Absturz-Check $(Get-Date -Format 'dd.MM.yyyy HH:mm') ==="
 $t += "Laufzeit seit Start: " + ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).ToString("hh\:mm")
 try { $tz = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -First 1; $t += "Temperatur jetzt: " + [math]::Round($tz.CurrentTemperature / 10 - 273.15) + " °C" } catch {}
 $t += "Grafikchip-Schalter OLLAMA_IGPU_ENABLE: Maschine=" + [Environment]::GetEnvironmentVariable("OLLAMA_IGPU_ENABLE", "Machine") + " Benutzer=" + [Environment]::GetEnvironmentVariable("OLLAMA_IGPU_ENABLE", "User") + " (leer = aus)"
-$wu = Get-WinEvent -FilterHashtable @{ LogName = "System"; ProviderName = "Microsoft-Windows-WindowsUpdateClient"; StartTime = (Get-Date).AddHours(-6) } -ErrorAction SilentlyContinue | Select-Object -First 6
+$wu = Get-WinEvent -FilterHashtable @{ LogName = "System"; ProviderName = "Microsoft-Windows-WindowsUpdateClient"; StartTime = (Get-Date).AddHours(-30); Id = 19 } -ErrorAction SilentlyContinue | Select-Object -First 12
 foreach ($x in $wu) { $t += "Update: $($x.TimeCreated.ToString('dd.MM HH:mm')) | " + (($x.Message -split "`n")[0]).Trim().Substring(0, [Math]::Min(140, (($x.Message -split "`n")[0]).Trim().Length)) }
 $t += "Freier Arbeitsspeicher: " + [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1) + " GB"
 $t += "--- System ---"
@@ -22,10 +22,12 @@ $md = Get-ChildItem "$env:SystemRoot\Minidump\*.dmp" -ErrorAction SilentlyContin
 $t += "Minidumps: " + @($md).Count + ($(if ($md) { " (neuester " + $md[0].LastWriteTime.ToString("dd.MM HH:mm") + ")" } else { " – keine gefunden" }))
 $t += "Dump-Einstellung: " + (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl" -ErrorAction SilentlyContinue).CrashDumpEnabled + " (3 = Minidump, 7 = automatisch)"
 if ($md) {
-  $bsv = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\NirSoft.BlueScreenView*\BlueScreenView.exe", "$env:ProgramFiles\NirSoft\BlueScreenView\BlueScreenView.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $bsv) { Write-Host "Lade BlueScreenView (NirSoft, kostenlos) ..."; winget install --id NirSoft.BlueScreenView -e --accept-source-agreements --accept-package-agreements --silent | Out-Null
-    $bsv = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\NirSoft.BlueScreenView*\BlueScreenView.exe", "$env:ProgramFiles\NirSoft\BlueScreenView\BlueScreenView.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 }
-  if ($bsv) { $out = Join-Path $env:TEMP "joum-bsv.txt"; Start-Process $bsv.FullName -ArgumentList "/stext `"$out`"" -Wait
+  $dir = Join-Path $env:TEMP "joum-bsv"; $bsv = Get-Item (Join-Path $dir "BlueScreenView.exe") -ErrorAction SilentlyContinue
+  if (-not $bsv) { Write-Host "Lade BlueScreenView (NirSoft, kostenlos, nur Lesen) ..."
+    try { New-Item -ItemType Directory -Force $dir | Out-Null; $zip = Join-Path $dir "bsv.zip"
+      Invoke-WebRequest "https://www.nirsoft.net/utils/bluescreenview-x64.zip" -OutFile $zip -UseBasicParsing
+      Expand-Archive $zip -DestinationPath $dir -Force; $bsv = Get-Item (Join-Path $dir "BlueScreenView.exe") -ErrorAction SilentlyContinue } catch { $t += "Download BlueScreenView fehlgeschlagen: $($_.Exception.Message)" } }
+  if ($bsv) { $out = Join-Path $env:TEMP "joum-bsv.txt"; Remove-Item $out -ErrorAction SilentlyContinue; Start-Process $bsv.FullName -ArgumentList "/stext `"$out`"" -Wait
     if (Test-Path $out) { $t += (Get-Content $out | Where-Object { $_ -match "Dump File|Crash Time|Bug Check String|Caused By Driver|Caused By Address|Crash Address" } | Select-Object -First 30) } }
   else { $t += "BlueScreenView nicht verfügbar." }
 }

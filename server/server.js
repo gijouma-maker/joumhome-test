@@ -330,6 +330,42 @@ async function googleOcr(b64) {
    lang keine Antwort-Kopfzeile kommt (undici headersTimeout). Bei stream:true schickt Ollama sofort Kopf und dann laufend Teile.
    Nebenbei: Ollama liefert Zeiten (Laden, Bild/Text lesen, Antworten) → /api/ki-diagnose zeigt, wo die Zeit hängt. */
 const KIMESS = [], KIFEHLER = [];
+/* Kartennummern und IBAN auf Kassenbons unkenntlich machen, bevor der Text weiterverarbeitet oder gespeichert wird */
+function zahlungSchwaerzen(t) {
+  return String(t || "")
+    .replace(/\b[A-Z]{2}\s?\d{2}(?:\s?[0-9Xx*•]{4}){3,7}(?:\s?[0-9Xx*•]{1,4})?\b/g, "[IBAN geschwärzt]")
+    .replace(/(?:[Xx*•]{2,}[\s-]?){2,}\d{2,4}/g, "[Karte geschwärzt]")
+    .replace(/\b(?:\d[ -]?){15,19}\b/g, m => /\d{13}/.test(m.replace(/\D/g, "")) && m.replace(/\D/g, "").length >= 15 ? "[Nummer geschwärzt]" : m);
+}
+/* Schnell-Leser für das JoumHome-Mietvertragsformular (Wohnungs-Mietvertrag): liest die Werte hinter den bekannten Beschriftungen.
+   Liefert nur ein Ergebnis, wenn Name, Kaltmiete und Mietbeginn gefunden wurden – sonst übernimmt die KI. */
+function schnellVertrag(t) {
+  const T = String(t || "").replace(/\r/g, "").replace(/[ \t]+/g, " ");
+  const hol = re => { const m = T.match(re); return m ? m[1].trim().replace(/[_\s]+$/g, "") : null; };
+  const zahl = re => { const x = hol(re); if (!x) return null; const m = x.replace(/[ ]/g, "").match(/\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?/); if (!m) return null; const n = Number(m[0].replace(/\./g, "").replace(",", ".")); return isFinite(n) && n > 0 ? n : null; };
+  const datum = x => { const m = String(x || "").match(/(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{2,4})/); if (!m) return null; let j = +m[3]; if (j < 100) j += j < 50 ? 2000 : 1900; return `${j}-${String(+m[2]).padStart(2, "0")}-${String(+m[1]).padStart(2, "0")}`; };
+  const mieter = hol(/\bMieter\s*:\s*([^\n]+)/i);
+  const namen = mieter ? mieter.split(/\s*\/\s*|\s+und\s+|\s*&\s*/).map(x => x.replace(/[^A-Za-zÄÖÜäöüß\- ]/g, "").trim()).filter(x => x.length > 2) : [];
+  const v = {
+    vermieter: hol(/\bVermieter\s*:\s*([^\n]+)/i),
+    name: namen[0] || null, name2: namen[1] || null,
+    telefon: hol(/Telefon[^:\n]*:\s*([+0-9][0-9 /()-]{6,})/i), email: hol(/([\w.+-]+@[\w-]+\.[\w.]+)/),
+    beginn: datum(hol(/beginnt am\s*([0-9. ]{6,12})/i) || hol(/Mietbeginn[^0-9\n]{0,20}([0-9. ]{6,12})/i)),
+    kalt: zahl(/Nettokaltmiete beträgt\s*:?\s*([^\n]{1,20})/i) || zahl(/Kaltmiete[^0-9\n]{0,30}([0-9][^\n]{0,15})/i),
+    heiz: zahl(/Heizung und Warmwasser eine Vorauszahlung von\s*:?\s*([^\n]{1,20})/i),
+    nk: zahl(/eine Vorauszahlung in Höhe von\s*([^\n]{1,20})/i) || zahl(/Betriebskosten[^0-9\n]{0,40}([0-9][^\n]{0,15})\s*(?:€|Euro)/i),
+    stellplatz: zahl(/Stellplatz beträgt\s*([^\n]{1,20})/i),
+    kaution: zahl(/Höhe von insgesamt\s*([^\n]{1,20})/i) || zahl(/Kaution[^0-9\n]{0,40}([0-9][^\n]{0,15})/i),
+    gesamt: zahl(/Gesamtbetrag in Höhe von\s*([^\n]{1,20})/i),
+    adresse: (hol(/Im Hause\s*([^\n(]+)/i) || "").replace(/[_]+/g, "").trim() || null,
+    lage: hol(/\b(\d\.\s?OG|EG|DG|UG|Erdgeschoss|Dachgeschoss)\b/i),
+    personen: namen.length || null,
+  };
+  if (!v.name || !v.kalt || !v.beginn) return null;
+  v.unsicher = ["telefon", "nk", "heiz", "kaution"].filter(k => v[k] == null);
+  v._schnell = true;
+  return v;
+}
 /* Rechnet Ollama nur auf dem Prozessor? (alle 5 Min. über /api/ps geprüft). Dann bekommt das Hauptmodell kein Bild mehr,
    sobald die Texterkennung genug Text gefunden hat – Bilder kosten ohne Grafikchip viele Minuten (Lenovo 10.12.: >10 Min. pro Vertrag). */
 const KIGPU = { nurCpu: null, t: 0 };
@@ -376,6 +412,10 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
     }
     if (schnell && !texte.some(Boolean) && kiArtVon({ prompt, nachrichten, bilder }) === "beleg") throw Object.assign(new Error("schwer lesbar"), { status: 422, code: "schwer" });
     if (texte.some(Boolean)) {
+      const art0 = kiArtVon({ prompt, nachrichten, bilder });
+      if (art0 === "beleg") for (let i = 0; i < texte.length; i++) texte[i] = zahlungSchwaerzen(texte[i]);
+      // Schnell-Leser: eigenes JoumHome-Vertragsformular → feste Regeln statt KI (Sekunden statt Minuten)
+      if (art0 === "vertrag" && alsJson && !/KONTROLLE/.test(String(prompt || "")) && process.env.WN_SCHNELL_LESER !== "0") { const sv = schnellVertrag(texte.join("\n")); if (sv) { if (KISTAT.jetzt) KISTAT.jetzt.phase = "schreiben"; return JSON.stringify(sv); } }
       const zusatz = "\n\nText, der auf dem Foto steht (per OCR gelesen, kann kleine Lesefehler haben):\n---\n" + texte.join("\n---\n").slice(0, 12000) + "\n---";
       const genugText = texte.join("").replace(/\s+/g, "").length >= 80 * Math.max(1, texte.length);
       if (schnell && !genugText && kiArtVon({ prompt, nachrichten, bilder }) === "beleg") throw Object.assign(new Error("schwer lesbar"), { status: 422, code: "schwer" }); // schneller Durchgang: später gründlich

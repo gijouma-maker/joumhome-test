@@ -377,7 +377,7 @@ async function nurCpu() {
 }
 async function ollamaChat(body, ms, art) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms), t0 = Date.now();
-  if (KISTAT.jetzt) Object.assign(KISTAT.jetzt, { schritt: art, phase: "lesen", zeichen: 0, schrittSeit: t0 });
+  if (KISTAT.jetzt) Object.assign(KISTAT.jetzt, { schritt: art, phase: "lesen", zeichen: 0, schrittSeit: t0, abbruch: () => ctl.abort() });
   try {
     const r = await fetch(CFG.ollamaUrl.replace(/\/$/, "") + "/api/chat", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, stream: true }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error((art === "ocr" ? "OCR (" + body.model + "): " : "Eigene KI: ") + (j.error || r.status)), { status: 502, code: "ki_fehler" }); }
@@ -612,6 +612,13 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, login, pass, name, telefon: dd.telefon || String(d.telefon || "") });
   }
   if (p[0] === "ki-status" && req.method === "GET") return json(res, 200, kiStatus());
+  if (p[0] === "ki-abbrechen" && req.method === "POST") { // laufenden/wartenden Vertrag abbrechen (rechnet sonst minutenlang weiter)
+    if (!istOwner(u) && !u.master) return json(res, 403, { fehler: "Nur für den Vermieter." });
+    const d = await bodyJson(req, 1e3); const art = String(d.art || "vertrag"); let n = 0;
+    for (let i = warteschlange.length - 1; i >= 0; i--) if (kiArtVon(warteschlange[i].job) === art) { const w = warteschlange.splice(i, 1)[0]; w.no(Object.assign(new Error("Abgebrochen"), { status: 499, code: "abgebrochen" })); n++; }
+    if (KISTAT.jetzt?.art === art && KISTAT.jetzt.abbruch) { KISTAT.jetzt.abbruch(); n++; }
+    return json(res, 200, { ok: true, abgebrochen: n });
+  }
   if (p[0] === "ki-diagnose" && req.method === "GET") {
     const o = CFG.ollamaUrl.replace(/\/$/, ""), hol = async u => { try { const r = await fetch(o + u, { signal: AbortSignal.timeout(5000) }); return await r.json(); } catch (e) { return null; } };
     const [ver, ps] = await Promise.all([hol("/api/version"), hol("/api/ps")]);
@@ -627,7 +634,7 @@ async function api(req, res, url) {
   }
   if (p[0] === "ki-modell" && req.method === "POST") { // Chef: schnelles (4b) oder genaues (8b) Bild-Modell wählen, fehlendes Modell lädt Ollama selbst herunter
     if (!istChef(u)) return json(res, 403, { fehler: "Nur für den Master/Chef" });
-    const d = await bodyJson(req, 1e3); const m = String(d.modell || ""); if (!["qwen3-vl:2b", "qwen3-vl:4b", "qwen3-vl:8b"].includes(m)) return json(res, 400, { fehler: "Unbekanntes Modell" });
+    const d = await bodyJson(req, 1e3); const m = String(d.modell || ""); if (!["qwen3-vl:2b", "qwen3-vl:4b", "qwen3-vl:8b", "qwen3-vl:2b-instruct", "qwen3-vl:4b-instruct", "qwen3-vl:8b-instruct"].includes(m)) return json(res, 400, { fehler: "Unbekanntes Modell" });
     const o = CFG.ollamaUrl.replace(/\/$/, "");
     const setzen = () => { CFG.ollamaModell = m; for (const f of [KIWAHL_DATEI, KIWAHL_GEMEINSAM]) { try { fs.writeFileSync(f, JSON.stringify({ modell: m, zeit: jetzt() })); } catch (e) {} } };
     let da = false; try { const t = await (await fetch(o + "/api/tags", { signal: AbortSignal.timeout(5000) })).json(); da = (t.models || []).some(x => x.name === m || x.name === m + ":latest"); } catch (e) {}

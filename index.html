@@ -4090,14 +4090,19 @@ async function kiCheck(){
   if(gpu===0) tipps.push("Der Grafikchip rechnet nicht mit – alles läuft nur auf dem Prozessor. Ollama auf die neueste Version bringen (nutzt dann den Radeon-Grafikchip über Vulkan) und den AMD-Grafiktreiber aktualisieren.");
   if(M.filter(m=>m.laden>15).length>=2) tipps.push("Die KI-Modelle werden immer wieder neu geladen (jedes Mal viele Sekunden). Abhilfe: in Windows die Umgebungsvariable OLLAMA_MAX_LOADED_MODELS=2 setzen und Ollama neu starten.");
   if(M.some(m=>m.lesenTokens>2500)) tipps.push("Die Fotos sind für die KI sehr groß (viele Bildteile). Die App verkleinert sie ab diesem Update stärker.");
+  if(gpu===0&&/8b/.test(d.einstellung?.modell||"")) tipps.push("Ohne Grafikchip ist das große Bild-Modell (8b) sehr langsam. Unten „Schnell (4b)“ wählen – etwa doppelt so schnell, für Kassenbons meist genauso gut.");
   const z=m=>`<div class="item"><div class="head"><b>${m.art==="ocr"?"Text erkennen":m.art==="bild"?"Lesen mit Bild":"Einordnen"}</b><span class="meta">${m.gesamt} Sek.</span></div><div class="meta">Laden ${m.laden} s · Lesen ${m.lesen} s (${m.lesenTokens} Teile) · Antworten ${m.antworten} s · ${esc(m.modell)}</div></div>`;
-  const txt=JSON.stringify({ollama:d.ollama,modelle:d.modelle,messungen:M,einstellung:d.einstellung},null,1);
+  const txt=JSON.stringify({ollama:d.ollama,modelle:d.modelle,messungen:M,einstellung:d.einstellung,gpuLog:d.gpuLog,vorhanden:d.vorhanden,download:d.download},null,1);
+  const akt=d.einstellung?.modell||"", dl=d.download||{};
+  const wahl=[["qwen3-vl:4b","Schnell (4b)","etwa doppelt so schnell"],["qwen3-vl:8b","Genau (8b)","besser bei schwieriger Handschrift"]].map(([m,t,u])=>`<button class="btn ${akt===m?"pri":""}" data-km="${m}" style="display:block;width:100%;text-align:left;white-space:normal;height:auto;padding:10px 14px">${akt===m?"✓ ":""}${t}<div class="meta" style="font-weight:400">${u}${(d.vorhanden||[]).some(x=>x===m)?"":" · wird geladen (ca. 3–6 GB)"}</div></button>`).join("");
   $("#sheet").innerHTML=`<div class="spread"><h2>KI-Check</h2><button class="btn sm" data-act="close">Schließen</button></div>
    <div class="card"><b>Ollama ${esc(d.ollama||"–")}</b> · ${d.erreichbar?"läuft":"antwortet nicht"}<div class="meta">${d.modelle.length?d.modelle.map(m=>`${esc(m.name)}: ${m.groesseGB} GB, ${m.grafikAnteil} % im Grafikchip`).join("<br>"):"Gerade kein Modell geladen"}</div>
    <div class="meta">Rechnet auf: ${gpu==null?"(erst nach dem nächsten Beleg sichtbar)":gpu>=90?"Grafikchip ✓":gpu>0?`teils Grafikchip (${gpu} %)`:"nur Prozessor"}</div></div>
    ${tipps.length?`<div class="card"><b>Was hilft</b>${tipps.map(t=>`<p class="small">• ${esc(t)}</p>`).join("")}</div>`:""}
+   <div class="card"><b>Bild-Modell</b><div style="display:grid;gap:8px;margin-top:8px">${wahl}</div>${dl.status==="lädt"?`<p class="small">⏳ ${esc(dl.modell)} wird heruntergeladen … (KI-Check später erneut öffnen)</p>`:dl.status==="fehler"?`<p class="small">Download fehlgeschlagen: ${esc(dl.fehler)}</p>`:""}</div>
    <h3>Letzte Durchläufe</h3><div class="list">${M.length?M.slice().reverse().map(z).join(""):`<p class="small">Noch keine Messung seit dem letzten Server-Start.</p>`}</div>
    <button class="btn" id="kiCopy" style="margin-top:10px">Für Claude kopieren</button><p class="small">Kopieren und in den Claude-Chat einfügen – dann sehe ich, wo es hängt.</p>`;
+  document.querySelectorAll("[data-km]").forEach(b=>b.onclick=async()=>{ try{ const r=await fetch("/api/ki-modell",{method:"POST",credentials:"same-origin",headers:{"x-wn":"1","content-type":"application/json"},body:JSON.stringify({modell:b.dataset.km})}); const j=await r.json(); if(!r.ok) throw new Error(j.fehler||j.error||r.status); toast(j.laedt?"Wird heruntergeladen – dauert ein paar Minuten":"Umgestellt auf "+j.modell); kiCheck(); }catch(e){ toast(e.message||"Ging nicht"); } });
   $("#kiCopy").onclick=async()=>{ try{ await navigator.clipboard.writeText(txt); toast("Kopiert"); }catch(e){ prompt("Kopieren:",txt); } };
 }
 function minTxt(sek){ sek=Math.round(sek); return sek<60?sek+" Sek.":sek<5400?Math.round(sek/60)+" Min.":Math.round(sek/360)/10+" Std."; }

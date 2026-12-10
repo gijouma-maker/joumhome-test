@@ -122,6 +122,10 @@ fs.mkdirSync(path.join(CFG.daten, "dateien"), { recursive: true });
 fs.mkdirSync(path.join(CFG.daten, "sicherung"), { recursive: true });
 
 /* ---------- Datenbank ---------- */
+/* Modell-Wahl aus der App (KI-Check) überschreibt .env */
+const KIWAHL_DATEI = path.join(CFG.daten, "ki-modell.json");
+try { const w = JSON.parse(fs.readFileSync(KIWAHL_DATEI, "utf8")); if (w.modell) CFG.ollamaModell = w.modell; } catch (e) {}
+const KIPULL = { modell: "", status: "", fehler: "" };
 const db = new DatabaseSync(path.join(CFG.daten, APP.datenbank || "app.db"));
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS docs(col TEXT, id TEXT, data TEXT, geaendert TEXT, von TEXT, PRIMARY KEY(col,id));
@@ -551,7 +555,27 @@ async function api(req, res, url) {
     const o = CFG.ollamaUrl.replace(/\/$/, ""), hol = async u => { try { const r = await fetch(o + u, { signal: AbortSignal.timeout(5000) }); return await r.json(); } catch (e) { return null; } };
     const [ver, ps] = await Promise.all([hol("/api/version"), hol("/api/ps")]);
     const modelle = (ps?.models || []).map(m => ({ name: m.name, groesseGB: Math.round(m.size / 1e8) / 10, imGrafikchipGB: Math.round((m.size_vram || 0) / 1e8) / 10, grafikAnteil: m.size ? Math.round((m.size_vram || 0) / m.size * 100) : 0 }));
-    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), einstellung: { modell: CFG.ollamaModell, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
+    // Warum (nicht) Grafikchip? Ollama schreibt es beim Start in sein Protokoll (Windows: %LOCALAPPDATA%\Ollama\server.log)
+    let gpuLog = [];
+    try { const lp = process.env.OLLAMA_LOG || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Ollama", "server.log") : "");
+      if (lp && fs.existsSync(lp)) { const st = fs.statSync(lp), fd = fs.openSync(lp, "r"), n = Math.min(st.size, 400000), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); fs.closeSync(fd);
+        gpuLog = b.toString("utf8").split(/\r?\n/).filter(z => /inference compute|vulkan|rocm|no compatible gpu|offload|vram|gpu/i.test(z)).slice(-12).map(z => z.replace(/\b[A-Z]:\\Users\\[^\\]+/gi, "…").slice(0, 300)); } } catch (e) {}
+    const tags = await hol("/api/tags");
+    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
+  }
+  if (p[0] === "ki-modell" && req.method === "POST") { // Chef: schnelles (4b) oder genaues (8b) Bild-Modell wählen, fehlendes Modell lädt Ollama selbst herunter
+    if (!istChef(u)) return json(res, 403, { fehler: "Nur für den Master/Chef" });
+    const d = await bodyJson(req, 1e3); const m = String(d.modell || ""); if (!["qwen3-vl:2b", "qwen3-vl:4b", "qwen3-vl:8b"].includes(m)) return json(res, 400, { fehler: "Unbekanntes Modell" });
+    const o = CFG.ollamaUrl.replace(/\/$/, "");
+    const setzen = () => { CFG.ollamaModell = m; try { fs.writeFileSync(KIWAHL_DATEI, JSON.stringify({ modell: m, zeit: jetzt() })); } catch (e) {} };
+    let da = false; try { const t = await (await fetch(o + "/api/tags", { signal: AbortSignal.timeout(5000) })).json(); da = (t.models || []).some(x => x.name === m || x.name === m + ":latest"); } catch (e) {}
+    if (da) { setzen(); KIPULL.modell = m; KIPULL.status = "fertig"; KIPULL.fehler = ""; return json(res, 200, { ok: true, modell: m }); }
+    if (KIPULL.status === "lädt") return json(res, 200, { ok: true, laedt: KIPULL.modell });
+    Object.assign(KIPULL, { modell: m, status: "lädt", fehler: "" });
+    fetch(o + "/api/pull", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: m, stream: true }) })
+      .then(async r => { let txt = ""; for await (const t of r.body) txt = (txt + Buffer.from(t).toString("utf8")).slice(-500); if (!r.ok || /"error"/.test(txt)) throw new Error(txt.slice(0, 200)); setzen(); KIPULL.status = "fertig"; })
+      .catch(e => { KIPULL.status = "fehler"; KIPULL.fehler = String(e.message || e).slice(0, 200); });
+    return json(res, 200, { ok: true, laedt: m });
   }
   if (p[0] === "zugang-vorschlag" && req.method === "GET") { if (!istOwner(u) && !u.master) return json(res, 403, { fehler: "Nur für den Vermieter." }); return json(res, 200, { login: loginVorschlag(url.searchParams.get("name") || ""), pass: startPasswort() }); }
   /* Personen aus übernommenen Daten, die noch keinen Zugang haben */

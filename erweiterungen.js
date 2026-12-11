@@ -1212,9 +1212,9 @@ const _mxW=mieterExtra; mieterExtra=function(m){ let h=_mxW(m); try{ const W=m.w
    <div class="row"><button class="btn sm pri" data-act="wlEdit" data-id="${esc(m.id)}">${W.art?"WLAN-Einstellungen":"WLAN einrichten"}</button>${W.key&&W.status!=="gesperrt"?`<button class="btn sm" data-act="wlZeig" data-id="${esc(m.id)}">QR-Code / senden</button>`:""}${W.art?`<button class="btn sm" data-act="wlBriefe" data-id="${esc(m.id)}">Briefe</button>`:""}<button class="btn sm ghost" data-act="wlGo" data-o="${esc(oid||"")}">Alle im Haus</button></div></section>`; }catch(e){ console.warn(e); } return h; };
 ACT.wlZeig=d=>{ const m=st.data.mieter[d.id]; if(m) wlShowKey(m,"WLAN-Zugang"); };
 
-/* Mikrofon + KI in die Suchleiste holen, sobald die Suchleiste sichtbar ist */
+/* Mikrofon + Vorlesen + KI in die Suchleiste holen, sobald die Suchleiste sichtbar ist */
 (function(){ function place(){ const sin=document.querySelector("#sbar .sin"); if(!sin) return; const on=document.body.classList.contains("hasS")&&!document.getElementById("sbar").classList.contains("hide");
-  ["vcFab","kiFab"].forEach(id=>{ const b=document.getElementById(id); if(!b) return; if(on&&b.parentNode!==sin) sin.appendChild(b); else if(!on&&b.parentNode===sin) document.body.appendChild(b); }); }
+  ["vcFab","ttsBtn","kiFab"].forEach(id=>{ const b=document.getElementById(id); if(!b) return; if(!b.__heim) b.__heim=b.parentNode; if(on&&b.parentNode!==sin) sin.appendChild(b); else if(!on&&b.parentNode===sin) b.__heim.appendChild(b); }); }
   const mo=new MutationObserver(place); mo.observe(document.body,{attributes:true,attributeFilter:["class"],childList:true}); document.addEventListener("DOMContentLoaded",place); setTimeout(place,500); setTimeout(place,2500); })();
 
 /* Marke: Seitentitel unter der Kopfzeile, "Haus live" (JoumLive) nur für den Master */

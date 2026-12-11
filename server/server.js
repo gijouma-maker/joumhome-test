@@ -78,7 +78,7 @@ let UPDATE_HINWEIS = ""; // wird dem Chef einmal in der App angezeigt
       // neu starten, sobald auf der Platte eine neuere Version liegt (auch wenn eine andere App im selben Ordner sie geholt hat)
       const jetzt = await git(REPO, ["rev-parse", "--short=7", "HEAD"]);
       if (jetzt && !STAND.startsWith(jetzt + "-") && !STAND.startsWith("x-")) { // nicht mitten im Lesen neu starten (Vertrag/Belege würden abbrechen) – warten, bis die KI frei ist, höchstens 2 Std.
-        const ab = Date.now(), neuStart = () => { if ((kiLaeuft || warteschlange.length || Date.now() - (KISTAT.letzte || 0) < 90e3) && Date.now() - ab < 2 * 3600e3) return setTimeout(neuStart, 60e3); console.log(new Date().toISOString(), "Neue Version " + jetzt + " – starte neu …"); setTimeout(() => process.exit(0), 1500); };
+        const ab = Date.now(), neuStart = () => { if ((kiLaeuft || warteschlange.length || KIPULL.status === "lädt" || Date.now() - (KISTAT.letzte || 0) < 90e3) && Date.now() - ab < 2 * 3600e3) return setTimeout(neuStart, 60e3); console.log(new Date().toISOString(), "Neue Version " + jetzt + " – starte neu …"); setTimeout(() => process.exit(0), 1500); };
         if (!NEUSTART_GEPLANT) { NEUSTART_GEPLANT = true; neuStart(); } }
     } catch (e) {} finally { laeuft = false; }
   };

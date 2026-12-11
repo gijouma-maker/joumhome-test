@@ -522,6 +522,7 @@ html[data-theme="papier"] nav.tabs button[aria-current="page"],html[data-theme="
 .karte-x,.sheet-x{all:unset;cursor:pointer;flex:0 0 auto;width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:16px;line-height:1;color:var(--mut,#9a9a9a);background:rgba(255,255,255,.06);margin-left:8px}
 .karte-x:hover,.sheet-x:hover{background:rgba(255,255,255,.14);color:var(--ink,#fff)}
 .sheet-x-fix{position:sticky;top:0;float:right;z-index:5;margin:0 0 4px 8px}
+#main{position:relative}.ansicht-x{all:unset;cursor:pointer;position:absolute;top:2px;right:0;z-index:6;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;color:var(--mut,#9a9a9a);background:rgba(255,255,255,.08);}.ansicht-x:hover{background:rgba(255,255,255,.16);color:var(--ink,#fff)}
 </style>
 </head>
 <body>
@@ -3030,6 +3031,10 @@ function initDict(d){
 let F=null;
 function openSheet(html){ navSheetAuf(); if(typeof hideTip==="function"&&!(st.speakHints&&st.tts)) hideTip(); $("#sheet").innerHTML=html; markLocks($("#sheet")); sheetX(); $("#bd").classList.add("open"); setTimeout(()=>{const f=$("#sheet").querySelector("input:not([type=file]):not([type=checkbox]),select,textarea"); if(f && matchMedia("(min-width:700px)").matches) f.focus();},50); }
 /* Jedes Fenster bekommt oben rechts ein ✕ (Wunsch Giyan 10.12.): vorhandener „Schließen“-Knopf im Kopf wird zum ✕, sonst wird eins eingefügt */
+/* Unterseiten (Haus, Mieter, Finanzen-Bereich …): ✕ oben rechts führt einen Schritt zurück – wie der „‹ …“-Knopf */
+function ansichtX(main){ try{ const zur=[...main.querySelectorAll("button.back")].find(b=>/^\s*‹/.test(b.textContent)); if(!zur) return;
+  const x=document.createElement("button"); x.className="ansicht-x"; x.setAttribute("aria-label","Zurück"); x.title="Zurück"; x.textContent="✕";
+  x.addEventListener("click",e=>{ e.preventDefault(); e.stopPropagation(); zur.click(); }); zur.style.display="none"; main.prepend(x); }catch(e){} }
 function sheetX(){ const sh=$("#sheet"); if(!sh) return; const kopf=sh.querySelector(".spread [data-act=close], .spread [data-act=closeSheet]");
   if(kopf){ kopf.textContent="✕"; kopf.className="sheet-x"; kopf.setAttribute("aria-label","Schließen"); return; }
   if(!sh.querySelector(".sheet-x")){ const b=document.createElement("button"); b.className="sheet-x sheet-x-fix"; b.setAttribute("data-act","close"); b.setAttribute("aria-label","Schließen"); b.textContent="✕"; sh.prepend(b); } }
@@ -3759,8 +3764,8 @@ function vHaeuser(){
     const miete=ws.reduce((s,w)=>s+sollOf(w.id),0);
     const cov=coverOf(o.id), ot=objTickets(o.id).filter(t=>t.s!=="Erledigt").length;
     const open=st.objOpen===o.id;
-    return `<div class="card tap objcard${open?" open":""}${cov?" hero img":""}" data-act="objToggle" data-id="${esc(o.id)}" role="button" tabindex="0" aria-expanded="${open}"${cov?` style="background-image:url('${esc(cov)}')"`:""}><div class="spread"><div><h2>${esc(o.name||o.id)}</h2><div class="small">${esc(o.adresse||"Adresse fehlt")}</div></div><span class="pill neutral">${esc(o.id)}</span></div>
-    <div class="row" style="margin-top:10px"><button class="pill pbtn ${ws.length&&verm===ws.length?"ok":"neutral"}" data-act="objInfo" data-id="${esc(o.id)}" data-k="mieter">${verm}/${ws.length} vermietet ›</button>${ot?`<button class="pill pbtn bad" data-act="objInfo" data-id="${esc(o.id)}" data-k="tickets">${ot} ${ot===1?"Ticket":"Tickets"} offen ›</button>`:""}${o.garten?`<button class="pill pbtn" data-act="objInfo" data-id="${esc(o.id)}" data-k="garten">Garten ›</button>`:""}${(()=>{ const c=cashflow(o.id); return c.kosten||c.soll?`<span class="pill ${c.plus<0?"bad":"neutral"}">${c.plus>=0?"+":"−"}${eur(Math.abs(c.plus))}/Monat</span>`:""; })()}<span class="small num">Soll ${eur(miete)}/Monat · Ausgaben ${st.year}: ${eur(ausg)}</span><button class="pill pbtn" data-act="objWeg" data-id="${esc(o.id)}" aria-label="Objekt entfernen oder löschen">🗑 Entfernen</button><span class="chev-o">${open?"▴":"▾"}</span></div></div>${open?objUebersicht(o):""}`;}).join(""):emptyBox("Noch keine Objekte.")}</div>
+    return `<div class="card tap objcard${open?" open":""}${cov?" hero img":""}" data-act="objToggle" data-id="${esc(o.id)}" role="button" tabindex="0" aria-expanded="${open}"${cov?` style="background-image:url('${esc(cov)}')"`:""}><div class="spread"><div><h2>${esc(o.name||o.id)}</h2><div class="small">${esc(o.adresse||"Adresse fehlt")}</div></div><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="pill neutral">${esc(o.id)}</span><button class="karte-x" data-act="objWeg" data-id="${esc(o.id)}" aria-label="Objekt entfernen" title="Objekt entfernen">✕</button></span></div>
+    <div class="row" style="margin-top:10px"><button class="pill pbtn ${ws.length&&verm===ws.length?"ok":"neutral"}" data-act="objInfo" data-id="${esc(o.id)}" data-k="mieter">${verm}/${ws.length} vermietet ›</button>${ot?`<button class="pill pbtn bad" data-act="objInfo" data-id="${esc(o.id)}" data-k="tickets">${ot} ${ot===1?"Ticket":"Tickets"} offen ›</button>`:""}${o.garten?`<button class="pill pbtn" data-act="objInfo" data-id="${esc(o.id)}" data-k="garten">Garten ›</button>`:""}${(()=>{ const c=cashflow(o.id); return c.kosten||c.soll?`<span class="pill ${c.plus<0?"bad":"neutral"}">${c.plus>=0?"+":"−"}${eur(Math.abs(c.plus))}/Monat</span>`:""; })()}<span class="small num">Soll ${eur(miete)}/Monat · Ausgaben ${st.year}: ${eur(ausg)}</span><span class="chev-o">${open?"▴":"▾"}</span></div></div>${open?objUebersicht(o):""}`;}).join(""):emptyBox("Noch keine Objekte.")}</div>
   ${vk.length?`<button class="btn ghost" style="width:100%;margin-top:10px" data-act="zeigVerk">${st.zeigVerk?"▴":"▾"} Verkaufte / ausgeblendete Objekte (${vk.length})</button>${st.zeigVerk?`<div class="list">${vk.map(o=>`<div class="item ehem"><div class="head" style="align-items:center"><div style="flex:1"><b>${esc(o.name||o.id)}</b><div class="meta">${esc(o.adresse||"")} · verkauft ${esc(fmtDate(o.verkauft))}</div></div><button class="btn sm" data-act="objZurueck" data-id="${esc(o.id)}">Wieder einblenden</button></div></div>`).join("")}</div>`:""}`:""}`;
 }
 function coverOf(oid){ const f=list("medien").filter(x=>x.objektId===oid&&x.typ==="foto").sort((a,b)=>(a.cover?-1:0)-(b.cover?-1:0)||String(a.datum).localeCompare(String(b.datum)))[0]; return f?assetUrl(f.asset):""; }
@@ -4095,7 +4100,7 @@ function render(){
   else if(!st.loaded) h=`<div class="skel" aria-label="Daten werden geladen"><i class="sk-h"></i><i class="sk-c"></i><i class="sk-c"></i><i class="sk-r"></i><i class="sk-r"></i><i class="sk-r"></i></div><div class="small" style="text-align:center">Daten werden geladen …${st.slow?"<br>Die Daten sind gerade nicht erreichbar. Prüfe die Internetverbindung.":""}</div>`;
   else if(TN) h={start:vMStart,haeuser:vMNachr,tickets:vMTickets,gemein:vMGemein}[st.tab]();
   else h={start:vStart,haeuser:vHaeuser,geld:vGeld,tickets:vTickets,gemein:vGemein,mehr:vMehr,hw:()=>hat("hw")?vHw():lockView("hw")}[st.tab]();
-  const main=$("#main"); const y=window.scrollY; main.innerHTML=h; markLocks(main); window.scrollTo(0,y);
+  const main=$("#main"); const y=window.scrollY; main.innerHTML=h; markLocks(main); ansichtX(main); window.scrollTo(0,y);
   if(st.loaded&&st.__scrollY!=null){ const sy=st.__scrollY; st.__scrollY=null; setTimeout(()=>window.scrollTo(0,sy),60); }
   if(st.loaded){ ansichtMerken(); navPush(); }
   updBadges(); if(isAdmin()&&!st.preview) syncPortals();

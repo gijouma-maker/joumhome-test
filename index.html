@@ -616,7 +616,7 @@ const fmtDate = s => { if(!s) return ""; const [y,m,d]=String(s).slice(0,10).spl
 const fmtDT = s => { if(!s) return ""; const t=String(s).slice(11,16); return fmtDate(s)+(t?` · ${t} Uhr`:""); };
 const fmtYm = (ym,L) => { if(!ym) return ""; const [y,m]=ym.split("-"); L=L||st.lang; if(L==="de") return `${MONATE[+m-1]} ${y}`; return new Date(+y,+m-1,1).toLocaleDateString(LOCALE[L]==="ar"?"ar-u-nu-latn":LOCALE[L],{month:"long",year:"numeric"}); };
 const eur = n => (Number(n)||0).toLocaleString("de-DE",{style:"currency",currency:"EUR"});
-const num = v => { if(v===""||v==null) return null; const n=Number(v); return isNaN(n)?null:n; };
+const num = v => { if(v===""||v==null) return null; if(typeof v==="string"){ let t=v.replace(/[€\s]/g,""); if(/,\d{1,2}$/.test(t)) t=t.replace(/\./g,"").replace(",","."); else if(/^-?\d{1,3}(\.\d{3})+$/.test(t)) t=t.replace(/\./g,""); v=t; } const n=Number(v); return isNaN(n)?null:n; }; /* deutsche Schreibweise: „2.250“ = 2250, „1.234,50“ = 1234.5 */
 const list = c => Object.values(st.data[c]);
 const assetUrl = id => id ? (window.__jhAsset?window.__jhAsset(id):"/_blob/"+encodeURIComponent(id)) : "";
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove("show"),2600); }
@@ -3516,6 +3516,7 @@ Antworte nur mit einem JSON-Objekt mit genau diesen Feldern (${fr.join(", ")}) u
     if(!ohneWechsel&&await vertragVermieterPruefen(v.vermieter,files)) return;
     const w=(wid&&wohn(wid))||vertragWohnung(v);
     const nk=(num(v.nk)||0)+(num(v.heiz)||0);
+    { const k=num(v.kaution), kl=num(v.kalt); if(k&&kl>100&&k<100&&Math.abs(k*1000/kl-3)<=1.5) v.kaution=k*1000; } // „2.250“ als 2,25 gelesen → 2.250 €
     let notizZusatz="";
     const notiz0=[v.stellplatz?`Stellplatz ${eur(num(v.stellplatz))}`:"",nk?`Vorauszahlung NK+Heizung ${eur(nk)}`:"",v.adresse?`Laut Vertrag: ${[v.adresse,v.lage].filter(Boolean).join(", ")}`:"",v._fraglich?.length?`⚠ KI unsicher bei: ${v._fraglich.join(", ")} – bitte mit dem Vertrag vergleichen`:""].filter(Boolean);
     if(vorgabe&&v.hinweis) notizZusatz=v.hinweis;
@@ -3526,10 +3527,14 @@ Antworte nur mit einem JSON-Objekt mit genau diesen Feldern (${fr.join(", ")}) u
     if(!w){ st.vjob={status:"zuordnen",daten,pdf,v}; toast(`Vertrag gelesen: ${v.name} – bitte Wohnung wählen (unter „Heute“)`); return; }
     if(vorgabe&&v.extra) for(const [k,val] of Object.entries(v.extra)) if(val!=null&&val!==""&&daten[k]==null) daten[k]=val;
     const up=await st.assets.upload(pdf); daten.vertragAsset=up.id;
-    const id="mie-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    /* Vertrag von Claude: ein schon (falsch) gelesener Mieter derselben Wohnung wird ersetzt statt doppelt angelegt */
+    const nm=x=>vNorm(x).join(" "), namen=[v.name,v.name2].filter(Boolean).map(nm);
+    const alt=vorgabe?list("mieter").find(m=>m.wohnungId===w.id&&!m.auszug&&[m.name,m.mitmieter].filter(Boolean).some(n=>namen.includes(nm(n)))):null;
+    const id=alt?.id||("mie-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+    if(alt){ const keep=Object.fromEntries(["telefon","email","sprache","waEinw"].filter(k=>alt[k]&&daten[k]==null).map(k=>[k,alt[k]])); Object.assign(daten,keep); }
     await st.db.collection("mieter").doc(id).set(daten);
     st.vjob={status:"fertig",mieterId:id,name:v.name,lage:w.lage||w.id};
-    toast(`✓ ${v.name}${v.name2?` & ${v.name2}`:""} in ${w.lage||w.id} angelegt – bitte kurz prüfen`);
+    toast(`✓ ${v.name}${v.name2?` & ${v.name2}`:""} in ${w.lage||w.id} ${alt?"berichtigt":"angelegt"} – bitte kurz prüfen`);
   }catch(e){ console.warn(e); st.vjob={status:"fehler",err:String(e?.message||e).slice(0,140),files,wid}; toast("Vertrag konnte nicht gelesen werden – siehe „Heute“"); }
   finally{ clearInterval(tick); if(st.vjob?.status!=="fehler"){ try{ await stashSet("vjob",null); }catch(e){} } render(); }
 }
@@ -4151,7 +4156,7 @@ const MEHR=[
  ["Belege",[["Belege & Rechnungen","Fotografieren oder Fotos/PDFs wählen",()=>ACT.belegeNeu()],["Belege prüfen","Neu gelesene Bons bestätigen",()=>ACT.belegPruefliste()]]],
  ["Haus & App",[["Gemeinschaft","Kehrwoche, Garten, Schwarzes Brett",()=>goView("gemein","kehrwoche")],["Einstellungen","Profil, Sicherung, Pakete, Speedtest, KI-Check, alle Funktionen",()=>ACT.einstellungen()]]]
 ];
-function einstellItems(){ return [["Mein Profil","IBAN, Anschrift, Rollen",()=>ACT.settings()],...(window.JH?.server?[["KI-Check","Warum dauert das Lesen so lange?",()=>kiCheck()]]:[]),[PROFI()?"✓ Alle Funktionen werden gezeigt":"Alle Funktionen zeigen",PROFI()?"Tippen für die einfache Ansicht":"Neuvermietung, Rendite, Anlage V, Wartung, WLAN …",()=>ACT.profi()],["Datensicherung","Sichern und wiederherstellen",()=>ACT.bkOpen()],["Fristen & Termine","In den Handy-Kalender",()=>ACT.fristen()],["KI-Assistent","Frage stellen",()=>ACT.chat()],["Belege für Claude zum Gegenprüfen","ZIP mit Bon-Fotos und Ergebnissen",()=>ACT.belegExportClaude()],["Lern-Speicher der KI","Was die KI sich gemerkt hat",()=>ACT.lernOpen()],["Pakete","Dein Paket",()=>openPakete()],["Speedtest","Internet messen",()=>ACT.speed()],["Datenschutzhinweise","Muster für Mieter",()=>ACT.dsInfo()]]; }
+function einstellItems(){ return [["Mein Profil","IBAN, Anschrift, Rollen",()=>ACT.settings()],...(window.JH?.server?[["KI-Check","Warum dauert das Lesen so lange?",()=>kiCheck()]]:[]),[PROFI()?"✓ Alle Funktionen werden gezeigt":"Alle Funktionen zeigen",PROFI()?"Tippen für die einfache Ansicht":"Neuvermietung, Rendite, Anlage V, Wartung, WLAN …",()=>ACT.profi()],["Datensicherung","Sichern und wiederherstellen",()=>ACT.bkOpen()],["Fristen & Termine","In den Handy-Kalender",()=>ACT.fristen()],["KI-Assistent","Frage stellen",()=>ACT.chat()],["Belege für Claude zum Gegenprüfen","ZIP mit Bon-Fotos und Ergebnissen",()=>ACT.belegExportClaude()],["Lern-Speicher der KI","Was die KI sich gemerkt hat",()=>ACT.lernOpen()],["Pakete","Dein Paket",()=>openPakete()],["Speedtest","Internet messen",()=>ACT.speed()],["Datenschutzhinweise","Muster für Mieter",()=>ACT.dsInfo()],...(window.__wnIch?.stand?[["App-Version: "+String(window.__wnIch.stand).split("-")[0],"Diese Nummer Claude nennen, um zu prüfen, ob alles aktuell ist",()=>{ try{ navigator.clipboard.writeText("App-Version "+window.__wnIch.stand); toast("Kopiert"); }catch(e){} }]]:[])]; }
 
 function vMehr(){
   const pr=PROFI();

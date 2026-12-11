@@ -55,9 +55,15 @@ let UPDATE_HINWEIS = ""; // wird dem Chef einmal in der App angezeigt
   const git = (dir, args) => new Promise(r => execFile("git", ["-c", "safe.directory=*", "-C", dir, ...args], { windowsHide: true, timeout: 180000 }, (e, out) => r(e ? null : String(out).trim())));
   const neuer = async dir => { if ((await git(dir, ["fetch", "--quiet"])) === null) return false; const a = await git(dir, ["rev-parse", "HEAD"]), b = await git(dir, ["rev-parse", "@{u}"]); return !!(a && b && a !== b); };
   let laeuft = false;
+  /* Nach einem Absturz liegen in .git oft leere Hilfsdateien (ORIG_HEAD …) oder alte Sperren → jedes Update scheitert. Vorher aufräumen. */
+  const heile = dir => { try {
+    for (const n of ["ORIG_HEAD", "FETCH_HEAD", "MERGE_HEAD", "AUTO_MERGE"]) { const p = path.join(dir, ".git", n); if (fs.existsSync(p) && !/^[0-9a-f]{40}/.test(fs.readFileSync(p, "utf8"))) { fs.unlinkSync(p); console.log(new Date().toISOString(), "Update: kaputte .git/" + n + " entfernt"); } }
+    for (const n of ["index.lock", "HEAD.lock", "ORIG_HEAD.lock", path.join("refs", "heads", "main.lock"), path.join("refs", "remotes", "origin", "main.lock")]) { const p = path.join(dir, ".git", n); try { if (Date.now() - fs.statSync(p).mtimeMs > 5 * 60e3) { fs.unlinkSync(p); console.log(new Date().toISOString(), "Update: alte Sperre .git/" + n + " entfernt"); } } catch (e) {} }
+  } catch (e) {} };
   const pruefen = async () => {
     if (laeuft) return; laeuft = true;
     try {
+      heile(REPO); if (J4D) heile(J4D);
       if (J4D && fs.existsSync(path.join(J4D, ".git")) && await neuer(J4D)) { if ((await git(J4D, ["pull", "--ff-only", "--quiet"])) === null && (await git(J4D, ["stash", "push", "-m", "Auto-Update"])) !== null) await git(J4D, ["pull", "--ff-only", "--quiet"]); console.log(new Date().toISOString(), "Joum 4D aktualisiert"); }
       if (await neuer(REPO) && (await git(REPO, ["pull", "--ff-only", "--quiet"])) === null) {
         // Update scheitert meist an lokal geänderten Programmdateien → Änderungen beiseitelegen (git stash, jederzeit zurückholbar), dann erneut holen.

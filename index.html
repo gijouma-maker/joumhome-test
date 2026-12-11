@@ -4114,6 +4114,7 @@ async function kiCheck(){
   if(!d){ $("#sheet").innerHTML=`<div class="spread"><h2>KI-Check</h2><button class="btn sm" data-act="close">Schließen</button></div><p>Server nicht erreichbar.</p>`; return; }
   const gpu=d.modelle.length?Math.max(...d.modelle.map(m=>m.grafikAnteil)):null, M=d.messungen||[], tipps=[];
   if(!d.erreichbar) tipps.push("Die eigene KI (Ollama) antwortet nicht. Lenovo neu starten oder Ollama öffnen.");
+  if(d.einstellung&&d.einstellung.joumOcr===false) tipps.push("Joum-OCR (schnelle, kostenlose Texterkennung für Belege) ist nicht installiert. PowerShell als Administrator: irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/ocr-installieren.ps1 | iex");
   if(gpu===0) tipps.push("Der Grafikchip rechnet nicht mit – alles läuft nur auf dem Prozessor. Ollama auf die neueste Version bringen (nutzt dann den Radeon-Grafikchip über Vulkan) und den AMD-Grafiktreiber aktualisieren.");
   if(M.filter(m=>m.laden>15).length>=2) tipps.push("Die KI-Modelle werden immer wieder neu geladen (jedes Mal viele Sekunden). Abhilfe: in Windows die Umgebungsvariable OLLAMA_MAX_LOADED_MODELS=2 setzen und Ollama neu starten.");
   if(M.some(m=>m.lesenTokens>2500)) tipps.push("Die Fotos sind für die KI sehr groß (viele Bildteile). Die App verkleinert sie ab diesem Update stärker.");

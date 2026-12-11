@@ -314,6 +314,25 @@ function verlauf({ prompt, nachrichten, json: alsJson }) {
 }
 /* Google Cloud Vision (Texterkennung, auch Handschrift) – nur Belege, EU-Endpunkt, Monatsgrenze unter dem Gratis-Kontingent */
 function googleZaehler(plus) { try { db.exec("CREATE TABLE IF NOT EXISTS zaehler(k TEXT PRIMARY KEY, n INTEGER)"); const k = "gvision-" + jetzt().slice(0, 7); if (plus) db.prepare("INSERT INTO zaehler(k,n) VALUES(?,1) ON CONFLICT(k) DO UPDATE SET n=n+1").run(k); const r = db.prepare("SELECT n FROM zaehler WHERE k=?").get(k); return r ? r.n : 0; } catch (e) { return 0; } }
+/* Joum-OCR (RapidOCR, Open Source, läuft als eigener kleiner Dienst auf dem Lenovo, Port 8868): gedruckter Text in 1–3 Sek. */
+const RAPID = { ok: null, t: 0 };
+async function rapidBereit() {
+  if (process.env.WN_JOUM_OCR === "0") return false;
+  if (Date.now() - RAPID.t < 60e3 && RAPID.ok != null) return RAPID.ok;
+  try { const r = await fetch((process.env.WN_OCR_URL || "http://127.0.0.1:8868") + "/gesund", { signal: AbortSignal.timeout(1500) }); RAPID.ok = r.ok; } catch (e) { RAPID.ok = false; }
+  RAPID.t = Date.now(); return RAPID.ok;
+}
+async function rapidOcr(b64) {
+  const t0 = Date.now();
+  if (KISTAT.jetzt) Object.assign(KISTAT.jetzt, { schritt: "ocr", phase: "lesen", schrittSeit: t0 });
+  try {
+    const r = await fetch((process.env.WN_OCR_URL || "http://127.0.0.1:8868") + "/ocr", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bild: b64 }), signal: AbortSignal.timeout(60e3) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { console.error("Joum-OCR:", j.fehler || r.status); return null; }
+    KIMESS.push({ art: "ocr", modell: "joum-ocr (RapidOCR)", bilder: 1, gesamt: Math.round((Date.now() - t0) / 100) / 10, laden: 0, lesen: Math.round((j.ms || 0) / 100) / 10, lesenTokens: 0, antworten: 0, antwortTokens: 0, zeit: jetzt() }); if (KIMESS.length > 20) KIMESS.shift();
+    return String(j.text || "").trim();
+  } catch (e) { RAPID.ok = false; RAPID.t = Date.now(); console.error("Joum-OCR:", e.message); return null; }
+}
 async function googleOcr(b64) {
   if (!CFG.googleKey || googleZaehler(false) >= CFG.googleLimit) return null;
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30e3);
@@ -403,10 +422,13 @@ async function ollamaOcr(b64) { // DeepSeek-OCR: Bild → reiner Text
 }
 async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
   const istBeleg = bilder?.length && kiArtVon({ prompt, nachrichten, bilder }) === "beleg";
-  if ((CFG.ocrModell || (CFG.googleKey && istBeleg)) && bilder?.length) { // Schritt 1: Text lesen (Google bei Belegen, sonst DeepSeek-OCR), Schritt 2: Hauptmodell ordnet ihn ein
+  const rapidDa = istBeleg && await rapidBereit();
+  if ((CFG.ocrModell || rapidDa || (CFG.googleKey && istBeleg)) && bilder?.length) { // Schritt 1: Text lesen (Belege: Joum-OCR auf dem Lenovo, sonst Google/DeepSeek-OCR), Schritt 2: Hauptmodell ordnet ihn ein
     const texte = [];
     for (const b of bilder.slice(0, 4)) if (b?.data) {
-      let t = istBeleg ? await googleOcr(b.data) : null;
+      let t = rapidDa ? await rapidOcr(b.data) : null;
+      if (t != null && t.replace(/\s+/g, "").length < 40) t = null; // fast nichts erkannt → gründlichere OCR
+      if (t == null && istBeleg) t = await googleOcr(b.data);
       if (t == null && CFG.ocrModell) { try { t = await ollamaOcr(b.data); } catch (e) { console.error(e.message); } }
       if (t) texte.push(t);
     }
@@ -629,8 +651,8 @@ async function api(req, res, url) {
       if (lp && fs.existsSync(lp)) { const st = fs.statSync(lp), fd = fs.openSync(lp, "r"), n = Math.min(st.size, 3000000), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); fs.closeSync(fd);
         const zl = b.toString("utf8").split(/\r?\n/), kurz = z => z.replace(/\b[A-Z]:\\Users\\[^\\]+/gi, "…").slice(0, 300);
         gpuLog = [...zl.filter(z => /inference compute|vulkan|rocm|hip|no compatible gpu|discovering|amdgpu|radeon/i.test(z)).slice(-8), ...zl.filter(z => /reloading model|offload/i.test(z)).slice(-3)].map(kurz); } } catch (e) {}
-    const tags = await hol("/api/tags");
-    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, fehler: KIFEHLER.slice(-8), warteschlange: warteschlange.length, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { threads: KI_THREADS, modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
+    const tags = await hol("/api/tags"); await rapidBereit();
+    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, fehler: KIFEHLER.slice(-8), warteschlange: warteschlange.length, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { joumOcr: RAPID.ok, threads: KI_THREADS, modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
   }
   if (p[0] === "ki-modell" && req.method === "POST") { // Chef: schnelles (4b) oder genaues (8b) Bild-Modell wählen, fehlendes Modell lädt Ollama selbst herunter
     if (!istChef(u)) return json(res, 403, { fehler: "Nur für den Master/Chef" });

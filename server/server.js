@@ -668,9 +668,9 @@ async function api(req, res, url) {
     let da = false; try { const t = await (await fetch(o + "/api/tags", { signal: AbortSignal.timeout(5000) })).json(); da = (t.models || []).some(x => x.name === m || x.name === m + ":latest"); } catch (e) {}
     if (da) { setzen(); KIPULL.modell = m; KIPULL.status = "fertig"; KIPULL.fehler = ""; return json(res, 200, { ok: true, modell: m }); }
     if (KIPULL.status === "lädt") return json(res, 200, { ok: true, laedt: KIPULL.modell });
-    Object.assign(KIPULL, { modell: m, status: "lädt", fehler: "" });
+    Object.assign(KIPULL, { modell: m, status: "lädt", fehler: "", prozent: 0, gb: null, schritt: "", seit: Date.now() });
     fetch(o + "/api/pull", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: m, stream: true }) })
-      .then(async r => { let txt = ""; for await (const t of r.body) txt = (txt + Buffer.from(t).toString("utf8")).slice(-500); if (!r.ok || /"error"/.test(txt)) throw new Error(txt.slice(0, 200)); setzen(); KIPULL.status = "fertig"; })
+      .then(async r => { let txt = "", rest = ""; for await (const t of r.body) { const c = Buffer.from(t).toString("utf8"); txt = (txt + c).slice(-500); rest += c; const z = rest.split("\n"); rest = z.pop(); for (const l of z) { try { const j = JSON.parse(l); if (j.total && j.completed != null) { KIPULL.prozent = Math.min(100, Math.round(j.completed / j.total * 100)); KIPULL.gb = [+(j.completed / 1e9).toFixed(1), +(j.total / 1e9).toFixed(1)]; } if (j.status) KIPULL.schritt = String(j.status).slice(0, 60); } catch (e) {} } } if (!r.ok || /"error"/.test(txt)) throw new Error(txt.slice(0, 200)); setzen(); KIPULL.status = "fertig"; })
       .catch(e => { KIPULL.status = "fehler"; KIPULL.fehler = String(e.message || e).slice(0, 200); });
     return json(res, 200, { ok: true, laedt: m });
   }

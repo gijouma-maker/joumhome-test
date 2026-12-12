@@ -32,11 +32,11 @@ try {
   for ($i = 0; $i -lt 36 -and -not $ip; $i++) { Start-Sleep -Seconds 5; $ip = (Get-VMNetworkAdapter -VMName $VmName).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1 }
   if (-not $ip) { throw "Die VM hat noch keine Adresse – in 5 Minuten nochmal ausführen." }
   New-Item -ItemType Directory -Path $Ordner -Force | Out-Null
-  Set-Content -Path $Datei -Value "http://$($ip):8123" -Encoding ASCII
-  $t += "✓ Adresse: http://$($ip):8123 (gespeichert in $Datei – JoumLive liest sie von dort)"
+  Set-Content -Path $Datei -Value "http://$($ip)" -Encoding ASCII
+  $t += "✓ Adresse: http://$($ip)  (gespeichert in $Datei – JoumLive liest sie von dort)"
 
   # Aufgabe: Adresse nach jedem Start und alle 10 Minuten neu eintragen
-  $cmd = "`$ip=(Get-VMNetworkAdapter -VMName '$VmName').IPAddresses | Where-Object { `$_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1; if(`$ip){ Set-Content -Path '$Datei' -Value ('http://'+`$ip+':8123') -Encoding ASCII }"
+  $cmd = "`$ip=(Get-VMNetworkAdapter -VMName '$VmName').IPAddresses | Where-Object { `$_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1; if(`$ip){ Set-Content -Path '$Datei' -Value ('http://'+`$ip) -Encoding ASCII }"
   $akt = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -Command `"$cmd`""
   $ausl = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 10)))
   Register-ScheduledTask -TaskName "Joum-HA-Adresse" -Action $akt -Trigger $ausl -User "SYSTEM" -RunLevel Highest -Force | Out-Null
@@ -45,8 +45,8 @@ try {
   # Test
   Write-Host "Prüfe, ob Home Assistant antwortet ..." -ForegroundColor Cyan
   $ok = $false
-  for ($i = 0; $i -lt 24 -and -not $ok; $i++) { try { $r = Invoke-WebRequest "http://$($ip):8123" -UseBasicParsing -TimeoutSec 5; $ok = $r.StatusCode -lt 500 } catch { Start-Sleep -Seconds 5 } }
-  if ($ok) { $t += "✓ Home Assistant antwortet"; Start-Process "http://$($ip):8123" } else { $t += "… Home Assistant antwortet noch nicht – in 5–10 Min. im Browser öffnen: http://$($ip):8123" }
+  for ($i = 0; $i -lt 24 -and -not $ok; $i++) { try { $r = Invoke-WebRequest "http://$($ip)" -UseBasicParsing -TimeoutSec 5; $ok = $r.StatusCode -lt 500 } catch { Start-Sleep -Seconds 5 } }
+  if ($ok) { $t += "✓ Home Assistant antwortet"; Start-Process "http://$($ip)" } else { $t += "… Home Assistant antwortet noch nicht – in 5–10 Min. im Browser öffnen: http://$($ip)" }
   $t += ""
   $t += "In der .env bei HA_URL nichts ändern nötig – JoumLive nimmt die Adresse aus $Datei."
   $t += "Danach: C:\Joum\aktualisieren.cmd (startet die Apps neu)."

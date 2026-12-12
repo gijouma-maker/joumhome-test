@@ -39,7 +39,7 @@
     if (!STAT) { k.innerHTML = `<h3>🏠 Home Assistant</h3><div class="ha-s">Wird geprüft …</div>`; return; }
     if (!STAT.verbunden) {
       k.innerHTML = `<h3>🏠 Home Assistant</h3><div class="ha-s">Noch nicht verbunden${STAT.fehler ? " – " + E(STAT.fehler) : ""}.</div>
-        <div class="ha-s" style="margin-top:8px">So geht's: In Home Assistant (${E(STAT.url || "http://homeassistant.local:8123")}) unten links Profil → Sicherheit → „Langlebiges Zugangs-Token“ erstellen. Auf dem Lenovo in <b>C:\\Joum\\jh\\server\\.env</b> zwei Zeilen eintragen:<br><code>HA_URL=http://192.168.178.70:8123</code><br><code>HA_TOKEN=…</code><br>Dann JoumLive neu starten. Das Token nie in einen Chat schicken.</div>
+        <div class="ha-s" style="margin-top:8px">So geht's: In Home Assistant (${E(STAT.url || "http://homeassistant.local")}) unten links Profil → Sicherheit → „Langlebiges Zugangs-Token“ erstellen. Auf dem Lenovo in <b>C:\\Joum\\jh\\server\\.env</b> zwei Zeilen eintragen:<br><code>HA_TOKEN=…</code><br>Dann JoumLive neu starten. Das Token nie in einen Chat schicken.</div>
         <div style="margin-top:10px"><button class="ha-b" data-ha="neu">Nochmal prüfen</button></div>`;
       return;
     }

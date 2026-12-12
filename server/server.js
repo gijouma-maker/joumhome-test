@@ -556,7 +556,7 @@ async function api(req, res, url) {
     const tok = (process.env.HA_TOKEN || "").trim();
     // Adresse: .env, sonst/ersatzweise homeassistant.local (falls die VM eine neue IP bekommen hat) – die funktionierende wird gemerkt
     let datei = ""; try { datei = fs.readFileSync(process.env.HA_ADRESSE_DATEI || "C:\\Joum\\HomeAssistant\\adresse.txt", "utf8").trim(); } catch (e) {} // schreibt die Aufgabe Joum-HA-Adresse (interner Anschluss)
-    const kandidaten = [...new Set([HA_OK, datei, (process.env.HA_URL || "").trim(), "http://homeassistant.local:8123"].filter(Boolean).map(x => x.replace(/\/$/, "")))];
+    const kandidaten = [...new Set([HA_OK, datei, (process.env.HA_URL || "").trim(), "http://homeassistant.local:8123"].filter(Boolean).map(x => x.replace(/\/$/, "")).flatMap(x => /:8123$/.test(x) ? [x, x.replace(/:8123$/, "")] : [x]))]; // neuere Versionen laufen auf Port 80
     let url = kandidaten[0];
     if (!tok) return json(res, 200, { verbunden: false, fehler: "HA_TOKEN fehlt in der .env auf dem Lenovo", url });
     const grund = e => { const c = (e && e.cause && (e.cause.code || e.cause.message)) || (e && e.name === "TimeoutError" ? "TIMEOUT" : "") || ""; return { ECONNREFUSED: "Home Assistant läuft (noch) nicht – Port 8123 geschlossen. VM startet evtl. noch (5–10 Min.)", EHOSTUNREACH: "Adresse nicht erreichbar – VM aus oder neue IP", ENETUNREACH: "Netzwerk nicht erreichbar", ETIMEDOUT: "keine Antwort – VM aus oder neue IP", TIMEOUT: "keine Antwort – VM aus oder neue IP", ENOTFOUND: "Name nicht gefunden", ECONNRESET: "Verbindung abgebrochen" }[c] || (c ? String(c) : String(e && e.message || e)); };

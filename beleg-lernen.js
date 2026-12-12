@@ -229,11 +229,19 @@ ACT.belegeNeu=async()=>{ await laden(); let anzahl=0;
   ${anzahl?`<div class="note">✓ ${anzahl} Beleg${anzahl>1?"e":""} übernommen – die KI liest im Hintergrund. Du kannst weiterfotografieren oder auf „Fertig“ tippen.</div>`:`<div class="small">Ein Foto pro Bon. Du kannst auch viele auf einmal wählen – die KI liest alles im Hintergrund, du prüfst später unter „Heute“.</div>`}
   <label class="btn pri scan-cam" style="width:100%;margin:10px 0 8px" for="bnCam">${typeof CAMSVG!=="undefined"?CAMSVG:"📷"}<span>${anzahl?"Nächsten Bon fotografieren":"Bon fotografieren"}</span></label><input id="bnCam" class="hide" type="file" accept="image/*" capture="environment">
   <label class="btn" style="width:100%;display:flex;justify-content:center" for="bnGal">🖼 Fotos, Screenshots oder PDFs wählen (auch mehrere)</label><input id="bnGal" class="hide" type="file" accept="image/*,application/pdf,.pdf" multiple>
+  <button class="btn" style="width:100%;margin-top:8px" data-act="belegeKopie">📋 Für Claude kopieren</button>
   ${list("objekte").filter(o=>!o.verkauft).length>1?`<div class="field" style="margin-top:10px"><label for="bnObj" class="small">Für welches Haus? (optional)</label><select id="bnObj"><option value="">Automatisch erkennen</option>${list("objekte").filter(o=>!o.verkauft).map(o=>`<option value="${esc(o.id)}"${S.objekt===o.id?" selected":""}>${esc(o.name||o.id)}</option>`).join("")}</select></div>`:""}`); };
   const verbinde=()=>{ const ob=document.getElementById("bnObj"); if(ob) ob.onchange=()=>{ S.objekt=ob.value||""; };
     const nimm=async inp=>{ const fs=[...inp.files]; inp.value=""; if(!fs.length) return; if(ob) S.objekt=ob.value||""; const n=await hinzu(fs); anzahl+=n; if(fs.length>1||!inp.hasAttribute("capture")){ closeSheet(); st.tab="start"; render(); toast(`${n} Beleg${n>1?"e":""} übernommen – die KI liest im Hintergrund`); } else { zeichne(); verbinde(); } };
     const c=document.getElementById("bnCam"), g=document.getElementById("bnGal"); if(c) c.onchange=()=>nimm(c); if(g) g.onchange=()=>nimm(g); };
   zeichne(); verbinde(); };
+ACT.belegeKopie=()=>{ const pr=list("ausgaben").filter(a=>a.pruefen).sort((a,b)=>String(b.datum||"").localeCompare(String(a.datum||""))), neu=list("ausgaben").filter(a=>a.ausStapel&&!a.pruefen).sort((a,b)=>String(b.datum||"").localeCompare(String(a.datum||""))).slice(0,40), ab=list("ausgaben").filter(a=>a.abw);
+  const z=a=>`${a.haendler||"?"} | ${(+a.betrag||0).toFixed(2)} | ${a.datum||"?"} | ${a.kategorie||""}${a.privatAbzug?` | privat ${(+a.privatAbzug).toFixed(2)}`:""}${(a.positionen||[]).length?` | ${a.positionen.length} Pos.`:""}${a.objektId?` | ${st.data.objekte[a.objektId]?.name||a.objektId}`:" | ohne Haus"}`;
+  const txt="JoumHome-Belege "+new Date().toLocaleString("de-DE")+"\n\nZum Prüfen ("+pr.length+"):\n"+pr.map((a,i)=>`${i+1}: ${z(a)}`).join("\n")
+    +(ab.length?"\n\nAbweichungen ("+ab.length+"):\n"+ab.map(a=>`${z(a)} | ${Object.entries(a.abw).map(([k,v])=>`${k}: ${v.alt} → ${v.neu}`).join(", ")}`).join("\n"):"")
+    +(neu.length?"\n\nSchon bestätigt (zuletzt "+neu.length+"):\n"+neu.map(z).join("\n"):"")
+    +(S.items.length?"\n\nStapel: "+S.items.map(i=>i.status+(i.err?"("+i.err+")":"")).join(", "):"");
+  try{ navigator.clipboard.writeText(txt); toast("Kopiert – im Claude-Chat einfügen"); }catch(e){ prompt("Kopieren:",txt); } };
 ACT.stapelOpen=async()=>{ await laden();
   openSheet(`<div class="spread"><h2>Viele Bons auf einmal</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <p class="muted">Wähle alle Bon-Fotos oder Screenshots auf einmal aus (bis zu 200, ein Bon pro Foto). Danach kannst du sofort weiterarbeiten: Die KI liest im Hintergrund, legt jede Ausgabe an und erkennt doppelte Bons. Unter „Heute“ prüfst du am Ende alles mit „✓ Passt“.</p>

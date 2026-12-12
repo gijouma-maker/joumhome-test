@@ -15,9 +15,12 @@
 .jk .rund{all:unset;cursor:pointer;width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:19px;color:#fff}
 .jk .rund.an{background:#fff;color:#111}
 .jk .unten{padding:12px 18px calc(18px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.85) 30%);display:flex;flex-direction:column;gap:14px}
-.jk .hell{display:flex;align-items:center;gap:12px;font-size:13px}
-.jk .hell input{flex:1;accent-color:#fff;height:28px}
-.jk .hell b{min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
+.jk .hell{position:absolute;right:10px;top:calc(50% - 190px);height:300px;width:52px;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;padding:10px 0;border-radius:26px;background:rgba(0,0,0,.35)}
+.jk .hell input{flex:1;accent-color:#fff;writing-mode:vertical-lr;direction:rtl;width:30px;margin:0;cursor:pointer}
+.jk .hell b{font-variant-numeric:tabular-nums}
+.jk .stufen{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.jk .stufen button{all:unset;cursor:pointer;padding:9px 12px;border-radius:999px;font-size:13px;font-weight:600;background:rgba(255,255,255,.14)}
+.jk .stufen button.an{background:#fff;color:#111}
 .jk .knopfe{display:flex;align-items:center;justify-content:space-around;gap:12px}
 .jk .ausl{all:unset;cursor:pointer;width:72px;height:72px;border-radius:50%;border:4px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center}
 .jk .ausl::after{content:"";width:56px;height:56px;border-radius:50%;background:#fff}
@@ -30,6 +33,7 @@
   const sunKlein = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/></svg>';
 
   /* Wert -2 … +2 (Blendenstufen). Software: Helligkeits-Faktor */
+  const STUFEN = [["Dunkel", -1], ["Normal", 0], ["Hell", 1], ["Sehr hell", 2]];
   const faktor = v => Math.pow(1.6, v);
   const filt = v => v ? `brightness(${faktor(v).toFixed(3)}) contrast(${(1 + Math.abs(v) * 0.05).toFixed(3)})` : "none";
 
@@ -49,15 +53,17 @@
     const el = document.createElement("div"); el.className = "jk"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Kamera");
     el.innerHTML = `<video playsinline autoplay muted></video><canvas class="vor" hidden></canvas>
       <div class="ob">${torchOk ? `<button class="rund" data-k="licht" aria-label="Licht">🔦</button>` : `<span></span>`}<button class="rund" data-k="zu" aria-label="Schließen">✕</button></div>
-      <div class="hinweis">Bon/Dokument ganz ins Bild · Regler für Helligkeit</div>
+      <label class="hell"><span style="display:flex">${sun}</span><input type="range" min="-2" max="2" step="0.1" value="${wert}" aria-label="Helligkeit"><span style="display:flex">${sunKlein}</span><b></b></label>
+      <div class="hinweis">Bon ganz ins Bild · Helligkeit: Regler rechts oder Stufen unten</div>
       <div class="unten">
-        <label class="hell">${sunKlein}<input type="range" min="-2" max="2" step="0.1" value="${wert}" aria-label="Helligkeit"><span style="display:flex">${sun}</span><b></b></label>
+        <div class="stufen">${STUFEN.map(([n, v]) => `<button type="button" data-stufe="${v}">${n}</button>`).join("")}</div>
         <div class="knopfe" data-modus="live"><span style="width:84px"></span><button class="ausl" data-k="ausl" aria-label="Foto aufnehmen"></button><button class="txt" data-k="nativ" style="width:84px;padding:12px 6px;font-size:12px">Handy-Kamera</button></div>
       </div>`;
     document.body.appendChild(el);
     const vid = el.querySelector("video"), cv = el.querySelector("canvas.vor"), sl = el.querySelector("input[type=range]"), wl = el.querySelector(".hell b"), kn = el.querySelector(".knopfe"), hw = el.querySelector(".hinweis");
     vid.srcObject = stream; try { await vid.play(); } catch (e) {}
-    const zeigWert = () => { wl.textContent = (wert > 0 ? "+" : wert < 0 ? "−" : "") + Math.abs(wert).toFixed(1); };
+    const zeigWert = () => { wl.textContent = (wert > 0 ? "+" : wert < 0 ? "−" : "") + Math.abs(wert).toFixed(1).replace(".", ","); sl.value = wert;
+      el.querySelectorAll("[data-stufe]").forEach(b => b.classList.toggle("an", Math.abs(+b.dataset.stufe - wert) < 0.5)); };
 
     let hwT = null;
     function anwenden() {
@@ -97,6 +103,7 @@
       }, "image/jpeg", 0.92);
     }
     el.addEventListener("click", async e => {
+      const st0 = e.target.closest("[data-stufe]"); if (st0) { wert = +st0.dataset.stufe; anwenden(); return; }
       const b = e.target.closest("[data-k]"); if (!b) return; const k = b.dataset.k;
       if (k === "zu") schliessen();
       else if (k === "ausl") { b.disabled = true; await ausloesen(); }

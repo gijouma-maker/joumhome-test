@@ -549,6 +549,35 @@ async function api(req, res, url) {
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
   if (p[0] === "ich") return json(res, 200, { updateHinweis: istChef(u) ? UPDATE_HINWEIS : "", claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), pwNeu: !!Q.nGet.get(u.id)?.pwneu, stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  /* ---------- Home Assistant (echte Geräte für JoumLive) – Token bleibt auf dem Server (.env: HA_URL, HA_TOKEN) ---------- */
+  if (p[0] === "ha") {
+    if (!(u.master || u.rolle === "master" || ["owner", "admin"].includes(normRolle(u.rolle)))) return json(res, 403, { fehler: "Nur Master und Familie." });
+    const url = (process.env.HA_URL || "http://homeassistant.local:8123").replace(/\/$/, ""), tok = process.env.HA_TOKEN || "";
+    if (!tok) return json(res, 200, { verbunden: false, fehler: "HA_TOKEN fehlt in der .env auf dem Lenovo", url });
+    const ha = async (pfad, opt = {}) => { const r = await fetch(url + "/api" + pfad, { ...opt, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error("Home Assistant antwortet " + r.status + (r.status === 401 ? " (Token falsch?)" : "")); return r.json(); };
+    try {
+      if (p[1] === "status") { const c = await ha("/config"); return json(res, 200, { verbunden: true, url, version: c.version, ort: c.location_name }); }
+      if (p[1] === "geraete") {
+        const arten = /^(light|switch|climate|sensor|binary_sensor|camera|media_player|cover|fan|lock|vacuum|input_boolean|scene|script)\./;
+        const z = (await ha("/states")).filter(x => arten.test(x.entity_id) && !/^(sensor|binary_sensor)\.(sun|date|time|uptime|.*_last_|.*backup)/.test(x.entity_id));
+        return json(res, 200, { verbunden: true, geraete: z.map(x => ({ id: x.entity_id, name: x.attributes.friendly_name || x.entity_id, zustand: x.state, art: x.entity_id.split(".")[0], hell: x.attributes.brightness != null ? Math.round(x.attributes.brightness / 2.55) : null, temp: x.attributes.current_temperature ?? null, soll: x.attributes.temperature ?? null, einheit: x.attributes.unit_of_measurement || "", bild: x.attributes.entity_picture || "" })) });
+      }
+      if (p[1] === "schalten" && req.method === "POST") {
+        const d = await bodyJson(req, 1e4), id = String(d.id || ""), art = id.split(".")[0];
+        if (!/^[a-z_]+\.[a-z0-9_]+$/.test(id)) return json(res, 400, { fehler: "Ungültiges Gerät" });
+        let dom = art, svc = d.an ? "turn_on" : "turn_off", data = { entity_id: id };
+        if (art === "light" && d.an && d.hell != null) data.brightness_pct = Math.max(1, Math.min(100, Math.round(+d.hell)));
+        if (art === "climate" && d.soll != null) { svc = "set_temperature"; data.temperature = +d.soll; }
+        if (art === "cover") svc = d.an ? "open_cover" : "close_cover";
+        if (art === "lock") svc = d.an ? "unlock" : "lock";
+        if (art === "scene" || art === "script") svc = "turn_on";
+        if (!["light", "switch", "climate", "cover", "fan", "lock", "media_player", "input_boolean", "scene", "script", "vacuum"].includes(art)) return json(res, 400, { fehler: "Dieses Gerät kann man nicht schalten" });
+        await ha("/services/" + dom + "/" + svc, { method: "POST", body: JSON.stringify(data) });
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 404, { fehler: "Unbekannt" });
+    } catch (e) { return json(res, 200, { verbunden: false, url, fehler: String(e.message || e).slice(0, 160) }); }
+  }
   if (p[0] === "suche" && req.method === "POST") { // Personen suchen (zum Verbinden in der App)
     if (!istTeam(u)) return json(res, 403, { fehler: "Keine Berechtigung." });
     const q = String((await bodyJson(req, 1e5)).q || "").trim().toLowerCase();

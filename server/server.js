@@ -555,13 +555,14 @@ async function api(req, res, url) {
     if (!(u.master || u.rolle === "master" || ["owner", "admin"].includes(normRolle(u.rolle)))) return json(res, 403, { fehler: "Nur Master und Familie." });
     const tok = (process.env.HA_TOKEN || "").trim();
     // Adresse: .env, sonst/ersatzweise homeassistant.local (falls die VM eine neue IP bekommen hat) – die funktionierende wird gemerkt
-    const kandidaten = [...new Set([HA_OK, (process.env.HA_URL || "").trim(), "http://homeassistant.local:8123"].filter(Boolean).map(x => x.replace(/\/$/, "")))];
+    let datei = ""; try { datei = fs.readFileSync(process.env.HA_ADRESSE_DATEI || "C:\\Joum\\HomeAssistant\\adresse.txt", "utf8").trim(); } catch (e) {} // schreibt die Aufgabe Joum-HA-Adresse (interner Anschluss)
+    const kandidaten = [...new Set([HA_OK, datei, (process.env.HA_URL || "").trim(), "http://homeassistant.local:8123"].filter(Boolean).map(x => x.replace(/\/$/, "")))];
     let url = kandidaten[0];
     if (!tok) return json(res, 200, { verbunden: false, fehler: "HA_TOKEN fehlt in der .env auf dem Lenovo", url });
     const grund = e => { const c = (e && e.cause && (e.cause.code || e.cause.message)) || (e && e.name === "TimeoutError" ? "TIMEOUT" : "") || ""; return { ECONNREFUSED: "Home Assistant läuft (noch) nicht – Port 8123 geschlossen. VM startet evtl. noch (5–10 Min.)", EHOSTUNREACH: "Adresse nicht erreichbar – VM aus oder neue IP", ENETUNREACH: "Netzwerk nicht erreichbar", ETIMEDOUT: "keine Antwort – VM aus oder neue IP", TIMEOUT: "keine Antwort – VM aus oder neue IP", ENOTFOUND: "Name nicht gefunden", ECONNRESET: "Verbindung abgebrochen" }[c] || (c ? String(c) : String(e && e.message || e)); };
     const ha = async (pfad, opt = {}) => { let letzt = null;
       for (const k of (HA_OK ? [url] : kandidaten)) { try { const r = await fetch(k + "/api" + pfad, { ...opt, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, signal: AbortSignal.timeout(6000) });
-          if (!r.ok) throw Object.assign(new Error("Home Assistant antwortet " + r.status + (r.status === 401 ? " (Token falsch oder unvollständig kopiert)" : "")), { http: true });
+          if (!r.ok) throw Object.assign(new Error("Home Assistant antwortet " + r.status + (r.status === 401 ? " (Token falsch oder unvollständig kopiert)" : r.status === 404 ? " – richtet sich noch ein, bitte 10–20 Min. warten und Konto anlegen" : "")), { http: true });
           HA_OK = k; url = k; return r.json(); } catch (e) { if (e.http) throw e; letzt = new Error(grund(e) + " (" + k + ")"); } }
       HA_OK = ""; throw letzt; };
     try {

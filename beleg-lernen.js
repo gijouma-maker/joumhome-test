@@ -103,6 +103,7 @@ function ortVorschlag(v){ const h=hk(v.haendler);
   if(S.objekt&&st.data.objekte[S.objekt]) return {objektId:S.objekt,wohnungId:fr&&fr.objektId===S.objekt?fr.wohnungId||"":""};
   if(fr) return {objektId:fr.objektId,wohnungId:fr.wohnungId||""};
   const os=list("objekte").filter(o=>!o.verkauft&&(typeof inMyObj!=="function"||inMyObj(o.id))); return os.length===1?{objektId:os[0].id,wohnungId:""}:{objektId:"",wohnungId:""}; }
+const fpOf=async f=>{ const b=await crypto.subtle.digest("SHA-256",await f.arrayBuffer()); return [...new Uint8Array(b)].slice(0,12).map(x=>x.toString(16).padStart(2,"0")).join(""); };
 function doppelt(d){ return list("ausgaben").some(a=>a.datum===d.datum&&Math.abs((+a.bonGesamt||+a.betrag||0)-(+d.bonGesamt||+d.betrag||0))<0.01&&(!d.haendler||!a.haendler||hk(a.haendler)===hk(d.haendler))); }
 async function anlegen(it){
   const L=it.pre, qr=L.qr, v={...(L.r.v||{})};
@@ -115,7 +116,7 @@ async function anlegen(it){
   if(betrag==null||!v.datum) return {fehler:"Betrag oder Datum nicht erkannt"};
   const ort=ortVorschlag(v);
   const d={datum:v.datum,haendler:v.haendler||"",betrag,mwst:mw,kategorie:KAT.includes(v.kategorie)?v.kategorie:"Sonstiges",umlage:!!v.umlage,kostentraeger:"Vermieter",beschreibung:v.beschreibung||"",
-    objektId:ort.objektId,wohnungId:ort.wohnungId,pruefen:true,ausStapel:true,kiFelder:{haendler:v.haendler||"",kategorie:v.kategorie||"",umlage:!!v.umlage,datum:v.datum||"",betrag},kiRoh:JSON.stringify(v).slice(0,8000)};
+    objektId:ort.objektId,wohnungId:ort.wohnungId,pruefen:true,ausStapel:true,bonFp:it.fp||"",kiFelder:{haendler:v.haendler||"",kategorie:v.kategorie||"",umlage:!!v.umlage,datum:v.datum||"",betrag},kiRoh:JSON.stringify(v).slice(0,8000)};
   if(P.length) Object.assign(d,{positionen:P.map(({korr,...p})=>p),bonGesamt:gesamt??null,mwstBon:mwst??null,privatAbzug:pr});
   if(doppelt(d)) return {doppelt:true};
   try{ const up=await st.assets.upload(L.blob||await compress(it.file)); d.belegAsset=up.id; }catch(e){}
@@ -136,6 +137,10 @@ async function arbeiten(){ if(S.laeuft) return; S.laeuft=true; S.start=S.start||
       if(w.length) return [w[0],"schnell"];
       const h=S.items.find(i=>i.status==="schwer"||i.status==="warten"); return h?[h,"gruendlich"]:[null]; };
     let art; while(([it,art]=naechster())[0]){
+    /* Gleiches Foto zweimal hochgeladen? (Fingerabdruck der Datei) – dann gar nicht erst lesen */
+    try{ it.fp=it.fp||await fpOf(it.file); }catch(e){}
+    if(it.fp&&(list("ausgaben").some(a=>a.bonFp===it.fp)||S.items.some(o=>o!==it&&o.fp===it.fp&&o.fpAn&&o.status!=="fehler"))){ it.status="doppelt"; it.err="Gleiches Foto schon hochgeladen"; zeig(); continue; }
+    it.fpAn=1;
     if(!await nutzen("scans")){ paketSperre("scans"); break; }
     it.status="lesen"; it.durchgang=art; S.durchgang=art; zeig();
     try{ const blob=await compress(it.file); it.pre=await belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}); it.pre.blob=it.pre.blob||blob;

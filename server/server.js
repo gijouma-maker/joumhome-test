@@ -140,6 +140,7 @@ const KIWAHL_DATEI = path.join(CFG.daten, "ki-modell.json"), KIWAHL_GEMEINSAM = 
 for (const f of [KIWAHL_DATEI, KIWAHL_GEMEINSAM]) { try { const w = JSON.parse(fs.readFileSync(f, "utf8")); if (w.modell) { CFG.ollamaModell = w.modell; break; } } catch (e) {} }
 try { if (fs.existsSync(KIWAHL_DATEI) && !fs.existsSync(KIWAHL_GEMEINSAM)) fs.copyFileSync(KIWAHL_DATEI, KIWAHL_GEMEINSAM); } catch (e) {}
 const KIPULL = { modell: "", status: "", fehler: "" };
+let HA_OK = ""; // zuletzt funktionierende Home-Assistant-Adresse
 const db = new DatabaseSync(path.join(CFG.daten, APP.datenbank || "app.db"));
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS docs(col TEXT, id TEXT, data TEXT, geaendert TEXT, von TEXT, PRIMARY KEY(col,id));
@@ -552,9 +553,17 @@ async function api(req, res, url) {
   /* ---------- Home Assistant (echte Geräte für JoumLive) – Token bleibt auf dem Server (.env: HA_URL, HA_TOKEN) ---------- */
   if (p[0] === "ha") {
     if (!(u.master || u.rolle === "master" || ["owner", "admin"].includes(normRolle(u.rolle)))) return json(res, 403, { fehler: "Nur Master und Familie." });
-    const url = (process.env.HA_URL || "http://homeassistant.local:8123").replace(/\/$/, ""), tok = process.env.HA_TOKEN || "";
+    const tok = (process.env.HA_TOKEN || "").trim();
+    // Adresse: .env, sonst/ersatzweise homeassistant.local (falls die VM eine neue IP bekommen hat) – die funktionierende wird gemerkt
+    const kandidaten = [...new Set([HA_OK, (process.env.HA_URL || "").trim(), "http://homeassistant.local:8123"].filter(Boolean).map(x => x.replace(/\/$/, "")))];
+    let url = kandidaten[0];
     if (!tok) return json(res, 200, { verbunden: false, fehler: "HA_TOKEN fehlt in der .env auf dem Lenovo", url });
-    const ha = async (pfad, opt = {}) => { const r = await fetch(url + "/api" + pfad, { ...opt, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error("Home Assistant antwortet " + r.status + (r.status === 401 ? " (Token falsch?)" : "")); return r.json(); };
+    const grund = e => { const c = (e && e.cause && (e.cause.code || e.cause.message)) || (e && e.name === "TimeoutError" ? "TIMEOUT" : "") || ""; return { ECONNREFUSED: "Home Assistant läuft (noch) nicht – Port 8123 geschlossen. VM startet evtl. noch (5–10 Min.)", EHOSTUNREACH: "Adresse nicht erreichbar – VM aus oder neue IP", ENETUNREACH: "Netzwerk nicht erreichbar", ETIMEDOUT: "keine Antwort – VM aus oder neue IP", TIMEOUT: "keine Antwort – VM aus oder neue IP", ENOTFOUND: "Name nicht gefunden", ECONNRESET: "Verbindung abgebrochen" }[c] || (c ? String(c) : String(e && e.message || e)); };
+    const ha = async (pfad, opt = {}) => { let letzt = null;
+      for (const k of (HA_OK ? [url] : kandidaten)) { try { const r = await fetch(k + "/api" + pfad, { ...opt, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, signal: AbortSignal.timeout(6000) });
+          if (!r.ok) throw Object.assign(new Error("Home Assistant antwortet " + r.status + (r.status === 401 ? " (Token falsch oder unvollständig kopiert)" : "")), { http: true });
+          HA_OK = k; url = k; return r.json(); } catch (e) { if (e.http) throw e; letzt = new Error(grund(e) + " (" + k + ")"); } }
+      HA_OK = ""; throw letzt; };
     try {
       if (p[1] === "status") { const c = await ha("/config"); return json(res, 200, { verbunden: true, url, version: c.version, ort: c.location_name }); }
       if (p[1] === "geraete") {

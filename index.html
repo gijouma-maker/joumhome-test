@@ -2146,7 +2146,8 @@ function cfIstCard(oids,titel){
   <div class="cfist2">${block(M,`Diesen Monat (${fmtYm(ym)})`)}${block(J.S,`Jahr ${y} bis jetzt`)}</div>
   <div class="cfbalk" aria-label="Monate ${y}">${J.M.map(r=>`<div title="${esc(fmtYm(r.ym))}: ${esc(vz(r.erg))}"><i class="${r.erg<0?"neg":""}" style="height:${Math.max(3,Math.round(Math.abs(r.erg)/mx*56))}px"></i><small>${esc(r.ym.slice(5))}</small></div>`).join("")}</div>
   ${G?`<div class="cfz" style="margin-top:8px"><span><b>Seit Beginn (${esc(fmtYm(st0))})</b></span><b class="${G.erg<0?"neg":""}">${esc(vz(G.erg))}</b></div>`:""}
-  <p class="small">Mieten, die wirklich eingegangen sind, minus Kreditrate, laufende Kosten und alle Ausgaben/Umbauten (ohne Kosten, die der Mieter erstattet). Ein Monat mit großem Umbau kann im Minus sein – entscheidend ist das Jahr.</p></section>`;
+  <div class="row" style="margin-top:8px">${oids.length===1?`<button class="btn pri" data-act="fixNew" data-o="${esc(oids[0])}">+ Kreditrate / Kosten eintragen</button><button class="btn" data-act="fixScan" data-o="${esc(oids[0])}">Rechnung fotografieren</button>`:`<button class="btn pri" data-act="finSub" data-v="haus">Kreditrate & Kosten je Haus eintragen ›</button>`}</div>
+  <p class="small">Mieten, die wirklich eingegangen sind, minus Kreditrate, laufende Kosten und alle Ausgaben/Umbauten (ohne Kosten, die der Mieter erstattet). Ein Monat mit großem Umbau kann im Minus sein – entscheidend ist das Jahr. Eingetragene Kosten änderst du unten in der Karte „Cashflow“ durch Antippen.</p></section>`;
 }
 /* PDF → Bilder (alle Seiten, max n) – für „Vertrag scannen“, Belege usw.; Screenshots gehen direkt als Bild */
 async function pdfFirstPage(file){

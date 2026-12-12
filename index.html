@@ -619,8 +619,10 @@ const st = {
 };
 
 /* Ansicht merken: Handy/Claude-App laden die Seite beim Zurückkehren oft neu – dann geht es genau dort weiter, wo man war */
-try{ const a=JSON.parse(sessionStorage.getItem("jh_ansicht")||localStorage.getItem("jh_ansicht")||"null"); if(a&&Date.now()-a.t<6*3600e3){ ["tab","objekt","mieter","osub"].forEach(k=>{ if(a[k]!=null) st[k]=a[k]; }); if(a.sub) Object.assign(st.sub,a.sub); st.__scrollY=a.y||0; } }catch(e){}
-function ansichtMerken(){ try{ const a=JSON.stringify({t:Date.now(),tab:st.tab,sub:st.sub,objekt:st.objekt,mieter:st.mieter,osub:st.osub||null,y:Math.round(window.scrollY)}); sessionStorage.setItem("jh_ansicht",a); localStorage.setItem("jh_ansicht",a); }catch(e){} }
+/* Nur innerhalb derselben Sitzung (Neuladen durch Update, Handy holt die App aus dem Hintergrund). Wer die App ganz schließt und neu öffnet, startet bei „Heute“. */
+try{ localStorage.removeItem("jh_ansicht"); }catch(e){}
+try{ const a=JSON.parse(sessionStorage.getItem("jh_ansicht")||"null"); if(a&&Date.now()-a.t<2*3600e3){ ["tab","objekt","mieter","osub"].forEach(k=>{ if(a[k]!=null) st[k]=a[k]; }); if(a.sub) Object.assign(st.sub,a.sub); st.__scrollY=a.y||0; } }catch(e){}
+function ansichtMerken(){ try{ const a=JSON.stringify({t:Date.now(),tab:st.tab,sub:st.sub,objekt:st.objekt,mieter:st.mieter,osub:st.osub||null,y:Math.round(window.scrollY)}); sessionStorage.setItem("jh_ansicht",a); }catch(e){} }
 addEventListener("pagehide",ansichtMerken); document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") ansichtMerken(); });
 /* ---------- Helfer ---------- */
 const $ = s => document.querySelector(s);

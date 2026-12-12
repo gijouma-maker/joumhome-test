@@ -39,10 +39,22 @@
 
   async function oeffne(input) {
     stil();
-    let stream;
+    let stream, warte = document.createElement("div");
+    warte.className = "jk"; warte.style.alignItems = "center"; warte.style.justifyContent = "center"; warte.style.gap = "16px"; warte.style.padding = "24px"; warte.style.textAlign = "center";
+    warte.innerHTML = `<div class="ob"><span></span><button class="rund" data-w="zu" aria-label="Schließen">✕</button></div><div style="font-size:15px">Kamera startet …</div>`;
+    document.body.appendChild(warte);
+    const ersatz = grund => { // eigene Kamera geht nicht → Knopf (echter Tipp nötig, sonst blockiert das Handy die normale Kamera)
+      warte.innerHTML = `<div class="ob"><span></span><button class="rund" data-w="zu" aria-label="Schließen">✕</button></div><div style="font-size:15px;max-width:320px">${grund}</div><button class="txt pri" data-w="nativ" style="padding:14px 22px">📷 Handy-Kamera öffnen</button>`; };
+    warte.addEventListener("click", e => { const b = e.target.closest("[data-w]"); if (!b) return; if (stream) try { stream.getTracks().forEach(t => t.stop()); } catch (x) {} warte.remove(); if (b.dataset.w === "nativ") nativ(input); });
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
-    } catch (e) { return nativ(input); }
+      stream = await Promise.race([
+        navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } }),
+        new Promise((_, no) => setTimeout(() => no(new Error("zeit")), 8000))]);
+    } catch (e) {
+      ersatz(e && e.name === "NotAllowedError" ? "Die App darf die Kamera nicht benutzen. Entweder in den Handy-Einstellungen erlauben – oder die normale Handy-Kamera nehmen:" : "Die Kamera startet gerade nicht. Nimm die normale Handy-Kamera:");
+      return; }
+    if (!document.body.contains(warte)) { try { stream.getTracks().forEach(t => t.stop()); } catch (x) {} return; } // inzwischen geschlossen
+    warte.remove();
     const track = stream.getVideoTracks()[0];
     let caps = {}; try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (e) {}
     const ec = caps.exposureCompensation && caps.exposureCompensation.max > caps.exposureCompensation.min ? caps.exposureCompensation : null;
@@ -61,17 +73,19 @@
       </div>`;
     document.body.appendChild(el);
     const vid = el.querySelector("video"), cv = el.querySelector("canvas.vor"), sl = el.querySelector("input[type=range]"), wl = el.querySelector(".hell b"), kn = el.querySelector(".knopfe"), hw = el.querySelector(".hinweis");
-    vid.srcObject = stream; try { await vid.play(); } catch (e) {}
+    vid.srcObject = stream; try { await Promise.race([vid.play(), new Promise(r => setTimeout(r, 3000))]); } catch (e) {}
     const zeigWert = () => { wl.textContent = (wert > 0 ? "+" : wert < 0 ? "−" : "") + Math.abs(wert).toFixed(1).replace(".", ","); sl.value = wert;
       el.querySelectorAll("[data-stufe]").forEach(b => b.classList.toggle("an", Math.abs(+b.dataset.stufe - wert) < 0.5)); };
 
-    let hwT = null;
+    let hwT = null, hwLaeuft = false, hwNoch = null;
     function anwenden() {
       zeigWert(); try { localStorage.setItem(HELL_KEY, String(wert)); } catch (e) {}
       if (foto) { malVorschau(); return; }
       if (ec) { // echte Belichtung der Kamera
         clearTimeout(hwT); hwT = setTimeout(() => { const x = Math.max(ec.min, Math.min(ec.max, Math.round(wert / (ec.step || 0.1)) * (ec.step || 0.1)));
-          track.applyConstraints({ advanced: [{ exposureMode: "continuous", exposureCompensation: x }] }).catch(() => track.applyConstraints({ advanced: [{ exposureCompensation: x }] }).catch(() => {})); }, 60);
+          if (hwLaeuft) { hwNoch = x; return; } hwLaeuft = true;
+          const setz = y => Promise.race([track.applyConstraints({ advanced: [{ exposureCompensation: y }] }), new Promise(r => setTimeout(r, 1500))]).catch(() => {}).then(() => { if (hwNoch != null) { const z = hwNoch; hwNoch = null; return setz(z); } hwLaeuft = false; });
+          setz(x); }, 120);
         vid.style.filter = "none";
       } else vid.style.filter = filt(wert);
     }
@@ -84,8 +98,9 @@
 
     async function ausloesen() {
       let bild = null;
-      try { if (window.ImageCapture) { const b = await new ImageCapture(track).takePhoto(); bild = await createImageBitmap(b); } } catch (e) { bild = null; }
-      if (!bild) { const c = document.createElement("canvas"); c.width = vid.videoWidth; c.height = vid.videoHeight; c.getContext("2d").drawImage(vid, 0, 0); bild = c; }
+      hw.textContent = "Foto wird aufgenommen …";
+      try { if (window.ImageCapture && !licht) { const b = await Promise.race([new ImageCapture(track).takePhoto(), new Promise(r => setTimeout(() => r(null), 1500))]); if (b) bild = await Promise.race([createImageBitmap(b), new Promise(r => setTimeout(() => r(null), 2000))]); } } catch (e) { bild = null; }
+      if (!bild) { const c = document.createElement("canvas"); c.width = vid.videoWidth || 1280; c.height = vid.videoHeight || 720; c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height); bild = c; }
       fotoBild = bild; foto = { hw: ec ? wert : 0 };
       try { stream.getTracks().forEach(t => t.stop()); } catch (e) {}
       vid.hidden = true; cv.hidden = false; malVorschau();

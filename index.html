@@ -816,6 +816,9 @@ function scoreOf(m){
   return {score:Math.round((0.7*rate+0.3*Math.max(0,1-0.25*v))*100), rate:Math.round(rate*100), zs:zs.length, pk, v};
 }
 const scoreCls = s => s>=90?"ok":(s>=60?"warn":"bad");
+/* Kleiner Score-Ring (Mieterliste im Haus) – füllt sich je nach Score, Farbe: gut = hell, mittel = gelb, schlecht = rot */
+function scoreMiniRing(sc){ const s=Math.max(0,Math.min(100,Math.round(+sc||0))), r=15, c=2*Math.PI*r, f=s>=90?"var(--hi)":s>=60?"#e0a03a":"#e05a4f";
+  return `<span class="sc-ring" title="Mieter-Score ${s} von 100 · ${esc(scoreLevel(s)[1])}" aria-label="Mieter-Score ${s} von 100" style="position:relative;width:44px;height:44px;flex:none;display:inline-flex;align-items:center;justify-content:center"><svg width="44" height="44" viewBox="0 0 40 40" style="position:absolute;inset:0;transform:rotate(-90deg)"><circle cx="20" cy="20" r="${r}" fill="none" stroke="rgba(128,128,128,.22)" stroke-width="3.5"/><circle cx="20" cy="20" r="${r}" fill="none" stroke="${f}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c*(1-s/100)).toFixed(2)}"/></svg><b style="font-size:13px;position:relative">${s}</b></span>`; }
 function kwEntries(oid){ return list("reinigung").filter(r=>r.objektId===oid).sort((a,b)=>a.monat.localeCompare(b.monat)); }
 /* Kehrwoche: Zeitraum je Eintrag – monatlich (monat="JJJJ-MM") oder wöchentlich/alle 2 Wochen (monat=Startdatum, bis=Enddatum) */
 const kwAktuell=r=>r.bis?(r.monat<=today()&&today()<=r.bis):r.monat===curYm();
@@ -2832,6 +2835,7 @@ let chatBusy=false;
 async function sendChat(){
   const t=$("#chatTxt"); if(!t||chatBusy) return; if(st.dict&&st.dict.active()) await st.dict.stop().catch(()=>{});
   const q=t.value.trim(); if(!q) return;
+  if(window.joumBelegFrage&&window.joumBelegFrage(q)){ t.value=""; return; } // „Zeig mir die Quittung vom Waschbecken“ → Belege direkt zeigen
   if(!await nutzen("ki")){ paketSperre("ki"); return; } t.value="";
   st.chat.push({role:"user",content:q}); chatBusy=true;
   const log=$("#chatLog"); $("#sheet .chips")?.remove();
@@ -4937,7 +4941,7 @@ function openObjInfo(oid,k){
     h=`<div class="small">${verm} von ${ws.length} Wohnungen vermietet</div><div class="list">${ws.map(w=>{ const m=mieterOf(w.id);
       if(!m) return `<div class="item"><div class="head" style="align-items:center"><span class="tile">${IC.haus}</span><div style="flex:1"><b>${esc(w.lage||w.id)}</b><div class="meta">frei${w.flaeche?` · ${w.flaeche} m²`:""}</div></div><button class="btn sm pri" data-act="einziehen" data-w="${esc(w.id)}">Mieter einziehen</button></div></div>`;
       const sc=scoreOf(m), off=forderungen(m).reduce((x,p)=>x+p.betrag,0);
-      return `<div class="item"><div class="head" style="align-items:center"><span class="tile">${IC.haus}</span><div style="flex:1;min-width:0"><b>${esc(m.name)}</b>${m.mitmieter?`<div style="font-weight:600">&amp; ${esc(m.mitmieter)}</div>`:""}<div class="meta">${esc(w.lage||w.id)}${w.flaeche?` · ${w.flaeche} m²`:""}${m.personen?` · ${m.personen} Pers.`:""}</div></div><span class="pill ${sc.score<60?"bad":"neutral"}">Score ${sc.score}</span></div>
+      return `<div class="item"><div class="head" style="align-items:center"><span class="tile">${IC.haus}</span><div style="flex:1;min-width:0"><b>${esc(m.name)}</b>${m.mitmieter?`<div style="font-weight:600">&amp; ${esc(m.mitmieter)}</div>`:""}<div class="meta">${esc(w.lage||w.id)}${w.flaeche?` · ${w.flaeche} m²`:""}${m.personen?` · ${m.personen} Pers.`:""}</div></div>${scoreMiniRing(sc.score)}</div>
       <dl class="kv"><dt>Miete</dt><dd class="num">${esc(eur(sollOf(w.id)))} / Monat${w.kalt!=null?` <span class="small">(${esc(eur(w.kalt))} kalt + ${esc(eur(w.nk))} NK${w.extra?` + ${esc(eur(w.extra))}`:""})</span>`:""}</dd>
       ${m.beginn?`<dt>Mietbeginn</dt><dd>${esc(fmtDate(m.beginn))}</dd>`:""}
       ${m.kaution?`<dt>Kaution</dt><dd class="num">${esc(eur(m.kaution))}${m.kautionGezahlt!=null?` · bezahlt ${esc(eur(m.kautionGezahlt))}`:""}</dd>`:""}
@@ -5057,7 +5061,7 @@ function sRun(q){
 (function(){ const q=$("#sq"); if(!q) return; let t=null;
   q.addEventListener("input",()=>{ clearTimeout(t); $("#sx").classList.toggle("hide",!q.value); t=setTimeout(()=>sRun(q.value),120); });
   q.addEventListener("focus",()=>{ if(q.value) sRun(q.value); });
-  q.addEventListener("keydown",e=>{ if(e.key==="Enter"&&S_RES[0]){ e.preventDefault(); $("#sres").classList.add("hide"); q.blur(); S_RES[0].run(); } if(e.key==="Escape"){ q.value=""; sRun(""); q.blur(); } });
+  q.addEventListener("keydown",e=>{ if(e.key==="Enter"&&window.joumBelegFrage&&window.joumBelegFrage(q.value)){ e.preventDefault(); $("#sres").classList.add("hide"); q.blur(); return; } if(e.key==="Enter"&&S_RES[0]){ e.preventDefault(); $("#sres").classList.add("hide"); q.blur(); S_RES[0].run(); } if(e.key==="Escape"){ q.value=""; sRun(""); q.blur(); } });
   $("#sx").onclick=()=>{ q.value=""; $("#sx").classList.add("hide"); sRun(""); q.focus(); };
   document.addEventListener("click",e=>{ if(!e.target.closest("#sbar")) $("#sres")?.classList.add("hide"); });
 })();

@@ -305,11 +305,13 @@
   var VB_STOP = ("ich habe hab hat haben wir gekauft kauf kaufen gekaufte gekauften angeschafft besorgt eingebaut einbauen lassen zeig zeige zeigen such suche suchen finde finden raussuchen heraussuchen wo ist sind war die der das den dem des ein eine einen einem einer eines "
     + "fuer von vom im in am an auf bei mit und oder zu zum zur quittung quittungen rechnung rechnungen beleg belege bon kassenbon kaufbeleg garantie garantiefall gewaehrleistung finanzamt steuer steuererklaerung reklamation reklamieren "
     + "objekt objekte haus wohnung wohnungen strasse str weg platz allee obergeschoss dachgeschoss erdgeschoss untergeschoss etage stock og dg eg ug keller links rechts mitte erste ersten erster zweite zweiten zweiter dritte dritten dritter "
+    + "moechte moechten mochte will wollen haette alle allen alles liste uebersicht anzeigen anzeige gib gibt geben ausspucken spuck spucken welche welchen kosten ausgaben bons belegen gemacht gespeichert sehen nachschauen nachsehen haus haeuser steuerberater "
     + "bitte mal mir mich mein meine meinen meinem neue neuen neu alte alten raus heraus brauche brauch letzte letzten letztes jahr monat woche heute gestern dort da hier wegen fall gerade schon noch auch nur dann was welche welcher wann wie").split(" ");
   function norm(s){ return low(s).replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue"); }
   function vbIntent(orig){
     var t = low(orig);
-    if (/(zeig|such|find|wo (ist|sind|war)|raus|brauch|garantie|gewährleistung|gewaehrleistung|reklam|finanzamt)/.test(t) && /(quittung|rechnung|beleg|bon\b|kassenbon|garantie|gewährleistung|gewaehrleistung|reklam)/.test(t)) return "suche";
+    if (/gekauft/.test(t) && betrag(t) != null && !/(zeig|such|find|wo (ist|sind|war)|quittung|rechnung|beleg)/.test(t)) return null; // „Farbe für 30 € bei Obi gekauft“ = neue Ausgabe
+    if (/(zeig|such|find|wo (ist|sind|war)|raus|brauch|garantie|gewährleistung|gewaehrleistung|reklam|finanzamt|haben|hätte|haette|möcht|moecht|will|wollen|gib|alle|liste|übersicht|uebersicht|anzeig|spuck|steuerberater|welche|was habe ich)/.test(t) && /(quittung|rechnung|beleg|bon\b|bons\b|kassenbon|garantie|gewährleistung|gewaehrleistung|reklam|ausgaben|gekauft)/.test(t)) return "suche";
     return null;
   }
   function vbSuche(orig){
@@ -339,8 +341,9 @@
     });
     if (W.objektId){ var hO = hits.filter(function(h){ return !h.a.objektId || h.a.objektId === W.objektId; }); if (hO.length) hits = hO; }
     if (W.wohnungId){ var hW = hits.filter(function(h){ return !h.a.wohnungId || h.a.wohnungId === W.wohnungId; }); if (hW.length) hits = hW; }
+    if (!stems.length){ hits.sort(function(x, y){ return String(y.a.datum || "").localeCompare(String(x.a.datum || "")); }); return hits.slice(0, 200); } // „alle Belege für Riestestraße“
     hits.sort(function(x, y){ return y.s - x.s || String(y.a.datum || "").localeCompare(String(x.a.datum || "")); });
-    return hits.slice(0, 5);
+    return hits.slice(0, 8);
   }
   function plusMon(d, n){ var x = new Date(d + "T12:00:00"); x.setMonth(x.getMonth() + n); return x.toISOString().slice(0, 10); }
   var VB_LAST = "";
@@ -363,14 +366,22 @@
       + (window.JOUM ? '<button class="btn sm ghost" data-act="vbJ4d" data-id="' + esc(a.id) + '" data-t="' + esc(h.treffer || "") + '">Ersatz in Joum 4D planen</button>' : "") + '</div></div>';
   }
   function vbZeigen(orig, hits){
-    VB_LAST = orig;
-    openSheet('<div class="spread"><h2>' + (hits.length ? (hits.length === 1 ? "Passende Quittung" : hits.length + " passende Quittungen") : "Keine Quittung gefunden") + '</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>'
-      + '<div class="small">Gesucht: „' + esc(orig) + '“</div>'
-      + (hits.length ? hits.map(vbKarte).join("") + '<div class="small" style="margin-top:6px">Gewährleistung beim Händler: 2 Jahre ab Kauf. Hat ein Handwerker es fest eingebaut, gilt meist 5 Jahre (Werkvertrag). Belege für die Steuer 10 Jahre aufheben.</div>'
+    VB_LAST = orig; VB_HITS = hits;
+    var summe = hits.reduce(function(x, h){ return x + (Number(h.a.betrag) || 0); }, 0), viele = hits.length > 8;
+    openSheet('<div class="spread"><h2>' + (hits.length ? (hits.length === 1 ? "Passende Quittung" : hits.length + " " + (viele ? "Belege" : "passende Quittungen")) : "Keine Quittung gefunden") + '</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>'
+      + '<div class="small">Gesucht: „' + esc(orig) + '“' + (hits.length > 1 ? ' · zusammen <b>' + esc(eur(summe)) + '</b>' : "") + '</div>'
+      + (viele ? '<div class="row" style="margin-top:8px"><button class="btn sm" data-act="vbCsv">Liste für Steuerberater (CSV)</button></div>' : "")
+      + (hits.length ? hits.slice(0, 60).map(vbKarte).join("") + (hits.length > 60 ? '<div class="small">… und ' + (hits.length - 60) + ' weitere – alle stehen in der CSV-Liste.</div>' : "") + '<div class="small" style="margin-top:6px">Gewährleistung beim Händler: 2 Jahre ab Kauf. Hat ein Handwerker es fest eingebaut, gilt meist 5 Jahre (Werkvertrag). Belege für die Steuer 10 Jahre aufheben.</div>'
         : '<div class="note info" style="margin-top:10px">Ich habe keinen passenden Beleg gefunden. Sag z. B. „Zeig die Quittung für die Dusche im Dachgeschoss“ oder scanne den Kassenbon neu ein.</div>')
       + '<div class="row end" style="margin-top:12px"><button class="btn" data-act="vbNeu">Doch neue Ausgabe erfassen</button></div>');
     sprich(hits.length ? (hits.length === 1 ? "Quittung gefunden." : hits.length + " passende Quittungen gefunden.") : "Keine passende Quittung gefunden.");
   }
+  var VB_HITS = [];
+  var vbCsv = function(){ var q = function(v){ return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; };
+    var csv = "\ufeffDatum;Händler;Betrag;Haus;Wohnung;Kategorie;Beschreibung\n" + VB_HITS.map(function(h){ var a = h.a; return [a.datum, a.haendler, String(a.betrag || "").replace(".", ","), a.objektId ? objName(a.objektId) : "", a.wohnungId ? wohnFull(a.wohnungId) : "", a.kategorie, a.beschreibung].map(q).join(";"); }).join("\n");
+    var l = document.createElement("a"); l.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); l.download = "Belege_" + today() + ".csv"; document.body.appendChild(l); l.click(); setTimeout(function(){ l.remove(); }, 500); };
+  /* Für Suchleiste und KI-Assistent: Fragen nach Belegen/Quittungen direkt beantworten */
+  window.joumBelegFrage = function(text){ try { if (isTenant() || !vbIntent(text)) return false; closeSheet(); vbZeigen(text, vbSuche(text)); return true; } catch(e){ return false; } };
   var vbNeu = function(){ var t = low(VB_LAST); closeSheet(); ausfuehren(Object.assign({ aktion: "ausgabe", betrag: betrag(t), kategorie: kategorie(t), haendler: haendler(VB_LAST), text: cap(VB_LAST), __neu: true }, findeWohnung(t))); };
   async function vbBlob(a){ var r = await fetch(assetUrl(a.belegAsset)); if (!r.ok) throw new Error("fetch"); return r.blob(); }
   function vbName(a){ return ("Quittung_" + (a.datum || "") + "_" + (a.haendler || a.kategorie || "Beleg")).replace(/[^\wäöüÄÖÜß.\-]+/g, "_"); }
@@ -570,7 +581,7 @@
       vcVorlesen: function(){ try { localStorage.setItem("jh_vc_vorlesen", vorlesenAn() ? "0" : "1"); } catch(e){} var t = document.getElementById("vcTxt"), v = t ? t.value : ""; openSheet(sheetHtml()); var n = document.getElementById("vcTxt"); if (n) n.value = v; if (vorlesenAn() && st.tts) say("Vorlesen ist an."); },
       vcTtsHilfe: function(){ if (typeof ttsHilfe === "function") ttsHilfe(); },
       vcGo: function(){ return los(); },
-      vbNeu: vbNeu, vbTeilen: vbTeilen, vbGarantie: vbGarantie, vbJ4d: vbJ4d,
+      vbNeu: vbNeu, vbCsv: vbCsv, vbTeilen: vbTeilen, vbGarantie: vbGarantie, vbJ4d: vbJ4d,
       vcMic: function(){ warAktiv = false; micStart("vcTxt"); },
       vcEx: function(d){ var t = document.getElementById("vcTxt"); if (t){ t.value = d.q; los(); } },
       vcKi: function(){ var t = document.getElementById("vcTxt"); var q = t ? t.value : ""; closeSheet(); openChat(); var c = document.getElementById("chatTxt"); if (c){ c.value = q; sendChat(); } }

@@ -52,6 +52,10 @@ nav.tabs{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-in
 nav.tabs .in{pointer-events:auto;width:100%;max-width:560px;background:var(--glass2);border:1px solid var(--line);border-radius:999px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:4px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
 nav.tabs button{background:none;border:0;padding:7px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--muted);cursor:pointer;border-radius:999px;position:relative}
 nav.tabs button svg{width:21px;height:21px}
+.cfist2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.cfblock{border:1px solid var(--line);border-radius:14px;padding:10px}.cfblock .cfv{font-size:22px;margin:2px 0 6px}
+.cfz{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:3px 0}.cfz small{display:block;color:var(--muted);font-size:10.5px}.cfz b{font-weight:500;white-space:nowrap}.cfz b.neg,.cfv.neg{color:#e05a4f}
+.cfbalk{display:flex;align-items:flex-end;gap:4px;height:76px;margin-top:6px}.cfbalk div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px}.cfbalk i{display:block;width:100%;max-width:18px;border-radius:4px;background:#c9a35b}.cfbalk i.neg{background:#e05a4f}.cfbalk small{font-size:9.5px;color:var(--muted)}
+.cfblock{min-width:0}@media(max-width:480px){.cfist2{grid-template-columns:1fr}}
 nav.tabs button.navplus{padding:2px 0}nav.tabs button.navplus i{width:48px;height:48px;border-radius:50%;background:#c9a35b;color:#111;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(201,163,91,.35)}nav.tabs button.navplus svg{width:24px;height:24px}
 .storys{display:flex;gap:12px;overflow-x:auto;padding:8px 4px 6px;margin:-6px -4px 0;scrollbar-width:none}.storys::-webkit-scrollbar{display:none}
 .story{flex:none;width:64px;background:none;border:0;padding:0;color:var(--ink);font-size:11px;line-height:1.25;text-align:center;cursor:pointer}
@@ -2118,6 +2122,30 @@ function cashflowCard(oid){
   ${c.fx.length?`<div class="list">${c.fx.sort((a,b)=>fixMonat(b)-fixMonat(a)).map(f=>`<div class="item tap" data-act="fixOpen" data-id="${esc(f.id)}" role="button" tabindex="0"><div class="head" style="align-items:center"><div style="flex:1;min-width:0"><b>${esc(f.kategorie)}</b><div class="meta">${esc(f.anbieter||"")}${f.intervall!=="monatlich"?` · ${esc(eur(f.betrag))} ${esc(f.intervall)}`:""}${f.dokAsset?" · Dokument":""}</div></div><b class="num">${esc(eur(fixMonat(f)))}</b></div></div>`).join("")}</div>`:`<div class="small">Noch keine laufenden Kosten. Lade Kreditrate, Stadtwerke, Wasser, Müll, Reinigung usw. per Foto oder Datei hoch – Claude liest Betrag und Zeitraum aus.</div>`}
   <div class="row"><button class="btn pri" data-act="fixScan" data-o="${esc(oid)}">${CAMSVG}<span>Kosten per Foto / Datei</span></button><button class="btn" data-act="fixNew" data-o="${esc(oid)}">Manuell</button></div></section>`;
 }
+/* Echter Cashflow (Ist) je Haus und Monat: was wirklich reinkam minus Bank, laufende Kosten und Ausgaben/Umbau (12.12.2026) */
+function cfIstMonat(oid,ym){
+  const ein=list("zahlungen").filter(z=>z.monat===ym&&wohn(z.wohnungId)?.objektId===oid).reduce((a,z)=>a+(Number(z.bezahlt)||0),0);
+  const an=f=>f.objektId===oid&&(!f.seit||f.seit<=ym+"-31")&&(!f.bis||f.bis>=ym+"-01");
+  const fx=list("fixkosten").filter(an), bankF=fx.filter(f=>f.kategorie==="Kreditrate Bank");
+  const bank=bankF.reduce((a,f)=>a+fixMonat(f),0), lfd=fx.filter(f=>f.kategorie!=="Kreditrate Bank").reduce((a,f)=>a+fixMonat(f),0);
+  const zins=window.kreditZinsMonat?kreditZinsMonat(oid,ym):null;
+  const aus=list("ausgaben").filter(a=>a.objektId===oid&&!isMK(a)&&String(a.datum||"").startsWith(ym)).reduce((a,x)=>a+(Number(x.betrag)||0),0);
+  return {ym,ein,bank,zins,lfd,aus,erg:ein-bank-lfd-aus};
+}
+function cfIst(oids,ymVon,ymBis){ const M=[]; for(let m=ymVon;m<=ymBis;m=ymAdd(m,1)){ const r={ym:m,ein:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; oids.forEach(o=>{ const x=cfIstMonat(o,m); ["ein","bank","lfd","aus","erg"].forEach(k=>r[k]+=x[k]); r.zins+=x.zins||0; }); M.push(r); if(M.length>480) break; } const S={ein:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; M.forEach(r=>Object.keys(S).forEach(k=>S[k]+=r[k])); return {M,S}; }
+function cfStart(oids){ let s=""; oids.forEach(o=>{ const b=kaufBasis(st.data.objekte[o]); const k=b?.start?String(b.start).slice(0,7):""; const z=list("zahlungen").filter(x=>wohn(x.wohnungId)?.objektId===o).map(x=>x.monat).sort()[0]||""; const v=[k,z].filter(Boolean).sort()[0]||""; if(v&&(!s||v<s)) s=v; }); return s; }
+function cfIstCard(oids,titel){
+  const ym=curYm(), y=ym.slice(0,4), J=cfIst(oids,y+"-01",ym), M=J.M[J.M.length-1], st0=cfStart(oids), G=st0&&st0<y+"-01"?cfIst(oids,st0,ym).S:null;
+  const vz=v=>`${v>=0?"+":"−"}${eur(Math.abs(v))}`, mx=Math.max(1,...J.M.map(r=>Math.abs(r.erg)));
+  const zeile=(t,v,neg,sub)=>`<div class="cfz"><span>${esc(t)}${sub?`<small>${esc(sub)}</small>`:""}</span><b class="${neg&&v?"neg":""}">${neg&&v?"−":""}${esc(eur(Math.abs(v)))}</b></div>`;
+  const block=(S,t)=>`<div class="cfblock"><div class="small">${esc(t)}</div><div class="cfv ${S.erg<0?"neg":""}">${esc(vz(S.erg))}</div>
+    ${zeile("Mieten eingegangen",S.ein,0)}${zeile("Bank (Zins + Tilgung)",S.bank,1,S.zins?`davon Zinsen ${eur(S.zins)}`:"")}${zeile("Laufende Kosten",S.lfd,1)}${zeile("Ausgaben & Umbau",S.aus,1,"Belege, Handwerker, Material")}</div>`;
+  return `<section class="card cfist"><div class="spread"><h3>${esc(titel||"Was das Haus wirklich bringt")}</h3><span class="small">echtes Geld</span></div>
+  <div class="cfist2">${block(M,`Diesen Monat (${fmtYm(ym)})`)}${block(J.S,`Jahr ${y} bis jetzt`)}</div>
+  <div class="cfbalk" aria-label="Monate ${y}">${J.M.map(r=>`<div title="${esc(fmtYm(r.ym))}: ${esc(vz(r.erg))}"><i class="${r.erg<0?"neg":""}" style="height:${Math.max(3,Math.round(Math.abs(r.erg)/mx*56))}px"></i><small>${esc(r.ym.slice(5))}</small></div>`).join("")}</div>
+  ${G?`<div class="cfz" style="margin-top:8px"><span><b>Seit Beginn (${esc(fmtYm(st0))})</b></span><b class="${G.erg<0?"neg":""}">${esc(vz(G.erg))}</b></div>`:""}
+  <p class="small">Mieten, die wirklich eingegangen sind, minus Kreditrate, laufende Kosten und alle Ausgaben/Umbauten (ohne Kosten, die der Mieter erstattet). Ein Monat mit großem Umbau kann im Minus sein – entscheidend ist das Jahr.</p></section>`;
+}
 /* PDF → Bilder (alle Seiten, max n) – für „Vertrag scannen“, Belege usw.; Screenshots gehen direkt als Bild */
 async function pdfFirstPage(file){
   if(!window.pdfjsLib){ await new Promise(res=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"; s.onload=res; s.onerror=res; document.head.appendChild(s); setTimeout(res,8000); }); if(window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; }
@@ -2556,6 +2584,7 @@ function vFinHub(){
   return `<div class="spread"><span class="small">Übersicht für das Jahr</span><select data-change="year" aria-label="Jahr">${yearOpts()}</select></div>
   <section class="card stx">${!hat("steuer")?`<div class="stx-big"><span class="small">Ergebnis Vermietung ${esc(y)}</span><div>${esc(eur(os.reduce((s,o)=>s+steuerCalc(o.id,y,true).erg,0)))}</div><span class="small">${PKLOCK} Steuerersparnis in Euro: Premium oder Steuer-Plus</span></div>`:`<div class="stx-big"><span class="small">${B?`Deine Vermietung ${B.effekt>=0?"spart dir":"kostet dich"} ${esc(y)} ca.`:`Deine Häuser sparen dir ${esc(y)} ca.`}</span><div>${esc(eur(B?Math.abs(B.effekt):ges))}</div><span class="small">Steuern${B?(B.einbeh?` · voraussichtlich ${B.erstattung>=0?"Erstattung":"Nachzahlung"} ${esc(eur(Math.abs(B.erstattung)))}`:""):" (geschätzt – Gehalt hochladen für genaue Zahl)"}</span></div>`}
   <div class="kpis"><div class="kpi"><div class="v">${eur(ein)}</div><div class="l">Mieteinnahmen ${esc(y)}</div></div><div class="kpi"><div class="v">${eur(aus)}</div><div class="l">Ausgaben ${esc(y)}</div></div><div class="kpi ${cf<0?"bad":""}"><div class="v">${cf>=0?"+":"−"}${eur(Math.abs(cf))}</div><div class="l">Cashflow / Monat</div></div><div class="kpi"><div class="v">${os.filter(o=>o.kauf?.kaufpreis).length}/${os.length}</div><div class="l">Kaufdaten erfasst</div></div></div></section>
+  ${os.length?cfIstCard(os.map(o=>o.id),os.length>1?`Alle ${os.length} Häuser: was wirklich übrig bleibt`:"Was das Haus wirklich bringt"):""}
   ${att.length?`<section class="list"><div class="sec-title"><h2>Zu erledigen</h2><span>${att.length}</span></div>${att.map(x=>`<div class="item s-${x.c}"><div class="head"><div><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div></div><div class="row">${x.a}</div></div>`).join("")}</section>`:""}
   <section class="list"><div class="sec-title"><h2>Laufend</h2></div><div class="card mehrg">
    ${row("ausgaben",IC.beleg,"Ausgaben & Belege",`${esc(eur(aus))} in ${esc(y)} · nach Kategorie, umlagefähig`)}
@@ -2584,7 +2613,7 @@ function vFinHaus(){
   const os=finObjs(); if(!os.length) return finBack("haus")+emptyBox("Noch keine Häuser angelegt.");
   if(!st.fObj||!os.some(o=>o.id===st.fObj)) st.fObj=os[0].id; const oid=st.fObj;
   return `${finBack("haus")}<div class="seg" role="group">${os.map(o=>`<button data-act="finHaus" data-o="${esc(o.id)}" aria-pressed="${o.id===oid}">${esc(o.name||o.id)}</button>`).join("")}</div>
-  ${cashflowCard(oid)}${steuerCard(oid)}`;
+  ${cfIstCard([oid])}${cashflowCard(oid)}${steuerCard(oid)}`;
 }
 function finKosten(){
   const os=finObjs(); const pick=st.fObj&&os.some(o=>o.id===st.fObj)?st.fObj:(os.length===1?os[0].id:"");

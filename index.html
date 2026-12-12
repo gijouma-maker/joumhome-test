@@ -2155,6 +2155,26 @@ async function pdfFirstPage(file){
   if(!window.pdfjsLib) return null;
   try{ const doc=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise; const pg=await doc.getPage(1); const vp=pg.getViewport({scale:1.6}); const c=document.createElement("canvas"); c.width=vp.width; c.height=vp.height; await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise; return await new Promise(r=>c.toBlob(r,"image/jpeg",0.85)); }catch(e){ console.warn(e); return null; }
 }
+/* Abgleich (13.12.2026): Dokument nachträglich hochgeladen → mit dem von Hand Eingetragenen vergleichen.
+   Leere Felder werden ergänzt, gleiche bestätigt, abweichende als „Bitte kurz prüfen“ unter Heute gezeigt. */
+const ABW_L={betrag:"Betrag",intervall:"Zeitraum",seit:"Seit",bis:"Bis",darlehen:"Darlehen",zinssatz:"Sollzins",zinsbindung:"Zinsbindung",anbieter:"Anbieter",kalt:"Kaltmiete",kaution:"Kaution",beginn:"Mietbeginn",personen:"Personen",mitmieter:"Mitmieter",telefon:"Telefon",email:"E-Mail",datum:"Datum",haendler:"Händler"};
+const ABW_N=["betrag","darlehen","zinssatz","kalt","kaution","personen"], ABW_D=["seit","bis","zinsbindung","beginn","datum"];
+const abwFmt=(k,v)=>v==null||v===""?"–":["betrag","darlehen","kalt","kaution"].includes(k)?eur(v):ABW_D.includes(k)?fmtDate(v):k==="zinssatz"?String(v).replace(".",",")+" %":String(v);
+function abgleich(alt,neu,felder){ const upd={},abw={}; felder.forEach(k=>{ const a=alt[k],n=neu[k]; if(n==null||n==="") return; if(a==null||a===""){ upd[k]=n; return; }
+  const gleich=ABW_N.includes(k)?Math.abs(Number(a)-Number(n))<0.005:vNorm(a).join(" ")===vNorm(n).join(" ")||String(a).trim().toLowerCase()===String(n).trim().toLowerCase();
+  if(!gleich) abw[k]={alt:a,neu:n}; }); return {upd,abw}; }
+function abwAttention(att){ [["fixkosten",f=>`${f.kategorie} · ${st.data.objekte[f.objektId]?.name||""}`],["mieter",m=>`Mieter ${m.name}`],["ausgaben",a=>`Beleg ${a.haendler||""} vom ${fmtDate(a.datum)}`]].forEach(([col,t])=>list(col).filter(x=>x.abw&&Object.keys(x.abw).length).forEach(x=>att.unshift({c:"warn",t:`Bitte kurz prüfen: ${t(x)}`,s:Object.entries(x.abw).map(([k,v])=>`${ABW_L[k]||k}: eingetragen ${abwFmt(k,v.alt)} · laut ${x.abwQuelle||"Dokument"} ${abwFmt(k,v.neu)}`).join(" · "),a:`<button class="btn sm pri" data-act="abwNeu" data-col="${col}" data-id="${esc(x.id)}">${esc(x.abwQuelle||"Dokument")} übernehmen</button><button class="btn sm" data-act="abwAlt" data-col="${col}" data-id="${esc(x.id)}">Meins behalten</button>`}))); }
+async function abwLoesen(col,id,neu){ const x=st.data[col]?.[id]; if(!x) return; const {id:_i,abw,abwQuelle,...r}=x; if(neu&&abw) Object.entries(abw).forEach(([k,v])=>r[k]=v.neu); await st.db.collection(col).doc(id).set(r); toast(neu?"Übernommen":"Deine Werte bleiben"); render(); }
+const hkF=x=>String(x||"").toLowerCase().replace(/[^a-z0-9äöüß]+/g," ").trim().split(" ")[0]||"";
+async function fixZuordnen(oid,pre,f){ const kand=list("fixkosten").filter(x=>x.objektId===oid&&x.kategorie===pre.kategorie&&(!x.bis||x.bis>=today()));
+  const alt=kand.find(x=>pre.anbieter&&x.anbieter&&hkF(x.anbieter)===hkF(pre.anbieter))||(kand.length===1?kand[0]:null); if(!alt) return false;
+  const {upd,abw}=abgleich(alt,pre,["betrag","intervall","seit","bis","darlehen","zinssatz","zinsbindung"]);
+  if(pre.anbieter&&(!alt.anbieter||(hkF(alt.anbieter)===hkF(pre.anbieter)&&pre.anbieter.length>alt.anbieter.length))) upd.anbieter=pre.anbieter;
+  const {id:_i,...r}={...alt,...upd}; if(!r.notiz&&pre.notiz) r.notiz=pre.notiz;
+  try{ if(st.assets) r.dokAsset=(await st.assets.upload(f.type==="application/pdf"?f:await compress(f,2000))).id; }catch(e){}
+  if(Object.keys(abw).length){ r.abw=abw; r.abwQuelle="Dokument"; } else { delete r.abw; delete r.abwQuelle; }
+  await st.db.collection("fixkosten").doc(alt.id).set(r); closeSheet();
+  toast(Object.keys(abw).length?`Dokument zu „${alt.kategorie}“ gelegt – Zahlen weichen ab, siehe „Heute“`:`✓ Dokument zu „${alt.kategorie}“ gelegt – alles stimmt${Object.keys(upd).length?", fehlende Angaben ergänzt":""}`); render(); return true; }
 async function fixScan(oid){
   openSheet(`<div class="spread"><h2>Kosten hochladen</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="small">Foto oder Datei (PDF, Bild) von Kreditvertrag, Abschlag der Stadtwerke, Wasser-/Abwasserbescheid, Müllgebühren, Reinigungsrechnung, Versicherung … Claude liest Anbieter, Betrag und Zeitraum aus.</div>
@@ -2165,7 +2185,9 @@ async function fixScan(oid){
     let v={}; if(img&&st.sample){ stEl.textContent="Claude liest die Kosten aus …"; const r=await aiJson(`Das Dokument ist eine Rechnung, ein Bescheid, ein Abschlagsplan oder ein Kreditvertrag zu laufenden Kosten eines Mietshauses in Deutschland. Antworte nur mit JSON:
 {"anbieter":"Firma/Behörde","kategorie":"genau einer aus ${JSON.stringify(FIXKAT)}","betrag":regelmäßiger Betrag in Euro als Zahl (Abschlag bzw. Rate, nicht Jahressumme, außer es gibt nur eine Jahressumme),"intervall":"genau einer aus ${JSON.stringify(Object.keys(FIXINT))}","seit":"YYYY-MM-DD oder null","bis":"YYYY-MM-DD oder null","umlage":true wenn nach Betriebskostenverordnung auf Mieter umlegbar (z. B. Wasser, Müll, Grundsteuer, Versicherung, Reinigung), sonst false,"notiz":"kurz, z. B. Vertrags- oder Kundennummer"}
 Bei einer Kreditrate: monatliche Rate (Zins + Tilgung). Bei Kreditvertrag oder Tilgungsplan zusätzlich: "darlehen":Darlehensbetrag bzw. Restschuld zum Datum "seit" als Zahl,"zinssatz":Sollzins in Prozent pro Jahr als Zahl,"zinsbindung":Ende der Sollzinsbindung YYYY-MM-DD oder null.`,[img]); v=r.v||{}; if(r.err) toast(r.err); }
-    openFix(oid,null,{anbieter:v.anbieter||"",kategorie:FIXKAT.includes(v.kategorie)?v.kategorie:"Sonstiges",betrag:num(v.betrag),intervall:FIXINT[v.intervall]?v.intervall:"monatlich",seit:v.seit||"",bis:v.bis||"",umlage:!!v.umlage,notiz:v.notiz||"",darlehen:num(v.darlehen),zinssatz:num(v.zinssatz),zinsbindung:v.zinsbindung||""},f);
+    const pre={anbieter:v.anbieter||"",kategorie:FIXKAT.includes(v.kategorie)?v.kategorie:"Sonstiges",betrag:num(v.betrag),intervall:FIXINT[v.intervall]?v.intervall:"monatlich",seit:v.seit||"",bis:v.bis||"",umlage:!!v.umlage,notiz:v.notiz||"",darlehen:num(v.darlehen),zinssatz:num(v.zinssatz),zinsbindung:v.zinsbindung||""};
+    if(v.betrag!=null&&await fixZuordnen(oid,pre,f)) return;
+    openFix(oid,null,pre,f);
   };
   $("#fxCam").onchange=e=>go(e.target); $("#fxFile").onchange=e=>go(e.target);
 }
@@ -3603,6 +3625,11 @@ Antworte nur mit einem JSON-Objekt mit genau diesen Feldern (${fr.join(", ")}) u
     /* Vertrag von Claude: ein schon (falsch) gelesener Mieter derselben Wohnung wird ersetzt statt doppelt angelegt */
     const nm=x=>vNorm(x).join(" "), namen=[v.name,v.name2].filter(Boolean).map(nm);
     const alt=vorgabe?list("mieter").find(m=>m.wohnungId===w.id&&!m.auszug&&[m.name,m.mitmieter].filter(Boolean).some(n=>namen.includes(nm(n)))):null;
+    /* Mieter wurde vorher von Hand eingetragen → Vertrag dazulegen, Lücken füllen, Abweichungen zum Prüfen */
+    const hand=!vorgabe?list("mieter").find(m=>m.wohnungId===w.id&&!m.auszug&&m.aktiv!==false&&[m.name,m.mitmieter].filter(Boolean).some(n=>namen.includes(nm(n)))):null;
+    if(hand){ const {upd,abw}=abgleich(hand,daten,["mitmieter","telefon","email","beginn","kalt","kaution","personen"]); const {id:_i,...r}={...hand,...upd,vertragAsset:daten.vertragAsset,ausVertrag:true,kiRoh:daten.kiRoh};
+      if(Object.keys(abw).length){ r.abw=abw; r.abwQuelle="Vertrag"; } await st.db.collection("mieter").doc(hand.id).set(r);
+      st.vjob={status:"fertig",mieterId:hand.id,name:hand.name,lage:w.lage||w.id}; toast(Object.keys(abw).length?`Vertrag zu ${hand.name} gelegt – Angaben weichen ab, siehe „Heute“`:`✓ Vertrag zu ${hand.name} gelegt – alles stimmt`); return; }
     const id=alt?.id||("mie-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
     if(alt){ const keep=Object.fromEntries(["telefon","email","sprache","waEinw"].filter(k=>alt[k]&&daten[k]==null).map(k=>[k,alt[k]])); Object.assign(daten,keep); }
     await st.db.collection("mieter").doc(id).set(daten);
@@ -3748,7 +3775,7 @@ function vStartMa(){
 }
 /* Heute-Liste wie bei Apple: Wartet · Verschieben · Erledigt (je Gerät + gemeinsam gespeichert) */
 const STKAT=[{k:"geld",t:"Miete & Geld"},{k:"tickets",t:"Tickets"},{k:"frei",t:"Frei"},{k:"mieter",t:"Mieter"},{k:"belege",t:"Belege"},{k:"sonst",t:"Sonstiges"}];
-const hzKat=x=>{ const t=String(x.t||""); if(/Wohnung frei|Neuvermietung|Bewerber/i.test(t)) return "frei"; if(/Beleg|Bon\b|Bons/i.test(t)) return "belege"; if(/Miete|Mahnung|Anwalt|Kaution|erstatten|Geld zurück|Zahlung|Finanz|Steuer|Kredit/i.test(t)) return "geld"; if(/Ticket|Handwerker|meldet|kann nicht|Garten|Schaden|Verstoß/i.test(t)) return "tickets"; if(/Vertrag|Mieter|Telefon|Kündigung/i.test(t)) return "mieter"; return "sonst"; };
+const hzKat=x=>{ const t=String(x.t||""); if(/Wohnung frei|Neuvermietung|Bewerber/i.test(t)) return "frei"; if(/Beleg|Bon\b|Bons/i.test(t)) return "belege"; if(/^Bitte kurz prüfen: Mieter|^Neuer Mieter|Mieter ohne Telefon/i.test(t)) return "mieter"; if(/Miete|Mahnung|Anwalt|Kaution|erstatten|Geld zurück|Zahlung|Finanz|Steuer|Kredit/i.test(t)) return "geld"; if(/Ticket|Handwerker|meldet|kann nicht|Garten|Schaden|Verstoß/i.test(t)) return "tickets"; if(/Vertrag|Mieter|Telefon|Kündigung/i.test(t)) return "mieter"; return "sonst"; };
 const KSV=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const HZKI={alle:KSV('<path d="M4 6h16M4 12h16M4 18h10"/>'),geld:KSV('<path d="M4 19h16"/><path d="M4 15l4-6 4 2 4-5 4 4"/>'),tickets:KSV('<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/>'),frei:KSV('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'),mieter:KSV('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>'),belege:KSV('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),sonst:KSV('<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>'),beleg:KSV('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),zaehler:KSV('<path d="M5 18a8 8 0 1 1 14 0"/><path d="M12 14l4-4"/>'),schaden:KSV('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5z"/>')};
 const hzKey=x=>{ let h=0; const t=String(x.t)+"|"+String(x.s); for(let i=0;i<t.length;i++) h=(h*31+t.charCodeAt(i))|0; return "h"+(h>>>0).toString(36); };
@@ -3772,6 +3799,7 @@ function vStart(){
   list("auftraege").filter(a=>!isAnw(a)&&["Fertig gemeldet","Problem"].includes(a.status)).forEach(a=>att.push({c:a.status==="Problem"?"bad":"warn",t:a.status==="Problem"?`${a.hwName} kann nicht erledigen`:`${a.hwName} meldet: erledigt`,s:`A-${a.nr} ${a.titel}${a.status==="Problem"&&a.hwProblem?" – "+a.hwProblem:""}`,a:`<button class="btn sm" data-act="awOpen" data-id="${esc(a.id)}">${a.status==="Problem"?"Ansehen":"Prüfen"}</button>`}));
   fdList().forEach(({m,i})=>{ if(i.next==="anwalt") att.push({c:"bad",t:"Anwalt einschalten",s:`${m.name} · ${eur(i.offen)} offen · 2 Mahnungen erfolglos`,a:`<button class="btn sm" data-act="anwNew" data-m="${esc(m.id)}">Anwalt beauftragen</button>`}); else if(i.next==="mahnung2"&&i.fristUm) att.push({c:"bad",t:"Frist der 1. Mahnung abgelaufen",s:`${m.name} · ${eur(i.offen)} offen`,a:`<button class="btn sm" data-act="mhNew" data-m="${esc(m.id)}">2. Mahnung</button>`}); else if(i.next==="senden") att.push({c:"warn",t:"Mahnung noch nicht versendet",s:`${m.name} · ${eur(i.offen)}`,a:`<button class="btn sm" data-act="mhOpen" data-id="${esc(i.last.id)}">Senden</button>`}); });
   try{ insAttention(att); }catch(e){ console.warn(e); }
+  try{ abwAttention(att); }catch(e){ console.warn(e); }
   try{ if(typeof extraAttention==="function") extraAttention(att); }catch(e){ console.warn(e); }
   try{ if(typeof vtAttention==="function") vtAttention(att); }catch(e){ console.warn(e); }
   { const fa=finAtt(y).filter(x=>x.c==="bad"); if(fa.length) att.push({c:"bad",t:fa[0].t,s:fa[0].s,a:`<button class="btn sm" data-act="go" data-tab="geld" data-sub="hub">Finanzen öffnen</button>`}); }
@@ -4254,6 +4282,7 @@ const ACT={
   mehrGo:d=>{ const f=MEHR[+d.g]?.[1]?.[+d.i]; if(f){ closeSheet(); f[2](); } },
   einstellungen:()=>plusSheet(einstellItems(),"Einstellungen"),
   profi:()=>{ const an=!PROFI(); try{ localStorage.setItem("jh_profi",an?"1":"0"); }catch(e){} closeSheet(); render(); toast(an?"Alle Funktionen werden gezeigt":"Einfache Ansicht – weniger Knöpfe"); },
+  abwNeu:d=>abwLoesen(d.col,d.id,true), abwAlt:d=>abwLoesen(d.col,d.id,false),
   hzKat:d=>{ st.hzKat=st.hzKat===d.k?"":d.k; render(); },
   plusGo:d=>{ const f=(window.__plusItems||[])[+d.i]; if(f){ closeSheet(); setTimeout(f[2],60); } },
   osubMehr:()=>{ st.osubMehr=!st.osubMehr; render(); },

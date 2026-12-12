@@ -118,7 +118,15 @@ async function anlegen(it){
   const d={datum:v.datum,haendler:v.haendler||"",betrag,mwst:mw,kategorie:KAT.includes(v.kategorie)?v.kategorie:"Sonstiges",umlage:!!v.umlage,kostentraeger:"Vermieter",beschreibung:v.beschreibung||"",
     objektId:ort.objektId,wohnungId:ort.wohnungId,pruefen:true,ausStapel:true,bonFp:it.fp||"",kiFelder:{haendler:v.haendler||"",kategorie:v.kategorie||"",umlage:!!v.umlage,datum:v.datum||"",betrag},kiRoh:JSON.stringify(v).slice(0,8000)};
   if(P.length) Object.assign(d,{positionen:P.map(({korr,...p})=>p),bonGesamt:gesamt??null,mwstBon:mwst??null,privatAbzug:pr});
-  if(doppelt(d)) return {doppelt:true};
+  /* Schon vorhanden? Fehlt dort das Foto (von Hand eingetragen), wird der Bon angehängt statt übersprungen (13.12.2026) */
+  const dup=list("ausgaben").find(a=>a.datum===d.datum&&Math.abs((+a.bonGesamt||+a.betrag||0)-(+d.bonGesamt||+d.betrag||0))<0.01&&(!d.haendler||!a.haendler||hk(a.haendler)===hk(d.haendler)));
+  const hand=!dup&&list("ausgaben").find(a=>!a.belegAsset&&!a.kiFelder&&a.datum===d.datum&&a.haendler&&d.haendler&&hk(a.haendler).split(" ")[0]===hk(d.haendler).split(" ")[0]);
+  const ziel=dup||hand;
+  if(ziel){ if(ziel.belegAsset) return {doppelt:true};
+    try{ const up=await st.assets.upload(L.blob||await compress(it.file)); const {id:_i,...r}=ziel; r.belegAsset=up.id; r.bonFp=d.bonFp;
+      if(!r.positionen&&d.positionen) Object.assign(r,{positionen:d.positionen,bonGesamt:d.bonGesamt,mwstBon:d.mwstBon,privatAbzug:d.privatAbzug});
+      if(hand&&Math.abs((+hand.betrag||0)-(+d.betrag||0))>=0.01){ r.abw={betrag:{alt:hand.betrag,neu:d.betrag}}; r.abwQuelle="Bon"; }
+      await st.db.collection("ausgaben").doc(ziel.id).set(r); return {id:ziel.id,angehaengt:true}; }catch(e){ return {doppelt:true}; } }
   try{ const up=await st.assets.upload(L.blob||await compress(it.file)); d.belegAsset=up.id; }catch(e){}
   Object.keys(d).forEach(k=>{ if(d[k]==null||d[k]==="") delete d[k]; });
   const id="aus-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);

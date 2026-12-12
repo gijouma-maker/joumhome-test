@@ -31,18 +31,28 @@ try {
   if (-not $vm) {
     # 3. Neueste Home-Assistant-Version holen (offizielles Abbild für Hyper-V)
     New-Item -ItemType Directory -Path $Ordner -Force | Out-Null
-    $rel = Invoke-RestMethod "https://api.github.com/repos/home-assistant/operating-system/releases/latest" -Headers @{ "User-Agent" = "Joum" }
-    $v = $rel.tag_name
-    $vhdx = Join-Path $Ordner "haos_ova-$v.vhdx"
-    if (-not (Test-Path $vhdx)) {
-      $zip = Join-Path $Ordner "haos_ova-$v.vhdx.zip"
-      Write-Host "Lade Home Assistant $v herunter (ca. 500 MB) ..." -ForegroundColor Cyan
-      Invoke-WebRequest "https://github.com/home-assistant/operating-system/releases/download/$v/haos_ova-$v.vhdx.zip" -OutFile $zip -UseBasicParsing
+    # Welche Version? Zuerst die offiziell als „stabil“ freigegebene, sonst die neueste Veröffentlichung mit Hyper-V-Datei
+    $kandidaten = @()
+    try { $sj = Invoke-RestMethod "https://version.home-assistant.io/stable.json"; $sv = $sj.hassos.ova; if (-not $sv) { $sv = ($sj.hassos.PSObject.Properties | Select-Object -First 1).Value }; if ($sv) { $kandidaten += @{ v = "$sv"; url = "https://github.com/home-assistant/operating-system/releases/download/$sv/haos_ova-$sv.vhdx.zip" } } } catch {}
+    try {
+      $rels = Invoke-RestMethod "https://api.github.com/repos/home-assistant/operating-system/releases?per_page=15" -Headers @{ "User-Agent" = "Joum" }
+      foreach ($r in $rels) { if ($r.prerelease -or $r.draft) { continue }; $a = $r.assets | Where-Object { $_.name -match '^haos_ova-.*\.vhdx\.zip$' } | Select-Object -First 1; if ($a) { $kandidaten += @{ v = $r.tag_name; url = $a.browser_download_url } } }
+    } catch {}
+    if (-not $kandidaten.Count) { throw "Keine Home-Assistant-Datei für Hyper-V gefunden (Internet?)." }
+    $v = $null; $vhdx = $null
+    foreach ($k in $kandidaten) {
+      $ziel = Join-Path $Ordner "haos_ova-$($k.v).vhdx"
+      if (Test-Path $ziel) { $v = $k.v; $vhdx = $ziel; break }
+      $zip = "$ziel.zip"
+      Write-Host "Lade Home Assistant $($k.v) herunter (ca. 500 MB) ..." -ForegroundColor Cyan
+      try { Invoke-WebRequest $k.url -OutFile $zip -UseBasicParsing } catch { Write-Host "  $($k.v) nicht verfügbar – nächster Versuch" -ForegroundColor Yellow; Remove-Item $zip -Force -ErrorAction SilentlyContinue; continue }
       Expand-Archive $zip -DestinationPath $Ordner -Force
       Remove-Item $zip -Force
       $gef = Get-ChildItem $Ordner -Filter "*.vhdx" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-      if ($gef -and $gef.FullName -ne $vhdx) { Move-Item $gef.FullName $vhdx -Force }
+      if ($gef -and $gef.FullName -ne $ziel) { Move-Item $gef.FullName $ziel -Force }
+      $v = $k.v; $vhdx = $ziel; break
     }
+    if (-not $vhdx) { throw "Download von Home Assistant hat nicht geklappt (alle Versionen probiert)." }
     $t += "✓ Home Assistant $v heruntergeladen"
 
     # 4. Netzwerk: eigener Schalter, damit Home Assistant die Geräte im WLAN/LAN findet

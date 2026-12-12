@@ -52,6 +52,16 @@ nav.tabs{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-in
 nav.tabs .in{pointer-events:auto;width:100%;max-width:560px;background:var(--glass2);border:1px solid var(--line);border-radius:999px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:4px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
 nav.tabs button{background:none;border:0;padding:7px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--muted);cursor:pointer;border-radius:999px;position:relative}
 nav.tabs button svg{width:21px;height:21px}
+nav.tabs button.navplus{padding:2px 0}nav.tabs button.navplus i{width:48px;height:48px;border-radius:50%;background:#c9a35b;color:#111;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(201,163,91,.35)}nav.tabs button.navplus svg{width:24px;height:24px}
+.storys{display:flex;gap:12px;overflow-x:auto;padding:8px 4px 6px;margin:-6px -4px 0;scrollbar-width:none}.storys::-webkit-scrollbar{display:none}
+.story{flex:none;width:64px;background:none;border:0;padding:0;color:var(--ink);font-size:11px;line-height:1.25;text-align:center;cursor:pointer}
+.story .kr{position:relative;width:60px;height:60px;margin:0 auto 6px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#c9a35b;box-shadow:inset 0 0 0 2px #c9a35b}
+.story.grau .kr{color:var(--muted);box-shadow:inset 0 0 0 1.5px var(--line)}
+.story.an .kr{background:#c9a35b;color:#111}
+.story .kr svg{width:24px;height:24px}
+.story .bd{position:absolute;top:-3px;right:-3px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#c9a35b;color:#111;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--bg,#000)}
+.story.an .bd{background:var(--ink);color:#111}
+.story-hint{color:var(--muted);font-size:13px;margin:2px 0 4px}
 nav.tabs button[aria-current="page"]{color:var(--ink);background:var(--surface3);font-weight:500}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--surface2);border-radius:999px;padding:8px 14px;font-weight:600;font-size:13.5px;cursor:pointer;text-decoration:none;color:var(--ink);white-space:nowrap}
 .btn:hover{border-color:var(--accent)}
@@ -570,6 +580,7 @@ var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45)
 <nav class="tabs" aria-label="Bereiche"><div class="in">
   <button data-act="tab" data-tab="start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Start</button>
   <button data-act="tab" data-tab="haeuser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3"/></svg>Häuser</button>
+  <button class="navplus hide" data-act="plus" aria-label="Neu anlegen" title="Neu anlegen"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></i></button>
   <button data-act="tab" data-tab="hw"><svg class="dual" viewBox="0 0 46 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 12.5l-7.8 7.8a2 2 0 0 1-2.8-2.8l7.8-7.8"/><path d="M16.3 15.2l4-4-7.9-7.9-4 4z"/><g transform="translate(23 0)"><path d="M11 3v18M5 21h12M6 7h10"/><path d="M6 7l-3 7a3 3 0 0 0 6 0zM16 7l-3 7a3 3 0 0 0 6 0z"/></g></svg>Aufträge</button>
   <button data-act="tab" data-tab="geld"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M4 15l4-6 4 2 4-5 4 4"/></svg>Finanzen</button>
   <button data-act="tab" data-tab="tickets" style="position:relative"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M15 5v2M15 11v2M15 17v2"/></svg>Tickets<span class="badge hide" id="tBadge"></span></button>
@@ -3704,6 +3715,10 @@ function vStartMa(){
   <section class="list"><div class="sec-title"><h2>Kehrwoche aktuell</h2></div>${kw.length?kw.map(({o,r})=>`<div class="item"><div class="head"><div><b>${esc(o.name)}</b><div class="meta">${esc(wohnLabel(kwWho(r)))} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"warn"}">${r.erledigt?"Erledigt":"Offen"}</span></div><div class="row"><button class="btn sm" data-act="kwDone" data-id="${esc(r.id)}">${r.erledigt?"Doch nicht erledigt":"Erledigt"}</button></div></div>`).join(""):emptyBox("Kein Plan für diesen Monat.")}</section>`;
 }
 /* Heute-Liste wie bei Apple: Wartet · Verschieben · Erledigt (je Gerät + gemeinsam gespeichert) */
+const STKAT=[{k:"geld",t:"Miete & Geld"},{k:"tickets",t:"Tickets"},{k:"frei",t:"Frei"},{k:"mieter",t:"Mieter"},{k:"belege",t:"Belege"},{k:"sonst",t:"Sonstiges"}];
+const hzKat=x=>{ const t=String(x.t||""); if(/Wohnung frei|Neuvermietung|Bewerber/i.test(t)) return "frei"; if(/Beleg|Bon\b|Bons/i.test(t)) return "belege"; if(/Miete|Mahnung|Anwalt|Kaution|erstatten|Geld zurück|Zahlung|Finanz|Steuer|Kredit/i.test(t)) return "geld"; if(/Ticket|Handwerker|meldet|kann nicht|Garten|Schaden|Verstoß/i.test(t)) return "tickets"; if(/Vertrag|Mieter|Telefon|Kündigung/i.test(t)) return "mieter"; return "sonst"; };
+const KSV=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const HZKI={alle:KSV('<path d="M4 6h16M4 12h16M4 18h10"/>'),geld:KSV('<path d="M4 19h16"/><path d="M4 15l4-6 4 2 4-5 4 4"/>'),tickets:KSV('<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/>'),frei:KSV('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'),mieter:KSV('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>'),belege:KSV('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),sonst:KSV('<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>'),beleg:KSV('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),zaehler:KSV('<path d="M5 18a8 8 0 1 1 14 0"/><path d="M12 14l4-4"/>'),schaden:KSV('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5z"/>')};
 const hzKey=x=>{ let h=0; const t=String(x.t)+"|"+String(x.s); for(let i=0;i<t.length;i++) h=(h*31+t.charCodeAt(i))|0; return "h"+(h>>>0).toString(36); };
 function hzState(){ if(!st.hz){ st.hz={}; try{ st.hz=JSON.parse(localStorage.getItem("jh_heute")||"{}"); }catch(e){} try{ st.db&&st.db.doc("config/heute").get().then(d=>{ if(d.exists){ st.hz={...d.data(),...st.hz}; render(); } }).catch(()=>{}); }catch(e){} } const T=today(), alt=new Date(Date.now()-60*864e5).toISOString().slice(0,10); for(const k in st.hz){ const z=st.hz[k]; if((z.s==="done"&&z.t<alt)||(z.s==="bis"&&z.d<T)) delete st.hz[k]; } return st.hz; }
 async function hzSet(k,z){ hzState(); if(z) st.hz[k]=z; else delete st.hz[k]; try{ localStorage.setItem("jh_heute",JSON.stringify(st.hz)); }catch(e){} render(); try{ await st.db.doc("config/heute").set(st.hz); }catch(e){} }
@@ -3753,9 +3768,14 @@ function vStart(){
   ${(()=>{ const H=hzState(), T=today(), sh=[], wt=[]; att.forEach(x=>{ x.k=hzKey(x); const z=H[x.k]; if(!z) sh.push(x); else if(z.s==="warte") wt.push(x); else if(z.s==="bis"&&z.d<=T) sh.push(x); });
   const xKnopf=x=>x.x?`<button class="karte-x" ${x.x} aria-label="Schließen" title="Schließen">✕</button>`:x.prog?"":`<button class="karte-x" data-act="hz" data-k="${esc(x.k)}" data-v="done" aria-label="Erledigt" title="Erledigt – ausblenden">✕</button>`;
   const it=x=>`<div class="item s-${x.c}"><div class="head"><div style="flex:1;min-width:0"><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div>${xKnopf(x)}</div>${x.pct!=null?`<div class="kibar"><span style="width:${x.pct}%"></span></div>`:""}${x.a?`<div class="row">${x.a}</div>`:""}${x.prog?"":`<div class="hzbar"><button data-act="hz" data-k="${esc(x.k)}" data-v="warte">Wartet</button><button data-act="hz" data-k="${esc(x.k)}" data-v="bis">Verschieben</button><button data-act="hz" data-k="${esc(x.k)}" data-v="done">✓ Erledigt</button></div>`}</div>`;
-  return `<section class="list"><div class="sec-title"><h2>Heute zu tun</h2><span>${sh.length}</span></div>
-  ${sh.length?sh.map(it).join(""):emptyBox("Alles erledigt. Neues legst du oben mit + an.")}
-  ${wt.length?`<button class="btn ghost" style="width:100%" data-act="hzWarte">${st.hzW?"▴":"▾"} Wartet (${wt.length})</button>${st.hzW?wt.map(x=>`<div class="item ehem"><div class="head" style="align-items:center"><div style="flex:1"><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div><button class="btn sm" data-act="hz" data-k="${esc(x.k)}" data-v="zurueck">Zurückholen</button></div></div>`).join(""):""}`:""}`; })()}
+  const K=st.hzKat||"", nk=STKAT.map(k=>({...k,n:sh.filter(x=>!x.prog&&hzKat(x)===k.k).length})).filter(k=>k.n), immer=sh.filter(x=>x.prog), zeig=K==="alle"?sh.filter(x=>!x.prog):sh.filter(x=>!x.prog&&hzKat(x)===K);
+  const kreis=(k,t,n,ico,an,grau,act)=>`<button class="story${an?" an":""}${grau?" grau":""}" ${act}><span class="kr">${ico}${n?`<span class="bd">${n}</span>`:""}</span>${esc(t)}</button>`;
+  const storys=`<div class="storys">${sh.filter(x=>!x.prog).length?kreis("alle","Alle",sh.filter(x=>!x.prog).length,HZKI.alle,K==="alle",0,`data-act="hzKat" data-k="alle"`):""}${nk.map(k=>kreis(k.k,k.t,k.n,HZKI[k.k],K===k.k,0,`data-act="hzKat" data-k="${k.k}"`)).join("")}
+   ${kreis("","Beleg",0,HZKI.beleg,0,1,`data-act="belegeNeu"`)}${kreis("","Mieter",0,HZKI.mieter,0,1,`data-act="einziehen"`)}${kreis("","Zähler",0,HZKI.zaehler,0,1,`data-act="scanZaehler"`)}${kreis("","Schaden",0,HZKI.schaden,0,1,`data-act="new" data-col="schaeden"`)}</div>`;
+  return `<section class="list">${storys}
+  ${immer.map(it).join("")}
+  ${!sh.filter(x=>!x.prog).length?emptyBox("Alles erledigt. Neues legst du unten mit + an."):!K?`<div class="story-hint">Goldene Kreise = heute zu tun. Tippen zeigt die Aufgaben.</div>`:`<div class="sec-title"><h2>${esc(K==="alle"?"Heute zu tun":STKAT.find(k=>k.k===K)?.t||"")}</h2><span>${zeig.length}</span></div>${zeig.map(it).join("")}`}
+  ${wt.length&&(K==="alle"||!K)?`<button class="btn ghost" style="width:100%" data-act="hzWarte">${st.hzW?"▴":"▾"} Wartet (${wt.length})</button>${st.hzW?wt.map(x=>`<div class="item ehem"><div class="head" style="align-items:center"><div style="flex:1"><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div><button class="btn sm" data-act="hz" data-k="${esc(x.k)}" data-v="zurueck">Zurückholen</button></div></div>`).join(""):""}`:""}`; })()}
   </section>
   ${bewertungBlock()}
   
@@ -4121,7 +4141,7 @@ function render(){
   document.querySelector('nav.tabs [data-tab="geld"]').classList.toggle("hide",!isAdmin()||TN);
   document.querySelector('nav.tabs [data-tab="hw"]').classList.toggle("hide",!isAdmin()||TN);
   const NEU=isAdmin()&&!TN; ["hw","tickets","gemein"].forEach(k=>document.querySelector(`nav.tabs [data-tab="${k}"]`).classList.toggle("hide",NEU||(k==="hw"&&(!isAdmin()||TN))));
-  document.querySelector('nav.tabs [data-tab="mehr"]').classList.toggle("hide",!NEU); $("#plusBtn").classList.toggle("hide",!(NEU||TN)||!st.loaded);
+  document.querySelector('nav.tabs [data-tab="mehr"]').classList.toggle("hide",!NEU); $("#plusBtn").classList.toggle("hide",!TN||!st.loaded); document.querySelector("nav.tabs .navplus")?.classList.toggle("hide",!NEU||!st.loaded);
   document.querySelector('nav.tabs .in').classList.toggle("six",false);
   if(NEU&&["hw","tickets","gemein"].includes(st.tab)) document.querySelector('nav.tabs [data-tab="mehr"]').setAttribute("aria-current","page");
   { const sb=document.querySelector('nav.tabs [data-tab="start"]'), tn=[...sb.childNodes].find(n=>n.nodeType===3&&n.data.trim()), v=NEU?"Heute":"Start"; if(tn){ tn.__o=v; tn.data=tr(v); } }
@@ -4202,6 +4222,7 @@ const ACT={
   mehrGo:d=>{ const f=MEHR[+d.g]?.[1]?.[+d.i]; if(f){ closeSheet(); f[2](); } },
   einstellungen:()=>plusSheet(einstellItems(),"Einstellungen"),
   profi:()=>{ const an=!PROFI(); try{ localStorage.setItem("jh_profi",an?"1":"0"); }catch(e){} closeSheet(); render(); toast(an?"Alle Funktionen werden gezeigt":"Einfache Ansicht – weniger Knöpfe"); },
+  hzKat:d=>{ st.hzKat=st.hzKat===d.k?"":d.k; render(); },
   plusGo:d=>{ const f=(window.__plusItems||[])[+d.i]; if(f){ closeSheet(); setTimeout(f[2],60); } },
   osubMehr:()=>{ st.osubMehr=!st.osubMehr; render(); },
   hzWarte:()=>{ st.hzW=!st.hzW; render(); },

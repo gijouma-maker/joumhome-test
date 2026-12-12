@@ -28,6 +28,12 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,sy
 
 h1,h2,h3{font-family:'Inter Tight',Inter,sans-serif;margin:0;letter-spacing:-.01em}
 button{font:inherit;color:inherit;cursor:pointer}
+.storys{display:flex;gap:12px;overflow-x:auto;padding:8px 4px 10px;margin:-2px -4px 4px;scrollbar-width:none}.storys::-webkit-scrollbar{display:none}
+.story{flex:none;width:64px;background:none;border:0;padding:0;color:var(--ink);font-size:11px;line-height:1.25;text-align:center;cursor:pointer}
+.story .kr{position:relative;width:60px;height:60px;margin:0 auto 6px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#c9a35b;box-shadow:inset 0 0 0 2px #c9a35b}
+.story.grau .kr{color:var(--mut);box-shadow:inset 0 0 0 1.5px var(--line)}
+.story .kr svg{width:24px;height:24px}
+.story .bd{position:absolute;top:-3px;right:-3px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#c9a35b;color:#111;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--bg)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 .wrap{max-width:1400px;margin:0 auto;padding:14px max(2vw,14px) 28px}
 .panel{background:var(--p);border:1px solid var(--line);border-radius:16px;padding:14px}
@@ -655,6 +661,7 @@ body.kiosk main{padding-bottom:20px}
 <section class="view" id="v-haus">
  <div class="dl" id="dLine">–</div>
  <h1 class="hi" id="hi">Guten Abend</h1>
+ <div class="storys" id="storys"></div>
  <div id="floorSeg"></div>
  <div class="stage" id="stage"><img src="render.jpg" alt="Hausansicht bei Nacht"><div class="noimg" id="noImg" hidden><div><b id="noImgT">Noch kein Bild</b><br>Tippe auf „Bearbeiten“ und dann auf „Neues Hausbild hochladen“. Danach kannst du Lampen hinzufügen.</div></div></div>
  <div class="srow"><span class="hint" id="hint">Tippen = an/aus · Wischen = dimmen · Lang drücken = mehr</span><button class="tbtn" id="tDeko" aria-pressed="false">Bearbeiten</button></div>
@@ -1274,8 +1281,19 @@ function gauges(){
  const a=D.alarm;$('#alWrap').classList.toggle('armed',a);$('#alBtn').textContent=a?'SCHARF':'AUS';$('#alState').textContent=a?'scharf':'aus';
  $('#alSub').textContent=D.cam.motion?'Bewegung erkannt!':'Kamera online';
  ['#camAl','#fsAl'].forEach(s=>{const e=$(s);if(e){e.textContent=a?'Alarm aus':'Alarm an';e.classList.toggle('pri',a)}});
+ storyRender();
  $('#mLights').textContent=L.filter(l=>l.on).length;$('#mPow').textContent=kw(power())+' kW';
  if(!$('#v-kamera').hidden||!$('#camfs').hidden)camRender()}
+function storyRender(){const el=$('#storys');if(!el)return;const sv=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+ const on=L.filter(l=>l.on).length,a=D.alarm,mo=D.cam&&D.cam.motion;
+ const k=(t,ico,gold,bd,attr)=>`<button class="story${gold?'':' grau'}" ${attr}><span class="kr">${sv(ico)}${bd?`<span class="bd">${bd}</span>`:''}</span>${t}</button>`;
+ const h=[k(mo?'Bewegung!':'Kamera','<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>',mo,mo?'!':'','data-cam="fs"'),
+  k(a?'Alarm scharf':'Alarm','<path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0"/>',a,'','data-nav="kamera"'),
+  k('Lichter an','<path d="M9 21h6M12 3a6 6 0 0 0-3.5 10.9V17h7v-3.1A6 6 0 0 0 12 3z"/>',on>0,on||'','data-nav="raeume"'),
+  k('Heizung','<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>',0,'','data-nav="heizung"'),
+  k('Szenen','<path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2l.9-5.5-4-3.9 5.5-.8z"/>',0,'','data-nav="szenen"'),
+  k('Geräte','<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',0,'','data-nav="mehr"')];
+ h.sort((x,y)=>(y.includes('story grau')?0:1)-(x.includes('story grau')?0:1));const html=h.join('');if(el.__h!==html){el.innerHTML=html;el.__h=html}}
 new MutationObserver(gauges).observe($('#legacy'),{subtree:true,childList:true,characterData:true});
 
 // ---- Kamera ----

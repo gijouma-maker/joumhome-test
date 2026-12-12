@@ -572,6 +572,16 @@ async function api(req, res, url) {
         const z = (await ha("/states")).filter(x => arten.test(x.entity_id) && !/^(sensor|binary_sensor)\.(sun|date|time|uptime|.*_last_|.*backup)/.test(x.entity_id));
         return json(res, 200, { verbunden: true, geraete: z.map(x => ({ id: x.entity_id, name: x.attributes.friendly_name || x.entity_id, zustand: x.state, art: x.entity_id.split(".")[0], hell: x.attributes.brightness != null ? Math.round(x.attributes.brightness / 2.55) : null, temp: x.attributes.current_temperature ?? null, soll: x.attributes.temperature ?? null, einheit: x.attributes.unit_of_measurement || "", bild: x.attributes.entity_picture || "" })) });
       }
+      if (p[1] === "bild") { // Kamerabild aus Home Assistant (Snapshot) – Token bleibt auf dem Server
+        const id = String(new URL(req.url, "http://x").searchParams.get("id") || "");
+        if (!/^camera\.[a-z0-9_]+$/.test(id)) return json(res, 400, { fehler: "Ungültige Kamera" });
+        await ha("/config"); // findet die funktionierende Adresse
+        const r = await fetch(url + "/api/camera_proxy/" + id, { headers: { Authorization: "Bearer " + tok }, signal: AbortSignal.timeout(10000) });
+        if (!r.ok) return json(res, 502, { fehler: "Kamera antwortet nicht (" + r.status + ") – schläft sie (Akku)?" });
+        const b = Buffer.from(await r.arrayBuffer());
+        res.writeHead(200, { "Content-Type": r.headers.get("content-type") || "image/jpeg", "Cache-Control": "no-store", "Content-Length": b.length });
+        return res.end(b);
+      }
       if (p[1] === "schalten" && req.method === "POST") {
         const d = await bodyJson(req, 1e4), id = String(d.id || ""), art = id.split(".")[0];
         if (!/^[a-z_]+\.[a-z0-9_]+$/.test(id)) return json(res, 400, { fehler: "Ungültiges Gerät" });

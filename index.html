@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark light"><!-- verhindert, dass das Handy (z. B. Samsung-Dunkelmodus) die Farben umkehrt -->
 <meta name="wn-konto" content="profil">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>JoumHome</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png?v=3">
@@ -102,6 +102,8 @@ nav.tabs button[aria-current="page"]{color:var(--ink);background:var(--surface3)
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 @media(min-width:560px){.kpis{grid-template-columns:repeat(4,1fr)}}
+.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{min-width:0}.kpi .v{overflow-wrap:anywhere;font-size:clamp(17px,5.6vw,26px)}
+.btn.btn{white-space:normal;text-align:center;line-height:1.25;overflow-wrap:anywhere;max-width:100%}
 .kpi{background:var(--surface);border:1px solid var(--surface);border-radius:var(--r);padding:14px}
 .kpi .v{font-family:var(--font-display);font-size:26px;font-weight:400;font-variant-numeric:tabular-nums;line-height:1.15}
 .kpi .l{color:var(--muted);font-size:12px;letter-spacing:.03em}

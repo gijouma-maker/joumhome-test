@@ -1073,6 +1073,12 @@ const server = http.createServer(async (req, res) => {
       merk(200); res.writeHead(200, { ...h, "Content-Length": n }); return res.end(req.method === "HEAD" ? undefined : f.b); }
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     if (/\/(wn-server|server-modus)\.js$/.test(url.pathname)) return datei(res, path.join(HIER, "client.js"), { "Cache-Control": "no-cache" });
+    /* App-Manifest: Der Samsung Browser kann die App mit „Teilen-Ziel“ (share_target) nicht installieren („Herunterladen fehlgeschlagen“, 13.12.)
+       → für Samsung ohne share_target ausliefern; Chrome bekommt es weiter (Teilen aus Adobe/WhatsApp an die App). */
+    if (req.method === "GET" && url.pathname.endsWith("/manifest.webmanifest")) { try {
+      const f = path.resolve(WEB, decodeURIComponent(url.pathname).replace(/^\/+/, "")); if (f.startsWith(WEB + path.sep) && fs.existsSync(f)) {
+        const m = JSON.parse(fs.readFileSync(f, "utf8")); if (/SamsungBrowser/i.test(String(req.headers["user-agent"] || ""))) delete m.share_target;
+        res.writeHead(200, { "Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "no-cache" }); return res.end(JSON.stringify(m)); } } catch (e) {} }
     if (url.pathname === "/sw.js") return datei(res, path.join(HIER, "sw.js"), { "Cache-Control": "no-cache" });
     if (req.method === "POST" && /\/teilen\/?$/.test(url.pathname)) { req.resume(); res.writeHead(303, { Location: url.pathname.replace(/teilen\/?$/, "") + "?geteilt=x" }); return res.end(); } // „Teilen“ ohne Service Worker: App öffnen, sie bittet um nochmal teilen
     if (J4D && (url.pathname === "/j4d" || url.pathname.startsWith("/j4d/"))) { // Joum 4D Build

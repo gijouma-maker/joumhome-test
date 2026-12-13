@@ -181,7 +181,7 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     // Updates automatisch übernehmen: hat der Server eine neue Version, lädt die App von selbst neu (nicht mitten im Tippen)
     (function () {
       var stand = ich.stand; if (!stand) return;
-      function tippt() { var a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "button") || !!document.querySelector("#bd.open, .sheet.open, dialog[open], [data-jh-halt]") || !!(window.__jhExtern && Date.now() - window.__jhExtern < 10 * 60000); }
+      function tippt() { var a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "button") || !!document.querySelector("#bd.open, .sheet.open, dialog[open], [data-jh-halt]") || !!(window.__jhExtern && Date.now() - window.__jhExtern < 10 * 60000) || !!document.getElementById("deSt") || !!document.getElementById("drSt") || !!document.getElementById("fpSt"); }
       async function pruef(sofort) {
         try { var j = await api("ich"); if (!j || !j.stand || j.stand === stand) return;
           var vh = function (x) { return String(x).split("-")[0]; }; if (vh(j.stand) !== "x" && vh(j.stand) === vh(stand)) { stand = j.stand; return; } // nur Neustart, kein neuer Code → nicht neu laden
@@ -191,8 +191,16 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
           document.body.appendChild(h); setTimeout(function () { location.reload(); }, 900);
         } catch (e) {}
       }
-      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") pruef(false); });
-      setInterval(function () { if (document.visibilityState === "visible") pruef(false); }, 3 * 60000);
+      /* Zurück aus einer anderen App (Galerie, Dateien, Kamera, WhatsApp …): NICHT sofort neu laden – sonst sind gerade gewählte
+         Fotos/PDFs weg und es wirkt wie ein Absturz (13.12.). Erst prüfen, wenn 45 Sek. lang nichts angetippt wurde. */
+      var zuletzt = Date.now(); ["pointerdown", "keydown", "touchstart"].forEach(function (ev) { document.addEventListener(ev, function () { zuletzt = Date.now(); }, true); });
+      try { var oc = HTMLInputElement.prototype.click; HTMLInputElement.prototype.click = function () { if (this.type === "file") window.__jhExtern = Date.now(); return oc.apply(this, arguments); }; } catch (e) {}
+      try { if (navigator.share) { var os = navigator.share.bind(navigator); navigator.share = function (d) { window.__jhExtern = Date.now(); return os(d); }; } } catch (e) {}
+      document.addEventListener("change", function (e) { if (e.target && e.target.type === "file") window.__jhExtern = Date.now(); }, true);
+      var warte = null;
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState !== "visible") return; zuletzt = Date.now(); clearTimeout(warte);
+        warte = setTimeout(function ruhig() { if (Date.now() - zuletzt < 45000) { warte = setTimeout(ruhig, 15000); return; } pruef(false); }, 45000); });
+      setInterval(function () { if (document.visibilityState === "visible" && Date.now() - zuletzt > 45000) pruef(false); }, 3 * 60000);
     })();
     if (ich && ich.pwNeu && location.pathname.indexOf("/zugaenge") !== 0) { location.href = "/zugaenge?neu=1"; return; } // Start-Passwort → erst eigenes wählen
     if (ich && ich.rolle === "master") { // Master ohne gewählten Vermieter: direkt ins eigene Vermieter-Profil (Startprofil), sonst Übersicht

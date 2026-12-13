@@ -38,11 +38,11 @@
       const pdf=f.type==="application/pdf"||/\.pdf$/i.test(f.name||"");
       if(pdf){ const R=await pdfRichten(f,ocr,(i,m)=>{ if(box) box.textContent=`Datei ${n}/${files.length} · Seite ${i}/${m} …`; }); if(!R.pages.length){ toast("PDF nicht lesbar: "+(f.name||"")); continue; }
         const e=erkenne(R.text,f.name);
-        G.push({pdf:R.file,pages:R.pages,text:R.text,art:e.art,sicher:e.sicher,haus:hausVon(R.text),name:(R.geaendert?"gerichtet · ":"")+(f.name||"Dokument.pdf")}); continue; }
+        G.push({pdf:R.file,pages:R.pages,text:R.text,art:e.art,sicher:e.sicher,haus:hausVon(R.text),gerichtet:R.geaendert,name:(R.geaendert?"gerichtet · ":"")+(f.name||"Dokument.pdf")}); continue; }
       const r=await seiteRichten(f,ocr); const e=erkenne(r.text,f.name), haus=hausVon(r.text), last=G[G.length-1];
       /* mehrere Fotos derselben Art nacheinander = Seiten EINES Dokuments (außer Belege – jeder Bon für sich) */
-      if(last&&!last.pdf&&e.art&&e.art!=="beleg"&&(last.art===e.art||(!e.sicher&&last.art!=="beleg"))&&(!haus||!last.haus||haus===last.haus)){ last.pages.push(r.blob); last.text+="\n"+r.text; if(!last.haus) last.haus=haus; continue; }
-      G.push({pages:[r.blob],text:r.text,art:e.art,sicher:e.sicher,haus,name:f.name||"Foto.jpg"}); }
+      if(last&&!last.pdf&&e.art&&e.art!=="beleg"&&(last.art===e.art||(!e.sicher&&last.art!=="beleg"))&&(!haus||!last.haus||haus===last.haus)){ last.pages.push(r.blob); last.text+="\n"+r.text; if(!last.haus) last.haus=haus; if(r.zugeschnitten||r.gedreht) last.gerichtet=true; continue; }
+      G.push({pages:[r.blob],text:r.text,art:e.art,sicher:e.sicher,haus,name:f.name||"Foto.jpg",gerichtet:!!(r.zugeschnitten||r.gedreht)}); }
     return G; }
   async function speichern(g){ const oid=g.haus||"";
     if(g.art==="beleg"){ const files=g.pdf?[g.pdf]:g.pages.map((b,i)=>new File([b],`beleg_${Date.now()}_${i}.jpg`,{type:"image/jpeg"})); return window.__jhBelegeHinzu?window.__jhBelegeHinzu(files,oid):0; }
@@ -51,7 +51,7 @@
     const kat=g.art.startsWith("dok:")?g.art.slice(4):"Sonstiges";
     if(!oid){ toast("Bitte ein Haus wählen für: "+kat); return 0; }
     const blob=g.pdf||await imagesToPdf(g.pages), up=await st.assets.upload(blob), dat=datumVon(g.text);
-    await st.db.collection("dokumente").doc(newId("dok")).set({objektId:oid,wohnungId:"",kat,titel:`${kat}${dat?" "+fmtDate(dat):""}`,datum:dat,gueltigBis:"",asset:up.id,mime:"application/pdf",erstellt:new Date().toISOString(),auto:true});
+    await st.db.collection("dokumente").doc(newId("dok")).set({objektId:oid,wohnungId:"",kat,titel:`${kat}${dat?" "+fmtDate(dat):""}`,datum:dat,gueltigBis:"",asset:up.id,mime:"application/pdf",erstellt:new Date().toISOString(),auto:true,gerichtet:new Date().toISOString(),gerichtetBeimHochladen:!!g.gerichtet});
     return 1; }
   function fenster(G,vorHaus){ if(!G.length){ closeSheet(); return; }
     const H=objs(); G.forEach(g=>{ if(!g.haus&&(vorHaus||H.length===1)) g.haus=vorHaus||H[0].id; });

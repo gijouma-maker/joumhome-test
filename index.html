@@ -4423,7 +4423,7 @@ const ACT={
   toggleBig:()=>{ st.big=!st.big; try{ localStorage.setItem("hv_big",st.big?"1":"0"); }catch(e){} applyTheme(); openFuncs(); },
   toggleAuto:()=>{ st.themeAuto=!st.themeAuto; try{ localStorage.setItem("hv_tauto",st.themeAuto?"1":"0"); }catch(e){} applyTheme(); openFuncs(); },
   fnHints:()=>{ setHints(!hintsOn); openFuncs(); },
-  fnVoice:()=>{ closeSheet(); if(st.tts) return $("#ttsBtn").click(); ttsHilfe(); }
+  fnVoice:()=>{ closeSheet(); setTimeout(()=>{ if(st.tts) openVoice(); else ttsHilfe(); },80); }
 };
 /* ---------- Aufträge: Handwerker & Anwalt ---------- */
 const GEWERKE=["Sanitär","Heizung","Elektro","Maler/Tapezierer","Schreiner/Tischler","Fenster/Türen","Schlüsseldienst","Dachdecker","Fliesenleger","Bodenleger","Garten/Landschaft","Hausmeister/Allround","Reinigung","Schornsteinfeger","Schädlingsbekämpfung","Sonstiges"];

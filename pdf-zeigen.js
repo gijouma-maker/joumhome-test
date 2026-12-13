@@ -1,0 +1,38 @@
+/* PDF ansehen + senden (13.12.2026, Giyan): Jedes PDF für Bank, Steuerberater/Finanzamt usw. erst in der App ansehen,
+   dann „Senden“ (öffnet das Teilen-Menü: WhatsApp, E-Mail …), „Speichern“ oder „Groß öffnen“. Gleiche Datei in JoumHome und WN (team/). */
+(function(){
+  var PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+  function ladePdfJs(){ if(window.pdfjsLib) return Promise.resolve(true);
+    return new Promise(function(res){ var s=document.createElement("script"); s.src=PDFJS+"pdf.min.js"; s.onload=function(){ try{ window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+"pdf.worker.min.js"; }catch(e){} res(true); }; s.onerror=function(){ res(false); }; document.head.appendChild(s); setTimeout(function(){ res(!!window.pdfjsLib); },8000); }); }
+  function ex(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function meldung(t){ try{ toast(t); }catch(e){} }
+  async function speichern(f){
+    try{ if(typeof saveFile==="function"&&typeof st!=="undefined"&&st.dl){ await saveFile(f.name,f); return; } }catch(e){}
+    try{ if(typeof st!=="undefined"&&st.dl){ await st.dl.save({filename:f.name,data:f}); return; } }catch(e){ if(e&&e.code==="declined") return; }
+    var a=document.createElement("a"); a.href=URL.createObjectURL(f); a.download=f.name; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); },500); }
+  async function vorschau(blob,box){
+    if(!await ladePdfJs()){ box.innerHTML='<div class="small">Vorschau nicht möglich – „Groß öffnen“ zeigt das PDF.</div>'; return; }
+    try{ var doc=await window.pdfjsLib.getDocument({data:await blob.arrayBuffer()}).promise, n=Math.min(doc.numPages,6); box.innerHTML="";
+      for(var i=1;i<=n;i++){ var pg=await doc.getPage(i), vp0=pg.getViewport({scale:1}), sc=Math.min(2,(box.clientWidth||340)*2/vp0.width), vp=pg.getViewport({scale:sc});
+        var c=document.createElement("canvas"); c.width=vp.width; c.height=vp.height; c.style.cssText="width:100%;height:auto;display:block;background:#fff;border-radius:6px;margin:0 0 8px;box-shadow:0 0 0 1px rgba(127,127,127,.25)";
+        box.appendChild(c); await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise; }
+      if(doc.numPages>n){ var m=document.createElement("div"); m.className="small"; m.textContent="… und "+(doc.numPages-n)+" weitere Seite(n) – „Groß öffnen“"; box.appendChild(m); }
+    }catch(e){ box.innerHTML='<div class="small">Vorschau nicht möglich – „Groß öffnen“ zeigt das PDF.</div>'; } }
+  window.pdfZeigen=function(blob,name,opt){ opt=opt||{}; name=String(name||"Dokument.pdf"); if(!/\.pdf$/i.test(name)) name+=".pdf";
+    var f=new File([blob],name,{type:"application/pdf"}), titel=opt.titel||name.replace(/\.pdf$/i,"").replace(/_/g," ");
+    var data={files:[f],title:titel,text:opt.text||titel}, kannTeilen=!!(navigator.canShare&&navigator.canShare({files:[f]}));
+    openSheet('<div class="spread"><h2 style="margin:0">'+ex(titel)+'</h2></div>'
+      +'<div class="small" style="margin:4px 0 10px">'+ex(name)+'</div>'
+      +'<div style="display:grid;gap:8px;margin-bottom:12px">'
+      +'<button class="btn pri" id="pzSend" style="width:100%">Senden – WhatsApp, E-Mail …</button>'
+      +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" id="pzSave">Speichern</button><button class="btn" id="pzOpen">Groß öffnen</button></div></div>'
+      +'<div id="pzBox" style="max-height:60vh;overflow:auto"><div class="small">Vorschau wird geladen …</div></div>');
+    var url=URL.createObjectURL(f);
+    document.getElementById("pzSend").onclick=async function(){
+      if(kannTeilen){ try{ await navigator.share(data); if(opt.gesendet) opt.gesendet(); return; }catch(e){ if(e&&e.name==="AbortError") return; } }
+      await speichern(f); var m=opt.mail||""; window.open("mailto:"+encodeURIComponent(m)+"?subject="+encodeURIComponent(titel)+"&body="+encodeURIComponent((opt.text||"")+"\n\n(Anhang: "+name+")"),"_blank");
+      meldung("PDF gespeichert – bitte an die E-Mail bzw. WhatsApp anhängen"); };
+    document.getElementById("pzSave").onclick=function(){ speichern(f).then(function(){ meldung("PDF gespeichert"); }); };
+    document.getElementById("pzOpen").onclick=function(){ window.open(url,"_blank"); };
+    vorschau(f,document.getElementById("pzBox")); };
+})();

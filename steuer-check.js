@@ -53,6 +53,6 @@
       +'<h3 style="margin-top:12px">Bitte prüfen</h3><div class="list">'+(P.length?P.map(row).join(""):'<div class="small">Nichts Unklares – alles eingeordnet.</div>')+'</div>'
       +'<details style="margin-top:10px"><summary>Sicher absetzbar ('+C.R.filter(function(r){ return r.k==="ja"; }).length+')</summary><div class="list">'+C.R.filter(function(r){ return r.k==="ja"; }).map(row).join("")+'</div></details>');
     var b=document.getElementById("scPdf"); if(b) b.onclick=async function(){ var blob=steuerCheckPdf(C.y), f=new File([blob],"Steuerberater_bitte_pruefen_"+C.y+".pdf",{type:"application/pdf"});
-      var data={files:[f],title:"Steuer "+C.y+": bitte prüfen"}; if(navigator.canShare&&navigator.canShare(data)){ try{ await navigator.share(data); return; }catch(e){ if(e&&e.name==="AbortError") return; } }
+      if(window.pdfZeigen){ pdfZeigen(blob,f.name,{titel:"Steuer "+C.y+": bitte prüfen",text:"Guten Tag,\n\nanbei die Punkte zur Steuer "+C.y+", die Sie bitte prüfen.\n\nMit freundlichen Grüßen\n"+((st.cfg||{}).name||""),mail:(st.cfg||{}).stbEmail||""}); return; } var data={files:[f],title:"Steuer "+C.y+": bitte prüfen"}; if(navigator.canShare&&navigator.canShare(data)){ try{ await navigator.share(data); return; }catch(e){ if(e&&e.name==="AbortError") return; } }
       if(typeof saveFile==="function") await saveFile(f.name,f); else { var a=document.createElement("a"); a.href=URL.createObjectURL(f); a.download=f.name; a.click(); } toast("PDF gespeichert"); }; };
 })();

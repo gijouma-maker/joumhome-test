@@ -1,0 +1,61 @@
+/* Für die Bank (13.12.2026, Giyan – Vorschlag 1+2): Fenster „Bank-Auskunft“ (Haus, Zeitraum) → PDF mit Mieten, Kosten,
+   Kreditrate, Überschuss, Restschuld, Belegung – ohne Mieternamen. Danach ansehen + senden (pdf-zeigen.js). */
+(function(){
+  const BA={haus:"",zeit:"12"};
+  const objs=()=>list("objekte").filter(o=>!o.verkauft);
+  function zeitraum(oids){ const bis=curYm();
+    if(BA.zeit==="jahr"){ const y=String(st.year||bis.slice(0,4)); return {von:y+"-01",bis:y<bis.slice(0,4)?y+"-12":bis,txt:"Jahr "+y}; }
+    if(BA.zeit==="kauf"){ const s=cfStart(oids)||ymAdd(bis,-11); return {von:s,bis,txt:"seit "+fmtYm(s)}; }
+    return {von:ymAdd(bis,-11),bis,txt:"letzte 12 Monate"}; }
+  function zeichne(){ const os=objs(), oids=BA.haus?[BA.haus]:os.map(o=>o.id), Z=zeitraum(oids);
+    const chip=(k,v,t)=>`<button class="btn sm ${BA[k]===v?"pri":"ghost"}" data-act="bankSet" data-k="${k}" data-v="${esc(v)}" style="margin:0 6px 6px 0">${esc(t)}</button>`;
+    const R=cfIst(oids,Z.von,Z.bis), n=R.M.length||1;
+    openSheet(`<h2>Für die Bank</h2><div class="small" style="margin-bottom:10px">Übersicht, wie viel reinkommt – als PDF zum Senden. Ohne Mieternamen.</div>
+      <div class="small">Welches Haus?</div><div>${os.length>1?chip("haus","","Alle Häuser"):""}${os.map(o=>chip("haus",o.id,o.name||o.id)).join("")}</div>
+      <div class="small" style="margin-top:6px">Zeitraum</div><div>${chip("zeit","12","12 Monate")}${chip("zeit","jahr","Jahr "+(st.year||""))}${chip("zeit","kauf","Seit Kauf")}</div>
+      <div class="card" style="margin:10px 0"><div class="spread"><span>Überschuss ${esc(Z.txt)}</span><b class="${R.S.erg<0?"neg":""}">${esc(eur(R.S.erg))}</b></div>
+        <div class="small">Ø pro Monat ${esc(eur(R.S.erg/n))} · Mieten ${esc(eur(R.S.ein))} · Kreditrate ${esc(eur(R.S.bank))}</div></div>
+      <div class="small" style="margin-bottom:10px">Im PDF: Mieten (Soll/Ist), laufende Kosten, Instandhaltung, Kreditrate mit Zinsanteil, Überschuss je Monat, Restschuld, Wohnungen und Belegung.</div>
+      <button class="btn pri" data-act="bankPdf" style="width:100%">PDF ansehen &amp; senden</button>`); }
+  function pdf(){ const os=objs(), oids=BA.haus?[BA.haus]:os.map(o=>o.id), Z=zeitraum(oids), c=st.cfg||{};
+    const {jsPDF}=window.jspdf, d=new jsPDF({unit:"mm",format:"a4"}); jhLogo(d,172,10,16,18.3);
+    const W=210,M=20,E=v=>eur(v).replace("−","-"); let y=38;
+    const need=h=>{ if(y+h>275){ d.addPage(); y=20; } };
+    const H=t=>{ need(14); y+=3; d.setFont("helvetica","bold"); d.setFontSize(11.5); d.text(t,M,y); y+=2; d.setDrawColor(150); d.line(M,y,W-M,y); y+=6; };
+    const row=(cols,b)=>{ need(6); d.setFont("helvetica",b?"bold":"normal"); d.setFontSize(9); cols.forEach(([x,t,r])=>d.text(String(t??""),x,y,r?{align:"right"}:{})); y+=5; };
+    d.setFont("helvetica","bold"); d.setFontSize(15); d.text("Einnahmen- und Objektübersicht für die Bank",M,y); y+=6;
+    d.setFont("helvetica","normal"); d.setFontSize(9.5); d.setTextColor(80);
+    d.text(`${BA.haus?objName(BA.haus):"Alle Objekte"} · Zeitraum ${fmtYm(Z.von)} – ${fmtYm(Z.bis)} · Stand ${fmtDate(today())}`,M,y); y+=4.5;
+    if(c.name) d.text("Eigentümer: "+c.name,M,y), y+=4.5; d.setTextColor(0);
+    const R=cfIst(oids,Z.von,Z.bis), S=R.S, n=R.M.length||1, rest=oids.reduce((a,o)=>{ const r=window.kreditRest?kreditRest(o,Z.bis):null; return r==null?a:(a||0)+r; },null);
+    const nk=S.ein-S.lfd-S.aus, dscr=S.bank>0?nk/S.bank:null;
+    H("Zusammenfassung");
+    row([[M,""],[W-M-40,"Ø pro Monat",1],[W-M,"Summe Zeitraum",1]],true);
+    [["Mieteinnahmen",S.ein],["  davon gebucht (Kontoeingang)",S.gebucht],["  davon laut Mietvertrag (noch nicht gebucht)",S.erw],["Laufende Kosten (Grundsteuer, Versicherung, Versorger …)",-S.lfd],["Instandhaltung / Ausgaben",-S.aus],["Ergebnis vor Kapitaldienst",nk],["Kapitaldienst Bank (Zins + Tilgung)",-S.bank],["  davon Zinsen",-(S.zins||0)],["Überschuss (Cashflow)",S.erg]]
+      .filter(([t,v])=>!(t.includes("laut Mietvertrag")&&!v)&&!(t.includes("davon Zinsen")&&!v))
+      .forEach(([t,v])=>row([[M,t],[W-M-40,E(v/n),1],[W-M,E(v),1]],/^(Überschuss|Ergebnis)/.test(t)));
+    y+=2; if(dscr!=null) row([[M,"Kapitaldienstdeckung (Ergebnis vor Kapitaldienst ÷ Kreditrate)"],[W-M,dscr.toFixed(2).replace(".",",")+"-fach",1]]);
+    if(rest!=null) row([[M,`Restschuld Darlehen (Stand ${fmtYm(Z.bis)})`],[W-M,E(rest),1]]);
+    oids.forEach(oid=>{ const o=st.data.objekte[oid]; if(!o) return; const ws=list("wohnungen").filter(w=>w.objektId===oid);
+      H(`Objekt: ${o.name||oid}${o.adresse?" · "+o.adresse:""}`);
+      const verm=ws.filter(w=>mieterOf(w.id)); let soll=0;
+      row([[M,"Wohnung"],[M+70,"Status"],[W-M-30,"Kaltmiete",1],[W-M,"Warmmiete",1]],true);
+      ws.forEach(w=>{ const m=mieterOf(w.id), k=Number(w.kalt)||Number(m?.kalt)||0, nkv=Number(w.nk)||Number(m?.nk)||0; if(m) soll+=k+nkv;
+        row([[M,(w.lage||w.id).slice(0,40)],[M+70,m?`vermietet${m.beginn?" seit "+fmtDate(m.beginn):""}`:"frei"],[W-M-30,m?E(k):"–",1],[W-M,m?E(k+nkv):"–",1]]); });
+      row([[M,`${verm.length} von ${ws.length} Wohnungen vermietet · Soll-Miete pro Monat`],[W-M,E(soll),1]],true);
+      const r=window.kreditRest?kreditRest(oid,Z.bis):null; const kr=list("fixkosten").filter(f=>f.objektId===oid&&f.kategorie==="Kreditrate Bank"&&(!f.bis||f.bis>=Z.bis+"-01"));
+      kr.forEach(f=>row([[M,`Darlehen ${f.anbieter||""}${f.zinssatz?` · ${String(f.zinssatz).replace(".",",")} %`:""}${f.zinsbindung?` · Zinsbindung bis ${fmtDate(f.zinsbindung)}`:""}`.slice(0,90)],[W-M,E(fixMonat(f))+"/Monat",1]]));
+      if(r!=null) row([[M,"Restschuld"],[W-M,E(r),1]]); });
+    H("Monate");
+    row([[M,"Monat"],[M+70,"Mieten",1],[M+100,"Kosten",1],[M+130,"Bank",1],[W-M,"Überschuss",1]],true);
+    R.M.forEach(m=>row([[M,fmtYm(m.ym)+(m.erw?" *":"")],[M+70,E(m.ein),1],[M+100,E(m.lfd+m.aus),1],[M+130,E(m.bank),1],[W-M,E(m.erg),1]]));
+    y+=3; need(14); d.setFont("helvetica","normal"); d.setFontSize(7.5); d.setTextColor(100);
+    d.text(d.splitTextToSize("Mieten = gebuchte Zahlungseingänge; * = Monat enthält Miete laut Mietvertrag, die noch nicht als bezahlt gebucht ist. Kosten = laufende Kosten und Instandhaltung ohne Kosten, die Mieter erstatten. Aus Datenschutzgründen ohne Namen der Mieter. Erstellt mit JoumHome.",W-2*M),M,y); d.setTextColor(0);
+    return {blob:d.output("blob"),name:`Bank-Uebersicht_${(BA.haus?objName(BA.haus):"alle_Objekte").replace(/[^\wäöüÄÖÜß]+/g,"_")}_${today()}.pdf`,titel:`Einnahmenübersicht ${BA.haus?objName(BA.haus):"alle Objekte"} (${Z.txt})`}; }
+  ACT.bankOpen=d=>{ if(d&&d.o) BA.haus=d.o; const os=objs(); if(!os.length){ toast("Noch keine Häuser angelegt"); return; } if(BA.haus&&!st.data.objekte[BA.haus]) BA.haus=""; if(os.length===1) BA.haus=os[0].id; zeichne(); };
+  ACT.bankSet=d=>{ BA[d.k]=d.v; zeichne(); };
+  ACT.bankPdf=()=>{ try{ const p=pdf(); const c=st.cfg||{};
+      pdfZeigen(p.blob,p.name,{titel:p.titel,text:`Guten Tag,\n\nanbei die Übersicht über Mieteinnahmen, Kosten und Kreditraten (${p.titel}).\n\nMit freundlichen Grüßen\n${c.name||""}${c.telefon?"\n"+c.telefon:""}`}); }
+    catch(e){ console.error(e); toast("PDF konnte nicht erstellt werden"); } };
+  window.__bankPdfTest=()=>pdf();
+})();

@@ -54,6 +54,7 @@ nav.tabs button{background:none;border:0;padding:7px 2px 6px;display:flex;flex-d
 nav.tabs button svg{width:21px;height:21px}
 .cfist2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.cfblock{border:1px solid var(--line);border-radius:14px;padding:10px}.cfblock .cfv{font-size:22px;margin:2px 0 6px}
 .cfz{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:3px 0}.cfz small{display:block;color:var(--muted);font-size:10.5px}.cfz b{font-weight:500;white-space:nowrap}.cfz b.neg,.cfv.neg{color:#e05a4f}
+.cfhaeuser{display:flex;flex-direction:column;gap:6px;margin-top:10px}.cfhaus{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer;margin-top:8px}.cfhaeuser .cfhaus{margin-top:0}.cfhaus span:first-child{flex:1;font-weight:600}.cfhaus b{font-weight:600;white-space:nowrap}.cfhaus b.neg{color:#e05a4f}.cfhaus .chev{color:var(--muted)}
 .cfbalk{display:flex;align-items:flex-end;gap:4px;height:76px;margin-top:6px}.cfbalk div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px}.cfbalk i{display:block;width:100%;max-width:18px;border-radius:4px;background:#c9a35b}.cfbalk i.neg{background:#e05a4f}.cfbalk small{font-size:9.5px;color:var(--muted)}
 .cfblock{min-width:0}@media(max-width:480px){.cfist2{grid-template-columns:1fr}}
 nav.tabs button.navplus{padding:2px 0}nav.tabs button.navplus i{width:48px;height:48px;border-radius:50%;background:#c9a35b;color:#111;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(201,163,91,.35)}nav.tabs button.navplus svg{width:24px;height:24px}
@@ -348,6 +349,8 @@ input[type=range]{accent-color:var(--hi);width:100%}
 .o-s{display:flex;justify-content:flex-end}
 .sc-mini{width:50px;height:50px;border-radius:50%;border:2px solid var(--line);background:transparent;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;font:inherit;line-height:1}
 .sc-mini b{font-size:16px}.sc-mini small{font-size:10px;color:var(--muted)}
+.lnk-haus{background:none;border:0;padding:0;color:var(--hi);font:inherit;cursor:pointer;text-align:left}
+.cf-zahl{min-width:64px;height:50px;padding:0 8px;border-radius:25px;border:2px solid var(--hi);color:var(--hi);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;flex:none}.cf-zahl b{font-size:15px;white-space:nowrap}.cf-zahl small{font-size:9.5px;color:var(--muted)}.cf-zahl.neg{border-color:#e05a4f;color:#e05a4f}
 .sc-mini.low{background:var(--hi);color:var(--hi-ink);border-color:var(--hi)}.sc-mini.low small{color:var(--hi-muted)}
 .ofun{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .ofun button{display:flex;flex-direction:column;align-items:center;gap:5px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:9px 4px;color:var(--ink);font:inherit;font-size:11px;cursor:pointer;text-align:center;line-height:1.2}
@@ -2154,6 +2157,7 @@ function cfIstCard(oids,titel){
   <div class="cfist2">${block(M,`Diesen Monat (${fmtYm(ym)})`)}${block(J.S,`Jahr ${y} bis jetzt`)}</div>
   <div class="cfbalk" aria-label="Monate ${y}">${J.M.map(r=>`<div title="${esc(fmtYm(r.ym))}: ${esc(vz(r.erg))}"><i class="${r.erg<0?"neg":""}" style="height:${Math.max(3,Math.round(Math.abs(r.erg)/mx*56))}px"></i><small>${esc(r.ym.slice(5))}</small></div>`).join("")}</div>
   ${G?`<div class="cfz" style="margin-top:8px"><span><b>Seit Beginn (${esc(fmtYm(st0))})</b></span><b class="${G.erg<0?"neg":""}">${esc(vz(G.erg))}</b></div>`:""}
+  ${oids.length>1?`<div class="cfhaeuser">${oids.map(o=>{ const x=cfIstMonat(o,ym); return `<button class="cfhaus" data-act="finHaus" data-o="${esc(o)}"><span>${esc(st.data.objekte[o]?.name||o)}</span><b class="${x.erg<0?"neg":""}">${esc(vz(x.erg))}</b><span class="chev">›</span></button>`; }).join("")}</div>`:`<button class="cfhaus" data-act="openObjekt" data-id="${esc(oids[0])}"><span>Zum Haus: ${esc(st.data.objekte[oids[0]]?.name||oids[0])}</span><span class="chev">›</span></button>`}
   <div class="row" style="margin-top:8px">${oids.length===1?`<button class="btn pri" data-act="fixNew" data-o="${esc(oids[0])}">+ Kreditrate / Kosten eintragen</button><button class="btn" data-act="fixScan" data-o="${esc(oids[0])}">Rechnung fotografieren</button>`:`<button class="btn pri" data-act="finSub" data-v="haus">Kreditrate & Kosten je Haus eintragen ›</button>`}</div>
   <p class="small">Mieten (gebuchte Eingänge – wo für einen Monat noch nichts gebucht ist, die Miete laut Vertrag) minus Kreditrate, laufende Kosten und alle Ausgaben/Umbauten (ohne Kosten, die der Mieter erstattet). Ein Monat mit großem Umbau kann im Minus sein – entscheidend ist das Jahr. Eingetragene Kosten änderst du unten in der Karte „Cashflow“ durch Antippen.</p></section>`;
 }
@@ -3037,7 +3041,7 @@ const HINT={
  fixScan:["Kosten hochladen","Kreditrate, Stadtwerke, Wasser, Müll, Reinigung usw. per Foto oder Datei hochladen – Claude liest Betrag und Zeitraum aus und rechnet den Cashflow."],
  fixNew:["Manuell","Laufende Kosten ohne Dokument eintragen."],
  fixOpen:["Laufende Kosten","Kosten ansehen, ändern oder löschen."],
- objToggle:["Objekt","Antippen zeigt Etagen, Mieter, Bewertung, Zähler und alle Funktionen dieses Hauses."],
+ objToggle:["Objekt","Antippen öffnet das Haus: Etagen, Mieter, Bewertung, Cashflow und alle Funktionen."],
  openObjekt:["Objekt","Haus öffnen: Wohnungen, Mieter, Verträge, Tickets, Fotos und Protokolle."],
  wa:["WhatsApp","Öffnet WhatsApp mit fertigem Text – in der Sprache des Mieters."],
  share:["Teilen","Öffnet WhatsApp: wähle die Hausgruppe oder einzelne Nachbarn."],
@@ -3904,7 +3908,7 @@ function objUebersicht(o){
      ${zt?`<div class="o-z">${zt}</div>`:`<div class="o-z"><span class="small">Noch keine Zählerstände</span></div>`}</div>`; }).join("");
   const F=[["Kosten hochladen","fixScan","",IC.beleg],["Mieter anlegen","mieterNeu","",IC.vertrag],["Mieter & Verträge","osubGo","mieter",IC.vertrag],["Tickets","osubGo","tickets",IC.schaden],["Zählerstand","scanZaehler","",IC.zaehler],["Fotos & Videos","osubGo","medien",IC.brett],["Dokumente","osubGo","dokumente",IC.vertrag],["Protokolle","osubGo","protokolle",IC.vertrag],["Steuerberater","stb","",IC.beleg]];
   const cf=cashflow(o.id);
-  return `<div class="objx" data-act="noop"><button class="cfstrip" data-act="osubGo" data-id="${esc(o.id)}" data-v="uebersicht"><span class="sc-mini ${cf.score<50?"low":""}"><b>${cf.score}</b><small>CF</small></span><span style="flex:1;text-align:start"><b>Cashflow ${cf.plus>=0?"+":"−"}${esc(eur(Math.abs(cf.plus)))} / Monat</b><small>${esc(cf.lvl)} · Einnahmen ${esc(eur(cf.soll))} · Kosten ${esc(eur(cf.kosten))}</small></span><span class="chev">›</span></button>${ws.length?`<div class="ohead"><span>Etage</span><span>Mieter</span><span>Bewertung</span></div>${rows}`:`<div class="small">Noch keine Wohnungen. <button class="btn sm" data-act="new" data-col="wohnungen" data-pre-objekt-id="${esc(o.id)}">Wohnung anlegen</button></div>`}</div>`;
+  return `<div class="objx" data-act="noop"><button class="cfstrip" data-act="finHaus" data-o="${esc(o.id)}"><span class="cf-zahl ${cf.plus<0?"neg":""}"><b>${cf.plus>=0?"+":"−"}${esc(Math.round(Math.abs(cf.plus)).toLocaleString("de-DE"))}</b><small>€/Mon.</small></span><span style="flex:1;text-align:start"><b>Cashflow ${cf.plus>=0?"+":"−"}${esc(eur(Math.abs(cf.plus)))} / Monat</b><small>${esc(cf.lvl)} · Einnahmen ${esc(eur(cf.soll))} · Kosten ${esc(eur(cf.kosten))}</small></span><span class="chev">›</span></button>${ws.length?`<div class="ohead"><span>Etage</span><span>Mieter</span><span>Bewertung</span></div>${rows}`:`<div class="small">Noch keine Wohnungen. <button class="btn sm" data-act="new" data-col="wohnungen" data-pre-objekt-id="${esc(o.id)}">Wohnung anlegen</button></div>`}</div>`;
 }
 function wohnungItem(w){
   const ms=list("mieter").filter(m=>m.wohnungId===w.id&&m.aktiv!==false);
@@ -3951,7 +3955,7 @@ function vObjekt(oid){
     <div class="list">${ps.length?ps.map(p=>{const mg=(p.raeume||[]).filter(r=>r.zustand==="Mangel").length;return `<div class="item tap" data-act="protOpen" data-id="${esc(p.id)}" role="button" tabindex="0"><div class="head" style="align-items:center"><span class="tile ${p.art.startsWith("Übergabe")?"ok":"warn"}">${IC.vertrag}</span><div style="flex:1;min-width:0"><b>${esc(p.art)}</b><div class="meta">${esc(fmtDate(p.datum))} · ${esc(wohnLabel(p.wohnungId))} · ${esc(p.mieterName||"")}</div></div>${mg?`<span class="pill bad">${mg} Mängel</span>`:`<span class="pill ok">ohne Mängel</span>`}</div>
       <div class="row small"><span>${(p.fotos||[]).length} Fotos</span><span>${(p.zaehler||[]).filter(z=>z.stand!=null&&z.stand!=="").length} Zählerstände</span><span>${p.sigMieter&&p.sigVermieter?"unterschrieben":"Unterschrift fehlt"}</span></div></div>`;}).join(""):emptyBox("Noch keine Protokolle. Erstelle beim Einzug ein Übergabeprotokoll mit Zählerständen, Schlüsseln, Zustand der Räume, Fotos und Unterschriften.")}</div>`;
   } else {
-    body=`${finHausRow(oid)}<div class="spread"><h2>Wohnungen</h2><button class="btn pri" data-act="new" data-col="wohnungen" data-pre-objekt-id="${esc(oid)}">Wohnung anlegen</button></div>
+    body=`${objUebersicht(o)}<div class="spread"><h2>Wohnungen</h2><button class="btn pri" data-act="new" data-col="wohnungen" data-pre-objekt-id="${esc(oid)}">Wohnung anlegen</button></div>
     <div class="list">${ws.length?ws.map(wohnungItem).join(""):emptyBox("Noch keine Wohnungen.")}</div>`;
   }
   const verm=ws.filter(w=>mieterOf(w.id)).length, soll=ws.reduce((x,w)=>x+sollOf(w.id),0);
@@ -3975,7 +3979,7 @@ function vMieter(mid){
   const vs=list("verstoesse").filter(v=>v.wohnungId===m.wohnungId && (!m.beginn||v.datum>=m.beginn)).sort((a,b)=>b.datum.localeCompare(a.datum));
   const ss=list("schaeden").filter(s=>s.wohnungId===m.wohnungId).sort((a,b)=>b.datum.localeCompare(a.datum));
   return `<button class="back" data-act="backMieter">‹ Zurück</button>
-  <div class="card"><div class="spread"><div><h2>${esc(m.name)}</h2>${m.mitmieter?`<div style="font-weight:600;margin-top:2px">&amp; ${esc(m.mitmieter)}</div>`:""}<div class="small">${esc(wohnFull(m.wohnungId))}${m.mitmieter?" · beide im Vertrag":""}</div></div><span class="pill ${scoreCls(sc.score)}">Stufe ${scoreLevel(sc.score)[0]}</span></div>
+  <div class="card"><div class="spread"><div><h2>${esc(m.name)}</h2>${m.mitmieter?`<div style="font-weight:600;margin-top:2px">&amp; ${esc(m.mitmieter)}</div>`:""}<div class="small">${wohn(m.wohnungId)?.objektId?`<button class="lnk-haus" data-act="openObjekt" data-id="${esc(wohn(m.wohnungId).objektId)}">${esc(wohnFull(m.wohnungId))} ›</button>`:esc(wohnFull(m.wohnungId))}${m.mitmieter?" · beide im Vertrag":""}</div></div><span class="pill ${scoreCls(sc.score)}">Stufe ${scoreLevel(sc.score)[0]}</span></div>
   <div class="score-wrap" style="margin-top:12px">${scoreRing(sc,124)}<div class="legend"><b style="font-family:var(--font-display);font-size:19px;font-weight:400">${esc(scoreLevel(sc.score)[1])}</b><span><i style="background:var(--hi)"></i>Mieter-Score ${sc.score}</span><span><i style="background:#6f6f6f"></i>Zahlung pünktlich ${sc.rate} %</span><span><i style="background:var(--muted)"></i>Hausordnung ${Math.round(Math.max(0,1-0.25*sc.v)*100)} %</span></div></div>
   ${m.ausVertrag&&!/Gelesen von Claude/.test(m.notiz||"")?`<div class="item" style="margin-top:10px;border-color:var(--hi)"><div class="head" style="align-items:center;gap:10px"><div style="flex:1"><b>Vertrag von der KI gelesen</b><div class="meta">Stimmen die Zahlen nicht? Hast du eine Vertrag-Datei von Claude, ersetzt sie diese Daten.</div></div><button class="btn sm pri" data-act="vjobClaude">Vertrag-Datei von Claude</button></div></div>`:""}
   <div class="row acts" style="margin:12px 0">${waBtn(m.telefon,tmsg(m,"chat"),"WhatsApp")}<button class="btn sm" data-act="msgOpen" data-id="${esc(m.id)}">Nachrichten${(()=>{const n=list("nachrichten").filter(x=>x.mieterId===m.id&&x.von==="mieter"&&!x.gelesenAdmin).length;return n?` (${n})`:""})()}</button><button class="btn sm" data-act="edit" data-col="mieter" data-id="${esc(m.id)}">Bearbeiten</button><button class="btn sm" data-act="mMehr" data-id="${esc(m.id)}">⋯ Mehr</button></div>
@@ -4353,8 +4357,8 @@ const ACT={
   close:()=>closeSheet(), save:()=>saveForm(), del:()=>delForm(),
   new:d=>openForm(d.col,null,prefillFrom(d)),
   edit:d=>openForm(d.col,d.id),
-  openObjekt:d=>{ st.objekt=d.id; st.osub="uebersicht"; render(); window.scrollTo(0,0); },
-  noop:()=>{}, objToggle:d=>{ st.objOpen=st.objOpen===d.id?null:d.id; render(); },
+  openObjekt:d=>{ closeSheet(); st.tab="haeuser"; st.mieter=null; st.objekt=d.id; st.osub="uebersicht"; render(); window.scrollTo(0,0); },
+  noop:()=>{}, objToggle:d=>{ st.objOpen=null; st.objekt=d.id; st.osub="uebersicht"; render(); window.scrollTo(0,0); }, /* Antippen = direkt ins Haus (13.12.2026) */
   fixScan:d=>fixScan(d.o||d.id), fixNew:d=>openFix(d.o), fixOpen:d=>openFix(null,d.id),
   osubGo:d=>{ st.objekt=d.id; st.osub=d.v; render(); window.scrollTo(0,0); },
   osub:d=>{ st.osub=d.v; render(); }, voice:()=>openVoice(),

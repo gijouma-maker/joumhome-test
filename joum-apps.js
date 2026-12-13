@@ -193,7 +193,20 @@ window.JOUM_ME='home';
     var el = e.target.closest && e.target.closest('[data-jpgo],[data-jpsave],[data-jpcopy],[data-jpimp],[data-jpurl],[data-jpurlreset],[data-jpclose]');
     if (!el) return;
     var box = el.closest('.jp') || document;
-    if (el.dataset.jpgo) { el.href = link(el.dataset.jpgo, el.dataset.jproute || ''); return; }
+    if (el.dataset.jpgo) {
+      var L = link(el.dataset.jpgo, el.dataset.jproute || '');
+      /* Android: installierte App (WebAPK) öffnen statt Webseite – über einen Android-Link, sonst normal im Browser (13.12.2026) */
+      if (/Android/i.test(navigator.userAgent) && /^https:\/\//.test(L)) {
+        try {
+          var U = new URL(L), tok = (U.hash.match(/joum=([A-Za-z0-9_-]+)/) || [])[1] || '';
+          var data = U.host + U.pathname + (tok ? '?joum=' + tok : '');
+          e.preventDefault();
+          location.href = 'intent://' + data + '#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=' + encodeURIComponent(L) + ';end';
+          return;
+        } catch (x) {}
+      }
+      el.href = L; return;
+    }
     e.preventDefault();
     if (el.dataset.jpclose) { var ov = document.getElementById('jpOv'); if (ov) ov.hidden = true; return; }
     if (el.dataset.jpsave) {

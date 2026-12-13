@@ -56,4 +56,58 @@
         pdfZeigen(pdf,name,{titel:`PDF aus ${pages.length} Seite${pages.length>1?"n":""}`,extra:einsortieren?{label:"In der App einsortieren",fn:()=>einsortieren([new File([pdf],name,{type:"application/pdf"})])}:null}); }
       catch(e){ console.error(e); toast("Umwandeln fehlgeschlagen: "+(e.message||e)); } };
     inp.click(); };
+
+  /* ===== Überall mehrere Dateien (13.12.2026, Giyan: „alle Unterfunktionen: PDF, mehrere Fotos, mehrere PDFs, Kamera“) =====
+     Jeder Foto-Knopf (accept image/*) wird beim Antippen erweitert:
+     – nimmt auch PDFs (deren Seiten werden zu Bildern),
+     – nimmt mehrere Dateien. Kann die Funktion dahinter nur EINE Datei, wird zusammengefügt:
+         Dokument-Knopf (nahm schon PDF) → ein PDF (Fotos gerade gerückt);
+         Foto-Knopf → ein Bild (Seiten untereinander bzw. als Raster).
+     Ausgenommen: Kamera-Felder (capture), Logos/Hausbild (feste Bildtypen), CSV/ZIP/Video, data-selbst. */
+  const istPdfD=f=>f&&(f.type==="application/pdf"||/\.pdf$/i.test(f.name||""));
+  async function pdfBilder(f){ try{ if(window.pdfRichten){ const r=await window.pdfRichten(f,null); return r.pages||[]; } }catch(e){ console.warn("pdfBilder",e); } return []; }
+  async function bildKlein(b,max){ try{ if(typeof compress==="function") return await compress(b,max); }catch(e){} return b; }
+  window.jhZusammenPdf=async function(files,info){ const pages=[]; let k=0;
+    for(const f of files){ k++; if(info) info(k,files.length);
+      if(istPdfD(f)) pages.push(...await pdfBilder(f));
+      else { try{ pages.push((await window.seiteRichten(f,null)).blob); }catch(e){ pages.push(await bildKlein(f,2000)); } } }
+    if(!pages.length) return files[0]||null;
+    const pdf=await window.bilderZuPdf(pages); return new File([pdf],`Dokument_${files.length}_Dateien.pdf`,{type:"application/pdf"}); };
+  window.jhZusammenBild=async function(blobs){ const ims=[]; for(const b of blobs){ try{ const u=URL.createObjectURL(await bildKlein(b,1600)); const im=new Image(); im.src=u; await im.decode(); ims.push(im); URL.revokeObjectURL(u); }catch(e){} }
+    if(!ims.length) return blobs[0]; if(ims.length===1){ return blobs[0] instanceof File?blobs[0]:new File([blobs[0]],"Foto.jpg",{type:"image/jpeg"}); }
+    const sp=ims.length<=3?1:2, W=sp===1?1400:2000, cw=W/sp, gap=12;
+    const hs=ims.map(im=>Math.round(im.naturalHeight*cw/im.naturalWidth)); const reihen=[]; for(let i=0;i<ims.length;i+=sp) reihen.push(Math.max(...hs.slice(i,i+sp)));
+    let H=reihen.reduce((a,b)=>a+b,0)+gap*(reihen.length-1); const sk=H>9000?9000/H:1;
+    const c=document.createElement("canvas"); c.width=Math.round(W*sk); c.height=Math.round(H*sk); const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,c.width,c.height);
+    let y=0; ims.forEach((im,i)=>{ const col=i%sp, r=Math.floor(i/sp); if(col===0&&i) y+=reihen[r-1]+gap; x.drawImage(im,Math.round((col*(cw+(sp>1?gap/2:0)))*sk),Math.round(y*sk),Math.round((cw-(sp>1?gap/2:0))*sk),Math.round(hs[i]*sk)); });
+    const b=await new Promise(r=>c.toBlob(r,"image/jpeg",0.88)); return new File([b],`Fotos_${ims.length}.jpg`,{type:"image/jpeg"}); };
+  function erweitern(i){ if(!i||i.type!=="file"||i.hasAttribute("capture")||i.dataset.selbst!=null||i.disabled) return;
+    const acc=(i.getAttribute("accept")||"").toLowerCase(); if(!/(^|,)\s*image\/\*/.test(acc)) return;
+    if(!i.multiple){ i.multiple=true; i.__jhEinzeln=true; i.__jhSetM=true; } else if(!i.__jhSetM) i.__jhEinzeln=false;
+    if(!/pdf/.test(acc)){ i.setAttribute("accept",acc+",application/pdf,.pdf"); i.__jhPdfBild=true; }
+    else if(i.__jhPdfBild===undefined) i.__jhPdfBild=false; }
+  window.jhErweitern=erweitern;
+  const alleErw=r=>{ try{ (r.querySelectorAll?r:document).querySelectorAll('input[type="file"]').forEach(erweitern); }catch(e){} };
+  document.addEventListener("click",e=>{ const t=e.target; if(t&&t.tagName==="INPUT"&&t.type==="file") erweitern(t); },true);
+  try{ new MutationObserver(ms=>{ for(const m of ms) for(const n of m.addedNodes){ if(n.nodeType!==1) continue; if(n.tagName==="INPUT") erweitern(n); else if(n.querySelector&&n.querySelector('input[type="file"]')) alleErw(n); } }).observe(document.documentElement,{childList:true,subtree:true}); }catch(e){}
+  alleErw(document);
+  function hinweis(t){ let h=document.getElementById("jhZusHin"); if(!t){ if(h) h.remove(); return; } if(!h){ h=document.createElement("div"); h.id="jhZusHin"; h.setAttribute("role","status"); h.style.cssText="position:fixed;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));z-index:2147483002;background:#1D1F23;color:#fff;padding:10px 16px;border-radius:999px;font:500 14px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35)"; document.body.appendChild(h); } h.textContent=t; }
+  document.addEventListener("change",e=>{ const i=e.target; if(!i||i.tagName!=="INPUT"||i.type!=="file") return;
+    if(i.__jhFertig){ i.__jhFertig=false; return; }
+    const fs=[...(i.files||[])]; if(!fs.length) return;
+    const einzeln=!!i.__jhEinzeln&&fs.length>1, pdfBild=!!i.__jhPdfBild&&fs.some(istPdfD); if(!einzeln&&!pdfBild) return;
+    try{ new DataTransfer(); }catch(x){ return; }
+    e.stopImmediatePropagation();
+    (async()=>{ let out;
+      try{
+        if(!i.__jhPdfBild){ hinweis(`${fs.length} Dateien werden ein PDF …`); out=[await window.jhZusammenPdf(fs,(k,n)=>hinweis(`Datei ${k} von ${n} wird gelesen …`))]; }
+        else { let b=[]; for(const f of fs){ if(istPdfD(f)){ hinweis("PDF wird geöffnet …"); (await pdfBilder(f)).forEach((x,n)=>b.push(new File([x],`Seite_${b.length+1}.jpg`,{type:"image/jpeg"}))); } else b.push(f); }
+          if(!b.length){ hinweis(""); (window.toast||alert)("PDF konnte nicht gelesen werden"); return; }
+          if(i.__jhEinzeln&&b.length>1){ hinweis(`${b.length} Bilder werden zusammengefügt …`); b=[await window.jhZusammenBild(b)]; }
+          out=b; }
+      }catch(x){ console.warn("Zusammenfügen",x); out=[fs[0]]; }
+      hinweis(""); if(!i.isConnected&&!i.onchange) return;
+      const dt=new DataTransfer(); out.filter(Boolean).forEach(f=>dt.items.add(f instanceof File?f:new File([f],"Datei",{type:f.type||"application/octet-stream"})));
+      i.files=dt.files; i.__jhFertig=true; i.dispatchEvent(new Event("change",{bubbles:true})); })();
+  },true);
 })();

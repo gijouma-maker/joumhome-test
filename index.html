@@ -3204,7 +3204,7 @@ addEventListener("popstate",e=>{if(window.__navIgn){window.__navIgn--;return}if(
   try{ const v=JSON.parse(k); st.tab=v.t; if(v.s!=null) st.sub[v.t]=v.s; st.objekt=v.o; st.mieter=v.m; if(v.os) st.osub=v.os; }catch(err){ return; }
   NAV_LAST=k; NAV_POP=true; try{ render(); window.scrollTo(0,0); }finally{ NAV_POP=false; }
 });
-function closeSheet(){ if(!NAV_POP&&history.state?.sheet&&$("#bd")?.classList.contains("open")){ NAV_IGN++; try{ history.back(); }catch(e){ NAV_IGN--; } } if(st.tkOffen){ tkMarkSeen(st.tkOffen[0],st.tkOffen[1]); st.tkOffen=null; setTimeout(()=>{ try{ render(); }catch(e){} },0); } $("#bd").classList.remove("open"); $("#sheet").innerHTML=""; F=null; if(SCAN_RES){ const r=SCAN_RES; SCAN_RES=null; r(); } }
+function closeSheet(){ if(!NAV_POP&&history.state?.sheet&&$("#bd")?.classList.contains("open")){ NAV_IGN++; try{ history.back(); }catch(e){ NAV_IGN--; } } if(st.tkOffen){ tkMarkSeen(st.tkOffen[0],st.tkOffen[1]); st.tkOffen=null; setTimeout(()=>{ try{ render(); }catch(e){} },0); } $("#bd").classList.remove("open"); $("#sheet").innerHTML=""; F=null; if(SCAN_RES){ const r=SCAN_RES; SCAN_RES=null; r(); } if(typeof Z_QUEUE!=="undefined"&&Z_QUEUE){ const q=Z_QUEUE; Z_QUEUE=null; setTimeout(()=>scanZaehler(q.kat,q.pre,q.files),350); } }
 $("#bd").addEventListener("click",e=>{ if(e.target.id==="bd") closeSheet(); });
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&$("#bd").classList.contains("open")) closeSheet(); });
 function ask(text,okLabel="Löschen"){
@@ -3331,7 +3331,7 @@ document.addEventListener("click",e=>{ const b=e.target.closest(".upl"); const a
   m.style.cssText=`position:fixed;z-index:2147483000;left:${Math.max(8,Math.min(r.left,innerWidth-248))}px;top:${r.bottom+6+180>innerHeight?r.top-6-120:r.bottom+6}px;width:240px;background:var(--surface,#16181d);color:var(--ink,#f5f5f5);border:1px solid var(--line,#333);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.4)`;
   const it=(ic,t,sub,fn)=>{ const x=document.createElement("button"); x.type="button"; x.setAttribute("role","menuitem"); x.style.cssText="display:flex;gap:10px;align-items:center;width:100%;background:none;border:0;color:inherit;padding:10px;border-radius:10px;text-align:left;font:inherit;cursor:pointer"; x.innerHTML=`${ic}<span><b style="display:block">${t}</b><small style="opacity:.7">${sub}</small></span>`; x.onclick=()=>{ m.remove(); fn(); }; m.appendChild(x); };
   if(cam) it(CAMSVG,"Kamera",mehr?"Seite für Seite fotografieren":"Foto aufnehmen",()=>{ cam.__jhGal=mehr?gal:null; cam.click(); });
-  if(gal) it(GALSVG,pdf?"Fotos oder PDF wählen":"Foto wählen",mehr?(pdf?"Mehrere Fotos werden ein PDF":"Auch mehrere auf einmal"):"Aus Galerie oder Dateien",()=>gal.click());
+  if(gal) it(GALSVG,pdf?"Fotos oder PDF wählen":"Foto wählen",mehr?(gal.__jhPdfBild?(gal.__jhEinzeln?"Mehrere werden ein Bild":"Auch mehrere auf einmal"):(pdf&&gal.__jhEinzeln!==false&&!gal.dataset.selbst?"Mehrere werden ein PDF":"Auch mehrere auf einmal")):"Aus Galerie oder Dateien",()=>gal.click());
   document.body.appendChild(m); },true);
 /* Kamera mit mehreren Seiten (13.12.): jedes Foto wird gesammelt, „Weitere Seite“ / „Fertig“ – dann gehen alle zusammen an die Auswahl */
 document.addEventListener("change",e=>{ const cam=e.target, gal=cam&&cam.__jhGal; if(!gal||!cam.files||!cam.files.length) return;
@@ -3435,7 +3435,7 @@ function scanPages({multi=false,title="Scannen",tip=""}={}){
     <div class="scan-strip${multi?"":" one"}" id="scStrip"></div>
     <label class="btn ${multi?"pri":"pri"} scan-cam" for="scCam" id="scCamB">${CAMSVG}<span id="scCamL">Kamera öffnen</span></label>
     <input id="scCam" class="hide" type="file" accept="image/*" capture="environment">
-    <div class="row" style="justify-content:space-between;align-items:center"><label class="btn sm ghost" for="scGal">Foto, Screenshot oder PDF wählen</label><input id="scGal" class="hide" type="file" accept="image/*,application/pdf,.pdf"${multi?" multiple":""}>
+    <div class="row" style="justify-content:space-between;align-items:center"><label class="btn sm ghost" for="scGal">Foto, Screenshot oder PDF wählen</label><input id="scGal" class="hide" type="file" accept="image/*,application/pdf,.pdf" multiple data-selbst>
     <button class="btn pri" id="scDone" disabled>${multi?"Fertig":"Übernehmen"}</button></div>
     <div class="small">Wird automatisch gerade gerückt, zugeschnitten und gedreht. Tipp: Dokument auf einen dunklen Untergrund legen, gutes Licht.</div>`);
     SCAN_RES=()=>fin([]);
@@ -3451,9 +3451,9 @@ function scanPages({multi=false,title="Scannen",tip=""}={}){
     };
     const add=async fs0=>{ let fs=[];
       for(const f of fs0){ if(f.type==="application/pdf"||/\.pdf$/i.test(f.name||"")){ const ph={busy:true,pdf:true,txt:"PDF wird geöffnet …"}; pages.push(ph); paint();
-          const ims=await pdfPages(f,multi?20:1,(i,n)=>{ ph.txt=`PDF: Seite ${i} von ${n} …`; paint(); }); pages.splice(pages.indexOf(ph),1);
+          const ims=await pdfPages(f,20,(i,n)=>{ ph.txt=`PDF: Seite ${i} von ${n} …`; paint(); }); pages.splice(pages.indexOf(ph),1);
           if(!ims.length){ toast("PDF konnte nicht gelesen werden – bitte als Foto oder Screenshot versuchen"); paint(); continue; } toast(`PDF gelesen: ${ims.length} Seite${ims.length>1?"n":""}`); ims.forEach(b=>{ b.__pdf=true; fs.push(b); }); } else fs.push(f); }
-      if(!multi){ pages.forEach(p=>p.u&&URL.revokeObjectURL(p.u)); pages.length=0; fs=fs.slice(0,1); }
+      if(!multi){ pages.forEach(p=>p.u&&URL.revokeObjectURL(p.u)); pages.length=0; if(fs.length>1) toast(`${fs.length} Dateien gewählt`); else fs=fs.slice(0,1); }
       for(const f of fs){ if(f.__pdf){ pages.push({busy:false,cur:f,u:URL.createObjectURL(f)}); continue; } const p={busy:true,cur:f,u:URL.createObjectURL(f)}; pages.push(p);
         docFix(f).then(r=>{ if(done) return; p.cur=r.blob; p.changed=r.changed; if(r.changed){ p.orig=true; p.alt=r.orig; } URL.revokeObjectURL(p.u); p.u=URL.createObjectURL(p.cur); p.busy=false; paint(); }); }
       paint(); };
@@ -3464,7 +3464,7 @@ function scanPages({multi=false,title="Scannen",tip=""}={}){
   });
 }
 function pickFiles(multiple=false){
-  return new Promise(res=>{ const p=$("#picker"); p.value=""; p.multiple=multiple; if(multiple) p.removeAttribute("capture"); else p.setAttribute("capture","environment"); p.onchange=()=>res([...p.files]); p.click(); });
+  return new Promise(res=>{ const p=$("#picker"); p.value=""; p.multiple=multiple; p.__jhSetM=false; p.__jhEinzeln=false; if(multiple) p.removeAttribute("capture"); else p.setAttribute("capture","environment"); p.onchange=()=>res([...p.files]); p.click(); });
 }
 async function compress(file,max=1600){
   try{
@@ -3618,6 +3618,7 @@ Zusätzlich im selben JSON-Objekt:
 }
 async function scanBeleg(o={}){
   const files=o.files||await scanPages({title:"Beleg scannen",tip:"Kassenbon oder Rechnung fotografieren – Claude liest jede Position aus und sortiert Privates (z. B. Kaugummi) automatisch aus."}); if(!files.length) return;
+  if(!o.files&&files.length>1&&window.__jhBelegeHinzu){ toast(`${files.length} Belege werden gelesen …`); window.__jhBelegeHinzu(files.map((b,i)=>b instanceof File&&b.name?b:new File([b],`beleg_${Date.now()}_${i}.jpg`,{type:b.type||"image/jpeg"})),o.oid||o.objektId||""); return; }
   const blob=o.pre?.blob||await compress(files[0]);
   const form=openForm("ausgaben",null,o.prefill||{},{belegAsset:blob},"KI liest den Beleg und prüft jede Position …",o.hidden||{});
   const L=o.pre||await belegLesen(files[0],blob,o); const qr=L.qr, r=L.r;
@@ -3791,9 +3792,11 @@ async function vertragVermieterPruefen(name,files){
 }
 async function vertragWeiter(){ try{ if(/[?&]aktion=vertrag\b/.test(location.search)){ history.replaceState(null,"",location.pathname); setTimeout(()=>scanVertrag(null),600); return; } if(localStorage.getItem("joum_weiter")!=="vertrag") return; localStorage.removeItem("joum_weiter"); const f=await stashGet("vertrag"); await stashSet("vertrag",null); if(f&&f.length) scanVertrag(null,f); }catch(e){} }
 /* Zähler */
-async function scanZaehler(kat,pre={}){
+let Z_QUEUE=null;
+async function scanZaehler(kat,pre={},vorher){
   if(!kat){ openSheet(`<div class="spread"><h2>Welcher Zähler?</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="ztiles">${Object.keys(ZKAT).map(k=>`<button class="quick-k" data-act="scanZaehler" data-k="${k}">${ZKAT[k].ic}<b>${k}</b><span>${ZKAT[k].arten.join(", ")}</span></button>`).join("")}</div>`); return; }
-  const files=await scanPages({title:`${kat}-Zähler fotografieren`,tip:"Zählerstand und Zählernummer gut lesbar ins Bild nehmen."}); if(!files.length) return;
+  const files=vorher||await scanPages({title:`${kat}-Zähler fotografieren`,tip:"Zählerstand und Zählernummer gut lesbar ins Bild nehmen. Mehrere Zähler: einfach mehrere Fotos – sie kommen nacheinander."}); if(!files.length) return;
+  Z_QUEUE=files.length>1?{kat,pre,files:files.slice(1),n:(Z_QUEUE?.n||1)+1}:null; if(files.length>1) toast(`Zähler 1 – danach kommen noch ${files.length-1}`);
   const blob=await compress(files[0]);
   const arten=ZKAT[kat].arten;
   const form=openForm("zaehler",null,{art:arten[0],...pre},{fotoAsset:blob},`KI liest den ${kat}-Zähler …`);

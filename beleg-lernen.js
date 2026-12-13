@@ -18,6 +18,8 @@ window.lernBspTxt=function({kasse,haendler}={}){ try{
   if(!l||!l.length) return "";
   return `Geprüfte Beispiele früherer Bons aus demselben Geschäft (vom Vermieter korrigiert – Aufbau, Schreibweise, privat/Wohnung genau so übernehmen, Beträge aber vom aktuellen Foto lesen):\n${l.slice(-2).map(e=>JSON.stringify(e.j)).join("\n")}\n\n`;
 }catch(e){ return ""; } };
+/* Zeit-Wächter: kein Schritt darf ewig hängen (WN-Probelauf blieb bei Bon 3 stehen – 13.12.) */
+const zeitW=(p,ms,was)=>Promise.race([p,new Promise((_,n)=>setTimeout(()=>n(new Error(was)),ms))]);
 async function bspMerken(ki,data){
   const hk=LN(data.haendler); if(!hk||!Array.isArray(data.positionen)||!data.positionen.length) return;
   const j={haendler:data.haendler,betrag:data.bonGesamt??data.betrag,kategorie:data.kategorie,positionen:data.positionen.slice(0,25).map(p=>({text:p.text,betrag:p.betrag,...(p.privat?{privat:true}:{})}))};
@@ -151,15 +153,15 @@ async function arbeiten(){ if(S.laeuft) return; S.laeuft=true; S.start=S.start||
       const h=S.items.find(i=>i.status==="schwer"||i.status==="warten"); return h?[h,"gruendlich"]:[null]; };
     let art; while(([it,art]=naechster())[0]){
     /* Gleiches Foto zweimal hochgeladen? (Fingerabdruck der Datei) – dann gar nicht erst lesen */
-    try{ it.fp=it.fp||await fpOf(it.file); }catch(e){}
+    try{ it.fp=it.fp||await zeitW(fpOf(it.file),30000,"Fingerabdruck hängt"); }catch(e){}
     if(it.fp&&(list("ausgaben").some(a=>a.bonFp===it.fp)||S.items.some(o=>o!==it&&o.fp===it.fp&&o.fpAn&&["warten","lesen","schwer"].includes(o.status)))){ it.status="doppelt"; it.err="Gleiches Foto schon hochgeladen"; zeig(); continue; }
     it.fpAn=1;
     if(!await nutzen("scans")){ paketSperre("scans"); break; }
     it.status="lesen"; it.durchgang=art; S.durchgang=art; zeig();
-    try{ const blob=await compress(it.file); const C=lcGet(it.fp); it.pre=C?{r:C.r,qr:C.qr,blob}:await Promise.race([belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}),new Promise(r=>setTimeout(()=>r({r:{err:"KI hat 5 Minuten nicht geantwortet – übersprungen"}}),300000))]); it.pre.blob=it.pre.blob||blob; if(!C&&!it.pre.schwer&&it.pre.r&&!it.pre.r.err) lcSet(it.fp,{r:it.pre.r,qr:it.pre.qr||null});
+    try{ const blob=await zeitW(compress(it.file),60000,"Foto lässt sich nicht öffnen – übersprungen"); const C=lcGet(it.fp); it.pre=C?{r:C.r,qr:C.qr,blob}:await Promise.race([belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}),new Promise(r=>setTimeout(()=>r({r:{err:"KI hat 5 Minuten nicht geantwortet – übersprungen"}}),300000))]); it.pre.blob=it.pre.blob||blob; if(!C&&!it.pre.schwer&&it.pre.r&&!it.pre.r.err) lcSet(it.fp,{r:it.pre.r,qr:it.pre.qr||null});
       if(it.pre?.schwer){ it.status="schwer"; it.err=""; }
       else if(it.pre?.r?.err){ it.status="fehler"; it.err=it.pre.r.err; }
-      else { const e=await anlegen(it); it.status=e.doppelt?"doppelt":e.fehler?"fehler":"gespeichert"; it.err=e.fehler||""; it.aid=e.id||""; }
+      else { const e=await zeitW(anlegen(it),90000,"Speichern hängt – übersprungen"); it.status=e.doppelt?"doppelt":e.fehler?"fehler":"gespeichert"; it.err=e.fehler||""; it.aid=e.id||""; }
     }catch(e){ it.status=art==="schnell"?"schwer":"fehler"; it.err=String(e?.message||e).slice(0,100); }
     it.pre=null; await sichern(); zeig();
   } }finally{ S.laeuft=false; S.durchgang=""; }

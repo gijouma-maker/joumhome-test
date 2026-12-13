@@ -3,14 +3,15 @@
    schneidet Fotos zu, rückt sie gerade, dreht sie aufrecht und speichert Dokumente als PDF.
    Erkennen läuft lokal: Joum-OCR auf dem Lenovo liest den Text (1–3 Sek.), Stichwörter entscheiden – nichts geht in eine Cloud. */
 (function(){
-  const ARTEN=[["beleg","Beleg / Rechnung"],["mietvertrag","Mietvertrag → Mieter anlegen"],["kaufvertrag","Kaufvertrag"],...DOK_KAT.filter(k=>k!=="Kaufvertrag & Grundbuch").map(k=>["dok:"+k,k])];
+  const ARTEN=[["beleg","Beleg / Rechnung"],["bank","Kontoauszug → Mieteingänge"],["mietvertrag","Mietvertrag → Mieter anlegen"],["kaufvertrag","Kaufvertrag"],...DOK_KAT.filter(k=>k!=="Kaufvertrag & Grundbuch").map(k=>["dok:"+k,k])];
   const artName=a=>(ARTEN.find(x=>x[0]===a)||[a,a])[1];
   const norm=t=>String(t||"").toLowerCase().replace(/ß/g,"ss").replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue");
   /* Stichwörter → Art (Punkte; die höchste gewinnt) */
   const REGELN=[
     ["mietvertrag",/mietvertrag|wohnraummietvertrag|mietvertrages/g,6],["mietvertrag",/\bmieter\b.*\bvermieter\b|\bvermieter\b.*\bmieter\b/g,2],["mietvertrag",/kaution|mietbeginn|nettokaltmiete|mietsache/g,1],
     ["kaufvertrag",/kaufvertrag|notar|urkundenrolle|auflassung|kaufpreis/g,3],
-    ["dok:Finanzierung & Kredit",/darlehen|tilgung|sollzins|zinsbindung|annuitaet|kreditvertrag|zinsbescheinigung|kontoauszug|restschuld|finanzierung/g,3],
+    ["dok:Finanzierung & Kredit",/darlehen|tilgung|sollzins|zinsbindung|annuitaet|kreditvertrag|zinsbescheinigung|restschuld|finanzierung/g,3],
+    ["bank",/kontoauszug|alter kontostand|neuer kontostand|kontostand|buchungstag|wertstellung|valuta|umsaetze|gutschrift|lastschrift|dauerauftrag/g,2],
     ["dok:Versicherungen",/versicherungsschein|versicherungsnehmer|police\b|beitragsrechnung|gebaeudeversicherung|haftpflicht/g,3],
     ["dok:Grundsteuer & Behörden",/grundsteuer|steuerbescheid|abgabenbescheid|bescheid|stadtverwaltung|ordnungsamt|bauamt|gebuehrenbescheid/g,2],
     ["dok:Energieausweis",/energieausweis|endenergie|energieeffizienzklasse/g,5],
@@ -47,6 +48,10 @@
   async function speichern(g){ const oid=g.haus||"";
     if(g.art==="beleg"){ const files=g.pdf?[g.pdf]:g.pages.map((b,i)=>new File([b],`beleg_${Date.now()}_${i}.jpg`,{type:"image/jpeg"})); return window.__jhBelegeHinzu?window.__jhBelegeHinzu(files,oid):0; }
     if(g.art==="mietvertrag"){ scanVertrag(null,g.pages); return 1; }
+    if(g.art==="bank"){ /* Kontoauszug: Eingänge lesen → Mieten zuordnen (bleibt lokal) */
+      let tx=[]; try{ tx=g.pdf?await readBankFile(g.pdf):parseBankText(String(g.text||"").split(/\n/)); }catch(e){ console.warn(e); }
+      if(!tx.length&&g.text) tx=parseBankText(String(g.text).split(/\n/));
+      setTimeout(()=>window.openBankTx?window.openBankTx(tx):toast("Kontoauszug gelesen"),700); return 1; }
     if(g.art==="kaufvertrag"){ kaufAuslesen(oid,g.pages,g.pdf||null); return 1; }
     const kat=g.art.startsWith("dok:")?g.art.slice(4):"Sonstiges";
     if(!oid){ toast("Bitte ein Haus wählen für: "+kat); return 0; }
@@ -55,7 +60,7 @@
     return 1; }
   function fenster(G,vorHaus){ if(!G.length){ closeSheet(); return; }
     const H=objs(); G.forEach(g=>{ if(!g.haus&&(vorHaus||H.length===1)) g.haus=vorHaus||H[0].id; });
-    const fertig=()=>G.every(g=>g.art&&(g.art==="beleg"||g.art==="mietvertrag"||g.haus));
+    const fertig=()=>G.every(g=>g.art&&(g.art==="beleg"||g.art==="mietvertrag"||g.art==="bank"||g.haus));
     const urls=G.map(g=>URL.createObjectURL(g.pages[0]));
     openSheet(`<h2>Erkannt (${G.length})</h2><div class="small" style="margin-bottom:8px">Fotos sind zugeschnitten, gerade gerückt und aufrecht. Dokumente werden als PDF gespeichert.</div>
       <div class="list">${G.map((g,i)=>`<div class="item" style="display:flex;flex-direction:row;gap:10px;align-items:flex-start"><img src="${urls[i]}" alt="" style="width:62px;height:82px;object-fit:cover;border-radius:6px;background:#fff;flex:none">
@@ -74,8 +79,10 @@
     document.getElementById("deGo").onclick=los;
     if(t){ z(); iv=setInterval(()=>{ if(!document.getElementById("deGo")){ clearInterval(iv); return; } t--; z(); if(t<=0){ clearInterval(iv); los(); } },1000); } }
   /* Einstieg: Dateien → lesen → Fenster */
-  window.dokEingang=async function(files,vorHaus){ files=[...(files||[])].filter(f=>/^image\//.test(f.type)||f.type==="application/pdf"||/\.(pdf|jpe?g|png|heic|webp)$/i.test(f.name||""));
-    if(!files.length){ toast("Keine PDF oder Foto erhalten"); return; }
+  async function typPruefen(f){ if(/^image\//.test(f.type)||f.type==="application/pdf") return f; try{ const k=new Uint8Array(await f.slice(0,4).arrayBuffer()); const h=[...k].map(x=>x.toString(16).padStart(2,"0")).join("");
+      if(h==="25504446") return new File([f],/\.pdf$/i.test(f.name||"")?f.name:(f.name||"Dokument")+".pdf",{type:"application/pdf"}); if(h.startsWith("ffd8ff")) return new File([f],(f.name||"Foto")+(/\.jpe?g$/i.test(f.name||"")?"":".jpg"),{type:"image/jpeg"}); if(h==="89504e47") return new File([f],(f.name||"Bild")+(/\.png$/i.test(f.name||"")?"":".png"),{type:"image/png"}); }catch(e){} return f; }
+  window.dokEingang=async function(files,vorHaus){ const alle=await Promise.all([...(files||[])].map(typPruefen)); files=alle.filter(f=>/^image\//.test(f.type)||f.type==="application/pdf"||/\.(pdf|jpe?g|png|heic|webp)$/i.test(f.name||""));
+    if(!files.length){ if(window.__jhTeilenLeer) window.__jhTeilenLeer({diag:alle.map(f=>`${f.name||"Datei"} · ${f.type||"?"} · ${Math.round((f.size||0)/1024)} KB`)}); else toast("Keine PDF oder Foto erhalten"); return; }
     openSheet(`<h2>Wird sortiert …</h2><div class="note info" id="deSt">Lese 1 von ${files.length} …</div><div class="small">Zuschneiden, gerade rücken, Text lesen – alles hier auf deinem Server.</div>`);
     try{ const G=await lesen(files,document.getElementById("deSt")); fenster(G,vorHaus); }catch(e){ console.error(e); toast("Sortieren fehlgeschlagen: "+(e.message||e)); } };
   /* Alte Dokumente nachträglich richten (13.12.): Haus-Dokumente + Mietverträge. Foto-Seiten werden gerichtet, Text-Seiten bleiben.

@@ -12,17 +12,17 @@
   const norm=t=>String(t||"").toLowerCase().replace(/ß/g,"ss").replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue");
   const LEX=/^(der|die|das|und|mit|fuer|von|bis|nr|eur|euro|summe|gesamt|datum|strasse|str|miete|mieter|vermieter|vertrag|darlehen|zins|monat|monatlich|rechnung|betrag|mwst|bar|versicherung|bescheid|grundsteuer|seite|herr|frau|bank|sparkasse|kaution|wohnung|haus|objekt|tilgung|uhr|tel|iban|kunde|nummer|jahr|netto|brutto|zahlung|konto|stadt|gmbh)$/;
   /* Wie „echt“ ist ein gelesener Text? Kauderwelsch aus gedrehten Fotos zählt kaum */
-  window.textWert=function(t){ let n=0; (String(t||"").match(/[A-Za-zÄÖÜäöüß]{2,}/g)||[]).forEach(w=>{ if(/^[A-ZÄÖÜ]?[a-zäöüß]{2,}$|^[A-ZÄÖÜ]{2,}$/.test(w)) n++; if(LEX.test(norm(w))) n+=3; }); return n; };
+  window.textWert=function(t){ let n=0; (String(t||"").match(/[A-Za-zÄÖÜäöüß]{3,}/g)||[]).forEach(w=>{ if(/^[A-ZÄÖÜ]?[a-zäöüß]{3,}$|^[A-ZÄÖÜ]{3,}$/.test(w)) n+=w.length>=5?2:1; if(LEX.test(norm(w))) n+=3; }); return n; }; /* 14.12.: Kauderwelsch („En“, „ec“) zählt nicht mehr */
   function rot(src,deg){ if(typeof rotateCanvas==="function") return rotateCanvas(src,deg); const r=((deg%360)+360)%360; if(!r) return src; const c=document.createElement("canvas"); c.width=r===180?src.width:src.height; c.height=r===180?src.height:src.width; const x=c.getContext("2d"); x.translate(c.width/2,c.height/2); x.rotate(r*Math.PI/180); x.drawImage(src,-src.width/2,-src.height/2); return c; }
   /* Ein Foto (oder eine Scan-Seite) richten → {blob, text, gedreht, zugeschnitten} */
-  window.seiteRichten=async function(f,ocr0){ ocr0=ocr0===undefined?(window.joumOcrText||null):ocr0; const ocr=ocr0?async b=>{ try{ return await ocr0(b); }catch(e){ return null; } }:null; // Texterkennung weg → trotzdem zuschneiden
+  window.seiteRichten=async function(f,ocr0){ ocr0=ocr0===undefined?(window.joumOcrText||null):ocr0; const ocr=ocr0?async b=>{ try{ return await ocr0(b,{roh:true}); }catch(e){ return null; } }:null; /* roh = ohne Zeilen-Drehung → „auf dem Kopf“ wird erkannt (14.12.) */ // Texterkennung weg → trotzdem zuschneiden
     const small=await compress(f,2000), img=await loadImg(small); let c=null, zu=false;
     try{ const q=localQuad(img); if(q){ const W=img.width,H=img.height, cx=q.reduce((s,p)=>s+p[0],0)/4, cy=q.reduce((s,p)=>s+p[1],0)/4;
       c=warpDoc(img,q.map(p=>[Math.max(0,Math.min(W-1,(cx+(p[0]-cx)*1.015)*W)),Math.max(0,Math.min(H-1,(cy+(p[1]-cy)*1.015)*H))])); zu=true; } }catch(e){}
     if(!c){ c=document.createElement("canvas"); c.width=img.width; c.height=img.height; c.getContext("2d").drawImage(img,0,0); }
     if(!ocr){ if(!zu&&typeof docFix==="function"&&typeof st!=="undefined"&&st.sample){ try{ const r=await docFix(f); return {blob:r.blob,text:"",gedreht:false,zugeschnitten:true}; }catch(e){} } return {blob:await toBlob(c),text:"",gedreht:false,zugeschnitten:zu}; }
-    let best={c,text:await ocr(await toBlob(c))||"",deg:0};
-    if(textWert(best.text)<30){ for(const deg of [90,270]){ const r=rot(c,deg), t=await ocr(await toBlob(r))||""; if(textWert(t)>textWert(best.text)*1.3+4) best={c:r,text:t,deg}; } }
+    const t0=await ocr(await toBlob(c)); let best={c,text:t0||"",deg:0};
+    if(t0!=null&&textWert(best.text)<30){ for(const deg of [180,90,270]){ const r=rot(c,deg), t=await ocr(await toBlob(r))||""; if(textWert(t)>textWert(best.text)*1.3+4) best={c:r,text:t,deg}; if(textWert(best.text)>=40) break; } }
     return {blob:await toBlob(best.c),text:best.text,gedreht:!!best.deg,zugeschnitten:zu}; };
   /* PDF richten: Text-Seiten bleiben, Foto-Seiten werden gerichtet → {file, pages:[Bild-Blobs], text, geaendert} */
   window.pdfRichten=async function(file,ocr,info){ ocr=ocr===undefined?(window.joumOcrText||null):ocr;
@@ -65,12 +65,12 @@
          Foto-Knopf → ein Bild (Seiten untereinander bzw. als Raster).
      Ausgenommen: Kamera-Felder (capture), Logos/Hausbild (feste Bildtypen), CSV/ZIP/Video, data-selbst. */
   const istPdfD=f=>f&&(f.type==="application/pdf"||/\.pdf$/i.test(f.name||""));
-  async function pdfBilder(f){ try{ if(window.pdfRichten){ const r=await window.pdfRichten(f,null); return r.pages||[]; } }catch(e){ console.warn("pdfBilder",e); } return []; }
+  async function pdfBilder(f){ try{ if(window.pdfRichten){ const r=await window.pdfRichten(f); return r.pages||[]; } }catch(e){ console.warn("pdfBilder",e); } return []; }
   async function bildKlein(b,max){ try{ if(typeof compress==="function") return await compress(b,max); }catch(e){} return b; }
   window.jhZusammenPdf=async function(files,info){ const pages=[]; let k=0;
     for(const f of files){ k++; if(info) info(k,files.length);
       if(istPdfD(f)) pages.push(...await pdfBilder(f));
-      else { try{ pages.push((await window.seiteRichten(f,null)).blob); }catch(e){ pages.push(await bildKlein(f,2000)); } } }
+      else { try{ pages.push((await window.seiteRichten(f)).blob); }catch(e){ pages.push(await bildKlein(f,2000)); } } }
     if(!pages.length) return files[0]||null;
     const pdf=await window.bilderZuPdf(pages); return new File([pdf],`Dokument_${files.length}_Dateien.pdf`,{type:"application/pdf"}); };
   window.jhZusammenBild=async function(blobs){ const ims=[]; for(const b of blobs){ try{ const u=URL.createObjectURL(await bildKlein(b,1600)); const im=new Image(); im.src=u; await im.decode(); ims.push(im); URL.revokeObjectURL(u); }catch(e){} }

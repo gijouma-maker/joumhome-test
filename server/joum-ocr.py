@@ -65,8 +65,12 @@ class Dienst(BaseHTTPRequestHandler):
             if im is None:
                 return self._json(400, {"fehler": "Bild nicht lesbar"})
             t0 = time.time()
+            ohne_cls = bool(d.get("ohne_cls"))  # für die Lage-Prüfung: ohne Zeilen-Drehung, damit „auf dem Kopf“ erkannt wird
             with _sperre:
-                r = _ocr(im)
+                try:
+                    r = _ocr(im, use_cls=False) if ohne_cls else _ocr(im)
+                except TypeError:
+                    r = _ocr(im)
             boxes = getattr(r, "boxes", None); txts = getattr(r, "txts", None); scores = getattr(r, "scores", None)
             if boxes is None or txts is None:
                 return self._json(200, {"text": "", "zeilen": [], "ms": int((time.time() - t0) * 1000)})

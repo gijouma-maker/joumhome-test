@@ -264,10 +264,18 @@ ACT.stapelOpen=async()=>{ await laden();
 const TK="jh_teilen_haeufig", TI="jh_teilen_immer";
 const lsJ=(k,d)=>{ try{ return JSON.parse(localStorage.getItem(k))??d; }catch(e){ return d; } }, lsS=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
 async function teilenUebernehmen(files,oid,immer){ closeSheet(); await laden(); const h=lsJ(TK,{}); const k=oid||"_auto"; h[k]=(h[k]||0)+1; lsS(TK,h); if(immer) lsS(TI,oid||"_auto");
-  S.objekt=oid||""; const n=await hinzu(files); st.tab="start"; render();
+  files=await bankWeiche([...files]); if(!files.length) return; S.objekt=oid||""; const n=await hinzu(files); st.tab="start"; render();
   toast(n?`✓ ${n} Beleg${n>1?"e":""} ${oid?"für "+(st.data.objekte[oid]?.name||"Haus"):""} übernommen – die KI liest im Hintergrund`:"Datei konnte nicht gelesen werden"); }
+/* Nichts angekommen (14.12.): statt nur einer Meldung ein Fenster mit „Datei auswählen“ und was genau ankam */
+function teilenLeer(g){ const d=(g.diag||[]).length?g.diag.join("<br>"):`${esc(String(g.anzahl??"0"))} Datei(en) empfangen`;
+  openSheet(`<div class="spread"><h2>Datei kam nicht an</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+  <div class="small">${g.fehlt?"Die App war beim Teilen noch nicht bereit.":g.text?"Die andere App hat nur einen Text oder Link geschickt, keine Datei.":"Die andere App hat keine lesbare PDF- oder Foto-Datei mitgeschickt."} Wähle die Datei einfach hier aus – z. B. aus „Downloads“.</div>
+  <div class="row"><button type="button" class="btn pri upl" data-upl-cam="tlCam" data-upl-gal="tlGal">${typeof UPLSVG!=="undefined"?UPLSVG:""}<span>Datei auswählen</span></button><input id="tlCam" class="hide" type="file" accept="image/*" capture="environment"><input id="tlGal" class="hide" type="file" accept="image/*,application/pdf,.pdf" multiple data-selbst></div>
+  <details class="small" style="margin-top:8px"><summary>Was angekommen ist</summary><div style="margin-top:6px">${d}${g.text?`<br>Text: ${esc(String(g.text).slice(0,160))}`:""}</div></details>`);
+  const go=e=>{ const fs=[...e.target.files]; e.target.value=""; if(fs.length&&window.dokEingang){ closeSheet(); window.dokEingang(fs); } };
+  document.getElementById("tlGal").onchange=go; document.getElementById("tlCam").onchange=go; }
 async function teilenFenster(g){ const files=(g.files||[]).filter(f=>/^image\//.test(f.type)||f.type==="application/pdf"||/\.(pdf|jpe?g|png|heic|webp)$/i.test(f.name||""));
-  if(!files.length){ toast(g.fehlt?"Bitte nochmal teilen – die App war noch nicht bereit":g.text?"Nur Text geteilt – bitte die Datei (PDF/Foto) teilen":"Keine PDF oder Foto erhalten"); return; }
+  if(!files.length){ teilenLeer(g); return; }
   const obs=list("objekte").filter(o=>!o.verkauft), h=lsJ(TK,{}), immer=lsJ(TI,"");
   const name=o=>o?(st.data.objekte[o]?.name||o):"KI erkennt das Haus";
   if(immer&&(immer==="_auto"||st.data.objekte[immer])){ let t=3; const oid=immer==="_auto"?"":immer;
@@ -285,7 +293,12 @@ async function teilenFenster(g){ const files=(g.files||[]).filter(f=>/^image\//.
 (async()=>{ if(typeof window.joumGeteilt!=="function"||!/[?&]geteilt=/.test(location.search)) return;
   for(let i=0;i<60;i++){ try{ if(isAdmin()&&!isTenant()&&list("objekte").length) break; }catch(e){} await new Promise(r=>setTimeout(r,250)); }
   try{ const g=await window.joumGeteilt(); if(g){ if(window.dokEingang&&(g.files||[]).length){ const h=lsJ(TK,{}), im=lsJ(TI,""), top=Object.entries(h).filter(([k])=>k!=="_auto"&&st.data.objekte[k]).sort((a,b)=>b[1]-a[1])[0]; window.dokEingang(g.files,(im&&im!=="_auto"&&st.data.objekte[im])?im:(top?top[0]:"")); } else teilenFenster(g); } }catch(e){ toast("Teilen fehlgeschlagen: "+(e.message||e)); } })();
-window.__jhTeilenTest=teilenFenster;
-window.__jhBelegeHinzu=async(files,oid)=>{ await laden(); S.objekt=oid||""; if(oid){ const h=lsJ(TK,{}); h[oid]=(h[oid]||0)+1; lsS(TK,h); } return hinzu(files); };
+window.__jhTeilenTest=teilenFenster; window.__jhTeilenLeer=teilenLeer;
+/* Kontoauszug als „Beleg“ geschickt? → nicht als Beleg speichern, sondern Mieteingänge zuordnen (14.12.: 2 Kontoauszüge wurden als Belege über 7.023,80 € gelesen) */
+async function bankWeiche(files){ const rest=[]; for(const f of files){ let tx=null;
+    if((f.type==="application/pdf"||/\.pdf$/i.test(f.name||""))&&typeof pdfZeilen==="function"){ try{ const z=await pdfZeilen(f), t=z.join("\n"); if(/kontoauszug|kontostand|buchungstag|wertstellung|valuta|ums(ä|ae)tze/i.test(t)){ const x=parseBankText(z); if(x.length>=2) tx=x; } }catch(e){} }
+    if(tx){ setTimeout(()=>window.openBankTx&&window.openBankTx(tx),500); toast("Das ist ein Kontoauszug – die Eingänge werden den Mieten zugeordnet"); } else rest.push(f); }
+  return rest; }
+window.__jhBelegeHinzu=async(files,oid)=>{ files=await bankWeiche([...files]); if(!files.length) return 0; await laden(); S.objekt=oid||""; if(oid){ const h=lsJ(TK,{}); h[oid]=(h[oid]||0)+1; lsS(TK,h); } return hinzu(files); };
 setTimeout(async()=>{ try{ if(isAdmin()&&!isTenant()){ await laden(); if(S.items.length){ toast(`${S.items.length} Bons warten noch – KI liest im Hintergrund weiter`); arbeiten(); } } }catch(e){} },5000);
 })();

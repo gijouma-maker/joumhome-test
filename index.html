@@ -1138,7 +1138,34 @@ function parseCamt(text){
   return [...x.getElementsByTagNameNS("*","Ntry")].map(n=>{ const amt=Number(g(n,"Amt")?.textContent||0), cd=g(n,"CdtDbtInd")?.textContent; const dt=(g(g(n,"BookgDt")||n,"Dt")?.textContent||g(n,"DtTm")?.textContent||"").slice(0,10); const dbtr=g(n,"Dbtr"), acct=g(n,"DbtrAcct");
     return {datum:dt,betrag:cd==="DBIT"?-amt:amt,name:(dbtr?g(dbtr,"Nm")?.textContent:"")||"",zweck:[...n.getElementsByTagNameNS("*","Ustrd")].map(u=>u.textContent).join(" ").trim(),iban:acct?(g(acct,"IBAN")?.textContent||""):""}; }).filter(t=>t.datum);
 }
+/* Kontoauszug als PDF (14.12., Giyan: „PDF von der Bank mit den Eingängen“): Text der PDF (oder Joum-OCR bei Scans) → Buchungen.
+   Bleibt auf dem Gerät/Lenovo – keine Cloud. */
+async function pdfZeilen(file){ if(!await loadPdfJs()) throw new Error("PDF-Programm lädt nicht");
+  const doc=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise, out=[];
+  for(let i=1;i<=Math.min(doc.numPages,40);i++){ const pg=await doc.getPage(i), tc=await pg.getTextContent();
+    const its=tc.items.filter(x=>String(x.str).trim()).map(x=>({t:x.str,x:x.transform[4],y:Math.round(x.transform[5])}));
+    if(its.length<8&&window.joumOcrText){ const v1=pg.getViewport({scale:1}), vp=pg.getViewport({scale:Math.min(3,2200/Math.max(v1.width,v1.height))}), c=document.createElement("canvas"); c.width=vp.width; c.height=vp.height; const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,c.width,c.height); await pg.render({canvasContext:x,viewport:vp}).promise;
+      const b=await new Promise(r=>c.toBlob(r,"image/jpeg",0.9)); const t=await window.joumOcrText(b); if(t) out.push(...t.split(/\n/)); continue; }
+    const rows=[]; its.sort((a,b)=>b.y-a.y||a.x-b.x).forEach(it=>{ const r=rows.find(r=>Math.abs(r.y-it.y)<=3); if(r) r.its.push(it); else rows.push({y:it.y,its:[it]}); });
+    rows.forEach(r=>out.push(r.its.sort((a,b)=>a.x-b.x).map(x=>x.t).join("  ").replace(/\s{3,}/g,"  ").trim())); }
+  return out; }
+function parseBankText(lines){
+  const all=lines.join("\n"), jahr=(all.match(/\b(20\d{2})\b/)||[,String(new Date().getFullYear())])[1];
+  const DAT=/^\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})?/, BET=/(^|[\s(])([+-]?)\s?(\d{1,3}(?:\.\d{3})*,\d{2})(\s?-)?(?:\s?(S|H)\b)?/g;
+  const SKIP=/alter kontostand|neuer kontostand|kontostand am|saldo|übertrag|uebertrag|summe|zwischensumme|seite \d/i;
+  const tx=[]; let cur=null;
+  for(const raw of lines){ const l=String(raw||"").trim(); if(!l) continue; const d=l.match(DAT);
+    const bs=[...l.matchAll(BET)].map(m=>({v:deNum(m[3]),neg:m[2]==="-"||!!m[4]||m[5]==="S",pos:m[2]==="+"||m[5]==="H"}));
+    if(d&&bs.length&&!SKIP.test(l)){ const y=d[3]?(d[3].length===2?"20"+d[3]:d[3]):jahr; const b=bs.find(x=>x.neg||x.pos)||bs[0];
+      let rest=l.replace(DAT,"").replace(/^\s*\d{1,2}\.\d{1,2}\.(\d{2,4})?/,"").replace(BET," ").replace(/\s{2,}/g," ").trim();
+      cur={datum:`${y}-${pad(+d[2])}-${pad(+d[1])}`,betrag:b.v,neg:b.neg,pos:b.pos,name:"",zweck:rest,iban:"",z:0}; tx.push(cur); continue; }
+    if(SKIP.test(l)){ cur=null; continue; }
+    if(cur&&cur.z<4){ const ib=l.replace(/\s/g,"").match(/DE\d{20}/); if(ib&&!cur.iban) cur.iban=ib[0]; if(!cur.name&&!/^(iban|bic|end-to-end|mandat|gläubiger|referenz)/i.test(l)) cur.name=l.replace(/\s{2,}/g," ").slice(0,80); cur.zweck=(cur.zweck+" "+l).trim(); cur.z++; } }
+  const PLUS=/gutschrift|eingang|zahlungseingang|überweisung von|uebw von|miete|lohn|gehalt|habenzins/i, MINUS=/lastschrift|kartenzahlung|abbuchung|entgelt|dauerauftrag|überweisung an|auszahlung|geldautomat|gebühr/i;
+  return tx.filter(t=>t.betrag!=null&&/^\d{4}-\d{2}-\d{2}$/.test(t.datum)).map(t=>{ let neg=t.neg; if(!t.neg&&!t.pos){ const z=t.zweck||""; neg=MINUS.test(z)&&!PLUS.test(z); } return {datum:t.datum,betrag:neg?-Math.abs(t.betrag):Math.abs(t.betrag),name:t.name||(t.zweck||"").split(" ").slice(0,3).join(" "),zweck:t.zweck,iban:t.iban}; });
+}
 async function readBankFile(file){
+  if(file.type==="application/pdf"||/\.pdf$/i.test(file.name||"")){ const tx=parseBankText(await pdfZeilen(file)); if(!tx.length) throw new Error("Keine Buchungen in der PDF gefunden"); return tx; }
   const buf=await file.arrayBuffer(); let text=new TextDecoder("utf-8").decode(buf); if(text.includes(String.fromCharCode(65533))) text=new TextDecoder("windows-1252").decode(buf);
   return /<Document|<BkToCstmrStmt/i.test(text)?parseCamt(text):parseCsv(text);
 }
@@ -1165,12 +1192,19 @@ function openBank(){
   if(!isAdmin()) return;
   if(!bankOk()){ openSheet(`<div class="spread"><h2>Bankabgleich</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="note">Der Bankabgleich ist noch nicht freigegeben. ${st.role==="master"?"Du kannst ihn unter Mein Profil → Bankabgleich erlauben.":"Nur der Master-Admin kann ihn in seinem Profil erlauben."}</div>${st.role==="master"?`<div class="row end"><button class="btn pri" data-act="settings">Zu meinem Profil</button></div>`:""}`); return; }
   openSheet(`<div class="spread"><h2>Bankabgleich</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
-  <div class="small">So geht's bei der Sparkasse: Online-Banking → Umsätze → Zeitraum wählen → Export als <b>CSV-CAMT</b> (oder CAMT/XML). Andere Banken: Umsätze als CSV exportieren.</div>
+  <div class="small">So geht's bei der Sparkasse: Online-Banking → Umsätze → Zeitraum wählen → Export als <b>CSV-CAMT</b> (oder CAMT/XML). Andere Banken: Umsätze als CSV exportieren. <b>Oder einfach den Kontoauszug als PDF</b> – die App liest die Eingänge daraus.</div>
   <div class="note info">Die Datei wird nur auf diesem Gerät gelesen und nicht hochgeladen. Gespeichert werden nur die Mietzahlungen, die du bestätigst.</div>
-  <div class="row"><label class="btn pri" for="bankFile">Kontoauszug-Datei wählen</label><input id="bankFile" class="hide" type="file" accept=".csv,.txt,.xml,text/csv,application/xml,text/xml"></div>
+  <div class="row"><label class="btn pri" for="bankFile">Kontoauszug-Datei wählen</label><input id="bankFile" class="hide" type="file" accept=".csv,.txt,.xml,text/csv,application/xml,text/xml,application/pdf,.pdf" data-selbst></div>
   <div id="bankOut"></div>`);
-  $("#bankFile").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const tx=await readBankFile(f); bankResult(tx); }catch(err){ console.error(err); $("#bankOut").innerHTML=`<div class="note">Die Datei konnte nicht gelesen werden. Bitte als CSV oder CAMT (XML) exportieren.</div>`; } };
+  $("#bankFile").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const tx=await readBankFile(f); bankResult(tx); }catch(err){ console.error(err); $("#bankOut").innerHTML=`<div class="note">Die Datei konnte nicht gelesen werden (${esc(err.message||"")}). Bitte als PDF, CSV oder CAMT (XML) versuchen.</div>`; } };
 }
+/* Kontoauszug direkt aus „Hochladen“/„Teilen“ (14.12.) */
+window.openBankTx=function(tx){ if(!isAdmin()) return;
+  if(!bankOk()&&st.role!=="master"){ toast("Bankabgleich ist noch nicht freigegeben"); return; }
+  openSheet(`<div class="spread"><h2>Kontoauszug – Mieteingänge</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+  <div class="small">Gelesen aus deinem Kontoauszug (bleibt auf deinem Server). Haken = wird als Miete gebucht. Bitte kurz prüfen.</div><div id="bankOut"></div>`);
+  if(!tx||!tx.length){ $("#bankOut").innerHTML=`<div class="note">In der Datei wurden keine Buchungen gefunden. Ist es ein Kontoauszug mit Datum und Betrag je Zeile? Sonst als CSV aus dem Online-Banking versuchen.</div>`; return; }
+  bankResult(tx); };
 function bankResult(tx){
   const used=usedTx(); const inc=tx.filter(t=>t.betrag>0);
   BANK=inc.map((t,i)=>{ const k=txKey(t), mt=used.has(k)?null:matchTx(t); return {i,t,k,dup:used.has(k),m:mt?.m||null,why:mt?.why||"",monat:monthFromTx(t),on:!!mt&&!used.has(k)}; });
@@ -2213,7 +2247,12 @@ async function fixZuordnen(oid,pre,f){ const kand=list("fixkosten").filter(x=>x.
   try{ if(st.assets) r.dokAsset=(await st.assets.upload(f.type==="application/pdf"?f:await compress(f,2000))).id; }catch(e){}
   if(Object.keys(abw).length){ r.abw=abw; r.abwQuelle="Dokument"; } else { delete r.abw; delete r.abwQuelle; }
   await st.db.collection("fixkosten").doc(alt.id).set(r); closeSheet();
-  toast(Object.keys(abw).length?`Dokument zu „${alt.kategorie}“ gelegt – Zahlen weichen ab, siehe „Heute“`:`✓ Dokument zu „${alt.kategorie}“ gelegt – alles stimmt${Object.keys(upd).length?", fehlende Angaben ergänzt":""}`); render(); return true; }
+  toast(Object.keys(abw).length?`Dokument zu „${alt.kategorie}“ gelegt – Zahlen weichen ab, siehe „Heute“`:`✓ Dokument zu „${alt.kategorie}“ gelegt – alles stimmt${Object.keys(upd).length?", fehlende Angaben ergänzt":""}`); render(); return alt.id; }
+let FIX_GELESEN=null;
+function fixGelesenHtml(){ const g=FIX_GELESEN; if(!g) return ""; FIX_GELESEN=null; const v=g.v||{}; const zeile=(l,x)=>x==null||x===""?"":`<div>${l}: <b>${esc(String(x))}</b></div>`;
+  return `<details class="small" style="margin:4px 0 8px"><summary>Was die KI gelesen hat (${esc(g.quelle)}, ${g.seiten} Seite${g.seiten>1?"n":""})</summary><div style="margin-top:6px">${g.fehler?`<div class="note">${esc(g.fehler)}</div>`:""}
+  ${zeile("Anbieter",v.anbieter)}${zeile("Art",v.kategorie)}${zeile("Rate/Betrag",v.betrag!=null?eur(num(v.betrag)):"")}${zeile("Zeitraum",v.intervall)}${zeile("Darlehen",v.darlehen!=null?eur(num(v.darlehen)):"")}${zeile("Sollzins %",v.zinssatz)}${zeile("Zinsbindung bis",v.zinsbindung)}${zeile("Seit",v.seit)}${zeile("Bis",v.bis)}
+  ${Object.keys(v).length?"":"<div>Die KI hat nichts erkannt.</div>"}${g.txt?`<div style="margin-top:6px;opacity:.75">Gelesener Text (Anfang):</div><div style="white-space:pre-wrap;max-height:180px;overflow:auto;font-size:12px;opacity:.75">${esc(g.txt.slice(0,1200))}</div>`:""}</div></details>`; }
 async function fixScan(oid){
   openSheet(`<div class="spread"><h2>Kosten hochladen</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="small">Foto oder Datei (PDF, Bild) von Kreditvertrag, Abschlag der Stadtwerke, Wasser-/Abwasserbescheid, Müllgebühren, Reinigungsrechnung, Versicherung … Claude liest Anbieter, Betrag und Zeitraum aus.</div>
@@ -2221,14 +2260,22 @@ async function fixScan(oid){
   <div class="small" id="fxSt"></div>`);
   const go=async inp=>{ const fs=[...inp.files]; inp.value=""; if(!fs.length) return; const stEl=$("#fxSt"); stEl.textContent="Seiten werden gerade gerückt …";
     /* Mehrere Fotos oder PDF (z. B. Kreditvertrag mit vielen Seiten) → gerichtet → EIN PDF (13.12.) */
-    const pages=[]; for(const x of fs){ try{ if(x.type==="application/pdf"||/\.pdf$/i.test(x.name||"")){ const R=await pdfRichten(x); pages.push(...R.pages); } else pages.push((await seiteRichten(x)).blob); }catch(e){ pages.push(await compress(x)); } }
+    const pages=[]; let txt=""; for(const x of fs){ try{ if(x.type==="application/pdf"||/\.pdf$/i.test(x.name||"")){ const R=await pdfRichten(x); pages.push(...R.pages); txt+=(R.text||"")+"\n"; } else { const R=await seiteRichten(x); pages.push(R.blob); txt+=(R.text||"")+"\n"; } }catch(e){ pages.push(await compress(x)); } }
+    txt=txt.replace(/[ \t]+/g," ").trim(); /* Text aller Seiten (PDF-Text bzw. Joum-OCR) → die KI liest den TEXT statt 3 Bilder: schneller und genauer (14.12.) */
     let f=fs.length===1&&fs[0].type==="application/pdf"?fs[0]:new File([await imagesToPdf(pages)],"Dokument.pdf",{type:"application/pdf"});
     let img=pages[0]?await compress(pages[0]):null; stEl.textContent=`${pages.length} Seite(n) bereit`;
-    let v={}; if(img&&st.sample){ stEl.textContent="Claude liest die Kosten aus …"; const r=await aiJson(`Das Dokument ist eine Rechnung, ein Bescheid, ein Abschlagsplan oder ein Kreditvertrag zu laufenden Kosten eines Mietshauses in Deutschland. Antworte nur mit JSON:
+    let v={}, kiFehler=""; if(img&&st.sample){ stEl.textContent="Claude liest die Kosten aus …"; const mitText=txt.length>200; const r=await aiJson(`Das Dokument ist eine Rechnung, ein Bescheid, ein Abschlagsplan oder ein Kreditvertrag zu laufenden Kosten eines Mietshauses in Deutschland. Antworte nur mit JSON:
 {"anbieter":"Firma/Behörde","kategorie":"genau einer aus ${JSON.stringify(FIXKAT)}","betrag":regelmäßiger Betrag in Euro als Zahl (Abschlag bzw. Rate, nicht Jahressumme, außer es gibt nur eine Jahressumme),"intervall":"genau einer aus ${JSON.stringify(Object.keys(FIXINT))}","seit":"YYYY-MM-DD oder null","bis":"YYYY-MM-DD oder null","umlage":true wenn nach Betriebskostenverordnung auf Mieter umlegbar (z. B. Wasser, Müll, Grundsteuer, Versicherung, Reinigung), sonst false,"notiz":"kurz, z. B. Vertrags- oder Kundennummer"}
-Bei einer Kreditrate: monatliche Rate (Zins + Tilgung). Bei Kreditvertrag oder Tilgungsplan zusätzlich: "darlehen":Darlehensbetrag bzw. Restschuld zum Datum "seit" als Zahl,"zinssatz":Sollzins in Prozent pro Jahr als Zahl,"zinsbindung":Ende der Sollzinsbindung YYYY-MM-DD oder null.`,await Promise.all(pages.slice(0,3).map(p=>compress(p)))); v=r.v||{}; if(r.err) toast(r.err); }
+Bei einer Kreditrate: monatliche Rate (Zins + Tilgung). Bei Kreditvertrag oder Tilgungsplan zusätzlich: "darlehen":Darlehensbetrag bzw. Restschuld zum Datum "seit" als Zahl,"zinssatz":Sollzins in Prozent pro Jahr als Zahl,"zinsbindung":Ende der Sollzinsbindung YYYY-MM-DD oder null.
+Hinweise Kredit: Die Rate heißt oft „monatliche Rate“, „Annuität“, „Teilzahlung“ oder „Leistungsrate“; der Zins „Sollzinssatz (gebunden)“, nicht der Effektivzins; der Darlehensbetrag „Nettodarlehensbetrag“ oder „Darlehensnennbetrag“; Zinsbindung „Sollzinsbindung bis“ bzw. „Festschreibung bis“. Bei Bausparverträgen oder mehreren Darlehen: das Hauptdarlehen.${mitText?`
+
+Text des Dokuments (alle Seiten, maschinell gelesen):
+"""
+${txt.slice(0,12000)}
+"""`:""}`,mitText?null:await Promise.all(pages.slice(0,3).map(p=>compress(p)))); v=r.v||{}; if(r.err){ kiFehler=r.err; toast(r.err); } }
+    FIX_GELESEN={v,txt:txt.slice(0,2500),seiten:pages.length,fehler:kiFehler,quelle:txt.length>200?"Text aller Seiten":"Bilder der ersten 3 Seiten"};
     const pre={anbieter:v.anbieter||"",kategorie:FIXKAT.includes(v.kategorie)?v.kategorie:"Sonstiges",betrag:num(v.betrag),intervall:FIXINT[v.intervall]?v.intervall:"monatlich",seit:v.seit||"",bis:v.bis||"",umlage:!!v.umlage,notiz:v.notiz||"",darlehen:num(v.darlehen),zinssatz:num(v.zinssatz),zinsbindung:v.zinsbindung||""};
-    if(v.betrag!=null&&await fixZuordnen(oid,pre,f)) return;
+    if(v.betrag!=null){ const zid=await fixZuordnen(oid,pre,f); if(zid){ setTimeout(()=>openFix(oid,zid),400); return; } }
     openFix(oid,null,pre,f);
   };
   $("#fxCam").onchange=e=>go(e.target); $("#fxFile").onchange=e=>go(e.target);
@@ -2236,7 +2283,7 @@ Bei einer Kreditrate: monatliche Rate (Zins + Tilgung). Bei Kreditvertrag oder T
 function openFix(oid,id,pre={},file=null){
   const x=id?st.data.fixkosten[id]:{objektId:oid,intervall:"monatlich",kategorie:"Kreditrate Bank",...pre}; if(!x) return; oid=x.objektId;
   openSheet(`<div class="spread"><h2>${id?"Kosten bearbeiten":"Laufende Kosten"}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
-  ${file?`<div class="note info">Ausgelesen – bitte prüfen und speichern.</div>`:""}
+  ${file?`<div class="note info">Ausgelesen – bitte prüfen und speichern.</div>`:(FIX_GELESEN?`<div class="note info">Ausgelesen und dem vorhandenen Eintrag zugeordnet – bitte prüfen.</div>`:"")}${fixGelesenHtml()}
   <div class="fields">
    <div class="field full"><label for="fx_k">Art</label><select id="fx_k">${FIXKAT.map(k=>`<option value="${esc(k)}"${x.kategorie===k?" selected":""}>${esc(k)}</option>`).join("")}</select></div>
    <div class="field full"><label for="fx_a">Anbieter</label><input id="fx_a" type="text" value="${esc(x.anbieter||"")}" placeholder="z. B. Sparkasse, Stadtwerke Bad Salzuflen"></div>
@@ -3400,6 +3447,8 @@ function warpDoc(img,q){ // q: 4 Punkte in Bildpixeln, Reihenfolge oben-links, o
 function rotateCanvas(src,deg){ const r=((deg%360)+360)%360; if(!r) return src; const c=document.createElement("canvas"); c.width=r%180?src.height:src.width; c.height=r%180?src.width:src.height; const g=c.getContext("2d"); g.translate(c.width/2,c.height/2); g.rotate(r*Math.PI/180); g.drawImage(src,-src.width/2,-src.height/2); return c; }
 const canvasBlob=c=>new Promise(r=>c.toBlob(b=>r(b),"image/jpeg",0.86));
 async function docFix(file){
+  /* Mit Joum-OCR (Lenovo): zuschneiden + gerade rücken + aufrecht drehen (auch „auf dem Kopf“) – schneller und sicherer als die Bild-KI (14.12.) */
+  if(window.joumOcrText&&window.seiteRichten){ try{ const r=await window.seiteRichten(file); if(r&&r.text) return {blob:r.blob,changed:!!(r.zugeschnitten||r.gedreht),orig:await compress(file,1600)}; }catch(e){ console.warn("seiteRichten",e); } }
   try{
     const small=await compress(file,1600); const img=await loadImg(small);
     const W=img.width,H=img.height; let loc=localQuad(img);

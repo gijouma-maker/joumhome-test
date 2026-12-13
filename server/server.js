@@ -307,6 +307,8 @@ function kiLokal(job) { // eine Anfrage nach der anderen, Fotos vor Übersetzung
 }
 /* Was die eigene KI gerade tut – für die Anzeige „Heute“ (wie lange noch?) */
 const KISTAT = { jetzt: null, dauer: [] };
+/* Gehalt, Bank, Kredit, Ausweis, Selbstauskunft, Mietvertrag bleiben IMMER auf dem Lenovo – nie DeepSeek EU, auch wenn sie wie ein Beleg gelesen werden (14.12.) */
+const PRIVAT_DOK = /lohnsteuer|gehalt|lohnabrechnung|kontoauszug|darlehen|kreditvertrag|kreditrate|zinsbescheinigung|tilgung|ausweis|selbstauskunft|schufa|mietvertrag|einkommen/i;
 function kiArtVon(job) { const t = String(job.prompt || "") + JSON.stringify(job.nachrichten || "").slice(-3000); return !job.bilder?.length ? "text" : /mietvertrag|vertrag/i.test(t) && !/kassenbon|beleg/i.test(t) ? "vertrag" : "beleg"; }
 async function naechste() {
   if (kiLaeuft || !warteschlange.length) return;
@@ -395,11 +397,11 @@ async function rapidBereit() {
   try { const r = await fetch((process.env.WN_OCR_URL || "http://127.0.0.1:8868") + "/gesund", { signal: AbortSignal.timeout(1500) }); RAPID.ok = r.ok; } catch (e) { RAPID.ok = false; }
   RAPID.t = Date.now(); return RAPID.ok;
 }
-async function rapidOcr(b64) {
+async function rapidOcr(b64, opt) {
   const t0 = Date.now();
   if (KISTAT.jetzt) Object.assign(KISTAT.jetzt, { schritt: "ocr", phase: "lesen", schrittSeit: t0 });
   try {
-    const r = await fetch((process.env.WN_OCR_URL || "http://127.0.0.1:8868") + "/ocr", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bild: b64 }), signal: AbortSignal.timeout(60e3) });
+    const r = await fetch((process.env.WN_OCR_URL || "http://127.0.0.1:8868") + "/ocr", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bild: b64, ohne_cls: !!(opt && opt.ohneCls) }), signal: AbortSignal.timeout(60e3) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { console.error("Joum-OCR:", j.fehler || r.status); return null; }
     KIMESS.push({ art: "ocr", modell: "joum-ocr (RapidOCR)", bilder: 1, gesamt: Math.round((Date.now() - t0) / 100) / 10, laden: 0, lesen: Math.round((j.ms || 0) / 100) / 10, lesenTokens: 0, antworten: 0, antwortTokens: 0, zeit: jetzt() }); if (KIMESS.length > 20) KIMESS.shift();
@@ -518,7 +520,7 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
       const mitBild = /vl|vision|llava|gemma3/i.test(CFG.ollamaModell) && !nurText; // Verträge (oft handschriftlich) behalten das Bild // Bild nur, wenn die OCR zu wenig Text fand – spart auf dem Laptop viele Minuten
       if (Array.isArray(nachrichten) && nachrichten.length) { nachrichten = nachrichten.slice(); const l = nachrichten.at(-1); nachrichten[nachrichten.length - 1] = { ...l, content: (typeof l.content === "string" ? l.content : JSON.stringify(l.content)) + zusatz }; }
       else prompt = String(prompt || "") + zusatz;
-      if (CFG.dsKey && art0 === "beleg" && genugText && !(Array.isArray(nachrichten) && nachrichten.length)) { const ds = await deepseekEU({ prompt, json: alsJson }); if (ds) return ds.replace(/^```(?:json)?\s*|\s*```$/g, ""); } // DeepSeek EU: Sekunden statt Minuten; bei Fehler/Grenze weiter lokal
+      if (CFG.dsKey && art0 === "beleg" && genugText && !PRIVAT_DOK.test(String(prompt || "")) && !(Array.isArray(nachrichten) && nachrichten.length)) { const ds = await deepseekEU({ prompt, json: alsJson }); if (ds) return ds.replace(/^```(?:json)?\s*|\s*```$/g, ""); } // DeepSeek EU: Sekunden statt Minuten; bei Fehler/Grenze weiter lokal
       if (!mitBild) bilder = [];
       else if (kiArtVon({ prompt, nachrichten, bilder }) === "vertrag" && bilder.length > 2) bilder = bilder.slice(0, 2); // jedes Bild kostet auf dem Prozessor Minuten; Text aller Seiten ist schon dabei
     }
@@ -971,7 +973,8 @@ async function api(req, res, url) {
     if (!istTeam(u) && u.rolle !== "master") return json(res, 403, { fehler: "Nur Vermieter/Team" });
     const bild = await body(req, 12e6);
     if (!(await rapidBereit())) return json(res, 200, { text: null, grund: "Joum-OCR läuft nicht" });
-    const t = await rapidOcr(bild.toString("base64"));
+    const roh = /[?&]roh=1/.test(req.url || "");
+    const t = await rapidOcr(bild.toString("base64"), { ohneCls: roh });
     return json(res, 200, { text: t });
   }
   /* KI-Check: warum ist die KI nicht da? (für den Hinweis in der App) */
@@ -1174,6 +1177,17 @@ setTimeout(() => sichern("start"), 5e3);
 
 /* Eigene KI braucht für Verträge mit mehreren Fotos mehrere Minuten – Node bricht sonst nach 5 Minuten ab */
 server.requestTimeout = 0; server.timeout = 0; server.headersTimeout = 120e3; server.keepAliveTimeout = 65e3;
+/* Joum-OCR neu starten, wenn joum-ocr.py mit einem Update neu kam (aktualisieren.cmd startet nur die Apps neu) – 14.12. */
+(function ocrAktuell() {
+  try {
+    const f = path.join(__dirname, "joum-ocr.py"); if (process.platform !== "win32" || !fs.existsSync(f)) return;
+    const h = crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex"), merk = path.join(require("node:os").tmpdir(), "joum-ocr.hash");
+    const alt = fs.existsSync(merk) ? fs.readFileSync(merk, "utf8").trim() : "";
+    if (alt === h) return; fs.writeFileSync(merk, h);
+    const { execFile } = require("node:child_process");
+    execFile("schtasks", ["/End", "/TN", "Joum-OCR"], { windowsHide: true }, () => setTimeout(() => execFile("schtasks", ["/Run", "/TN", "Joum-OCR"], { windowsHide: true }, () => { RAPID.ok = false; RAPID.t = 0; console.log("Joum-OCR neu gestartet (neue Version)"); }), 1500));
+  } catch (e) { console.error("OCR-Neustart:", e.message); }
+})();
 server.listen(CFG.port, CFG.host, () => {
   console.log(`${APP.name}-Server läuft auf http://${CFG.host}:${CFG.port}  ·  KI: ${CFG.kiArt === "lokal" ? "eigene KI (" + CFG.ollamaModell + (CFG.ocrModell ? " + " + CFG.ocrModell + " für Belege" : "") + " über " + CFG.ollamaUrl + ")" : kiAn() ? "Anthropic (" + CFG.kiModell + ")" : "AUS"}`);
   if (!Q.nCount.get().n) console.log("Noch kein Zugang – bitte /anmelden öffnen und den Zugang für " + APP.rollen.owner + " anlegen" + (CFG.setupCode ? " (Einrichtungs-Code aus .env)." : "."));

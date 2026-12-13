@@ -76,17 +76,25 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
   window.joumGeteilt = async function () {
     var q = new URLSearchParams(location.search).get("geteilt"); if (q == null) return null;
     try { var u = new URL(location.href); u.searchParams.delete("geteilt"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); } catch (e) {}
-    var out = { files: [], text: "", fehlt: q === "x" };
+    var out = { files: [], text: "", fehlt: q === "x", anzahl: q, diag: [] };
     try { var c = await caches.open("joum-teilen"), ks = await c.keys();
       for (var i = 0; i < ks.length; i++) { var r = await c.match(ks[i]); if (!r) continue;
         if (/\/text$/.test(ks[i].url)) out.text = await r.text();
-        else { var b = await r.blob(); out.files.push(new File([b], decodeURIComponent(r.headers.get("X-Name") || "datei"), { type: b.type || r.headers.get("Content-Type") || "" })); }
+        else { var b = await r.blob(), nm = decodeURIComponent(r.headers.get("X-Name") || "datei"), ty = b.type || r.headers.get("Content-Type") || "";
+          /* Manche Apps (Bank, Downloads) schicken PDFs ohne richtigen Typ oder ohne Endung → am Dateianfang erkennen (14.12.) */
+          try { var kopf = new Uint8Array(await b.slice(0, 12).arrayBuffer()), hx = Array.prototype.map.call(kopf, function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+            if (hx.indexOf("25504446") === 0) { ty = "application/pdf"; if (!/\.pdf$/i.test(nm)) nm += ".pdf"; }
+            else if (hx.indexOf("ffd8ff") === 0) { ty = "image/jpeg"; if (!/\.jpe?g$/i.test(nm)) nm += ".jpg"; }
+            else if (hx.indexOf("89504e47") === 0) { ty = "image/png"; if (!/\.png$/i.test(nm)) nm += ".png"; }
+            else if (hx.slice(16, 24) === "57454250") { ty = "image/webp"; } } catch (e) {}
+          out.diag.push(nm + " · " + (ty || "?") + " · " + Math.round(b.size / 1024) + " KB");
+          out.files.push(new File([b], nm, { type: ty })); }
         await c.delete(ks[i]); } } catch (e) {}
     return out;
   };
 
   /* Text eines Fotos lesen – Joum-OCR auf dem Lenovo (lokal, 1–3 Sek.), zum automatischen Sortieren (13.12.) */
-  window.joumOcrText = async function (blob) { try { var j = await api("ocr-text", { method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" } }); return j.text == null ? null : String(j.text); } catch (e) { return null; } };
+  window.joumOcrText = async function (blob, opt) { try { var j = await api("ocr-text" + (opt && opt.roh ? "?roh=1" : ""), { method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" } }); return j.text == null ? null : String(j.text); } catch (e) { return null; } };
 
   /* ---------- Dateien ---------- */
   window.__wnBlob = function (id) { return id ? "/api/datei/" + encodeURIComponent(id) : ""; };

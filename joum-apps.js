@@ -199,7 +199,7 @@ window.JOUM_ME='home';
       el.href = L; return;
     }
     e.preventDefault();
-    if (el.dataset.jpclose) { var ov = document.getElementById('jpOv'); if (ov) ov.hidden = true; return; }
+    if (el.dataset.jpclose) { ovZu(); return; }
     if (el.dataset.jpsave) {
       var n = box.querySelector('#jpName'), a = box.querySelector('#jpAdr');
       setzen({ name: n ? n.value.trim() : P.name, adresse: a ? a.value.trim() : P.adresse }, 'profil');
@@ -226,19 +226,23 @@ window.JOUM_ME='home';
   function neuZeichnen() { if (ziel && document.body.contains(ziel)) ziel.innerHTML = html(extraFn ? extraFn() : ''); }
   function zeichnen(el, extra) { ziel = el; extraFn = extra || null; neuZeichnen(); }
 
+  /* Zurück-Taste schließt das Overlay (13.12.) */
+  function ovZu(vomZurueck) { var ov = document.getElementById('jpOv'); if (!ov || ov.hidden) return; ov.hidden = true; window.__ovClose = null;
+    if (!vomZurueck) { try { if (history.state && history.state.jpov) { window.__navIgn = (window.__navIgn || 0) + 1; history.back(); } } catch (e) {} } }
   /* Eigenes Overlay (für Apps ohne passendes Fenster) */
   function oeffnen(extra) {
     var ov = document.getElementById('jpOv');
     if (!ov) {
       ov = document.createElement('div'); ov.id = 'jpOv'; ov.hidden = true; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Joum-Apps');
       ov.innerHTML = '<div class="jp-sh"><div class="jp-top"><h2>Joum-Apps</h2><button class="jp-b" data-jpclose="1" style="margin:0">Schließen</button></div><div id="jpBody"></div></div>';
-      ov.addEventListener('click', function (e) { if (e.target === ov) ov.hidden = true; });
+      ov.addEventListener('click', function (e) { if (e.target === ov) ovZu(); });
       document.body.appendChild(ov);
     }
     zeichnen(document.getElementById('jpBody'), extra);
+    if (ov.hidden) { try { history.pushState(Object.assign({}, history.state || {}, { jpov: 1, sheet: 0 }), ''); } catch (e) {} window.__ovClose = function () { ovZu(true); }; }
     ov.hidden = false;
   }
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { var ov = document.getElementById('jpOv'); if (ov) ov.hidden = true; } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') ovZu(); });
 
   window.JOUM = {
     me: ME, get: function () { return P; }, set: setzen, merge: mischen,

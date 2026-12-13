@@ -3158,7 +3158,7 @@ function navPush(){ if(NAV_POP) return; const k=navKey(); if(k===NAV_LAST) retur
   try{ if(first){ const heim=JSON.stringify({t:"start",s:null,o:null,m:null,os:null}); if(k!==heim){ history.replaceState({jh:1,k:heim},""); history.pushState({jh:1,k},""); } else history.replaceState({jh:1,k},""); }
     else history.pushState({jh:1,k},""); }catch(e){} }
 function navSheetAuf(){ try{ if(!history.state?.sheet) history.pushState({jh:1,k:NAV_LAST,sheet:1},""); }catch(e){} }
-addEventListener("popstate",e=>{
+addEventListener("popstate",e=>{if(window.__navIgn){window.__navIgn--;return}if(window.__jkClose){const f=window.__jkClose;window.__jkClose=null;f();return}if(window.__ovClose){const f=window.__ovClose;window.__ovClose=null;f();return}
   if(NAV_IGN){ NAV_IGN--; return; }
   if($("#bd")?.classList.contains("open")){ NAV_POP=true; try{ closeSheet(); }finally{ NAV_POP=false; } return; }
   const k=e.state?.k; if(!k) return;

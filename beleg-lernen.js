@@ -104,6 +104,11 @@ function ortVorschlag(v){ const h=hk(v.haendler);
   if(fr) return {objektId:fr.objektId,wohnungId:fr.wohnungId||""};
   const os=list("objekte").filter(o=>!o.verkauft&&(typeof inMyObj!=="function"||inMyObj(o.id))); return os.length===1?{objektId:os[0].id,wohnungId:""}:{objektId:"",wohnungId:""}; }
 const fpOf=async f=>{ const b=await crypto.subtle.digest("SHA-256",await f.arrayBuffer()); return [...new Uint8Array(b)].slice(0,12).map(x=>x.toString(16).padStart(2,"0")).join(""); };
+/* Lese-Gedächtnis (13.12.2026): ein Bon-Foto, das die KI schon gelesen hat, wird nie ein zweites Mal gelesen –
+   auch nicht nach Update, Neuladen oder erneutem Hochladen. Schlüssel = Fingerabdruck der Datei. */
+const LCK="joum_lesecache";
+function lcGet(fp){ if(!fp) return null; try{ return (JSON.parse(localStorage.getItem(LCK)||"{}")[fp])||null; }catch(e){ return null; } }
+function lcSet(fp,v){ if(!fp||!v) return; try{ const m=JSON.parse(localStorage.getItem(LCK)||"{}"); m[fp]={...v,_t:Date.now()}; const k=Object.keys(m); if(k.length>400) k.sort((a,b)=>(m[a]._t||0)-(m[b]._t||0)).slice(0,k.length-400).forEach(x=>delete m[x]); localStorage.setItem(LCK,JSON.stringify(m)); }catch(e){} }
 function doppelt(d){ return list("ausgaben").some(a=>a.datum===d.datum&&Math.abs((+a.bonGesamt||+a.betrag||0)-(+d.bonGesamt||+d.betrag||0))<0.01&&(!d.haendler||!a.haendler||hk(a.haendler)===hk(d.haendler))); }
 async function anlegen(it){
   const L=it.pre, qr=L.qr, v={...(L.r.v||{})};
@@ -147,11 +152,11 @@ async function arbeiten(){ if(S.laeuft) return; S.laeuft=true; S.start=S.start||
     let art; while(([it,art]=naechster())[0]){
     /* Gleiches Foto zweimal hochgeladen? (Fingerabdruck der Datei) – dann gar nicht erst lesen */
     try{ it.fp=it.fp||await fpOf(it.file); }catch(e){}
-    if(it.fp&&(list("ausgaben").some(a=>a.bonFp===it.fp)||S.items.some(o=>o!==it&&o.fp===it.fp&&o.fpAn&&o.status!=="fehler"))){ it.status="doppelt"; it.err="Gleiches Foto schon hochgeladen"; zeig(); continue; }
+    if(it.fp&&(list("ausgaben").some(a=>a.bonFp===it.fp)||S.items.some(o=>o!==it&&o.fp===it.fp&&o.fpAn&&["warten","lesen","schwer"].includes(o.status)))){ it.status="doppelt"; it.err="Gleiches Foto schon hochgeladen"; zeig(); continue; }
     it.fpAn=1;
     if(!await nutzen("scans")){ paketSperre("scans"); break; }
     it.status="lesen"; it.durchgang=art; S.durchgang=art; zeig();
-    try{ const blob=await compress(it.file); it.pre=await belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}); it.pre.blob=it.pre.blob||blob;
+    try{ const blob=await compress(it.file); const C=lcGet(it.fp); it.pre=C?{r:C.r,qr:C.qr,blob}:await belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}); it.pre.blob=it.pre.blob||blob; if(!C&&!it.pre.schwer&&it.pre.r&&!it.pre.r.err) lcSet(it.fp,{r:it.pre.r,qr:it.pre.qr||null});
       if(it.pre?.schwer){ it.status="schwer"; it.err=""; }
       else if(it.pre?.r?.err){ it.status="fehler"; it.err=it.pre.r.err; }
       else { const e=await anlegen(it); it.status=e.doppelt?"doppelt":e.fehler?"fehler":"gespeichert"; it.err=e.fehler||""; it.aid=e.id||""; }

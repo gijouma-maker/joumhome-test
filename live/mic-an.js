@@ -1,4 +1,4 @@
-/* Mikrofon & Vorlesen: AUS = grau, durchgestrichen + roter Punkt · AN = farbiger Leuchtring (Vorschlag 2, 13.12.2026)
+/* Mikrofon & Vorlesen: AUS = grau, durchgestrichen (ohne roten Punkt, Wunsch 13.12.) · AN = farbiger Leuchtring (Vorschlag 2, 13.12.2026)
    Gilt für JoumHome, JoumLive und WN. Farbe: data-farbe am <script>-Tag (Gold bzw. WN-Logo-Blau). */
 (function(){
   if(window.__jmic) return; window.__jmic=1;
@@ -9,9 +9,8 @@
   var css=document.createElement("style");
   css.textContent=J+'{position:relative!important;overflow:visible!important;color:#7a756b!important}'
    +J+'::after{content:"";position:absolute;left:50%;top:50%;width:56%;height:2px;border-radius:2px;background:currentColor;transform:translate(-50%,-50%) rotate(45deg);pointer-events:none;display:block}'
-   +J+'::before{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:#e05a4f;pointer-events:none;display:block}'
    +AN.join(",")+'{color:'+F+'!important;background:transparent!important;box-shadow:0 0 0 2px '+F+',0 0 12px rgba('+r+','+g+','+b+',.45)!important}'
-   +AN.map(function(s){return s+"::after,"+s+"::before"}).join(",")+'{display:none!important}';
+   +AN.map(function(s){return s+"::after"}).join(",")+'{display:none!important}';
   (document.head||document.documentElement).appendChild(css);
   /* Spracherkennung des Browsers: während des Zuhörens html.joum-hoert setzen */
   ["SpeechRecognition","webkitSpeechRecognition"].forEach(function(n){

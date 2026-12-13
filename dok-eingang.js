@@ -34,16 +34,17 @@
   const LEX=/^(der|die|das|und|mit|fuer|von|bis|nr|eur|euro|summe|gesamt|datum|strasse|str|miete|mieter|vermieter|vertrag|darlehen|zins|monat|monatlich|rechnung|betrag|mwst|bar|versicherung|bescheid|grundsteuer|seite|herr|frau|bank|sparkasse|kaution|wohnung|haus|objekt|tilgung|uhr|tel|iban|kunde|nummer|jahr|euro|netto|brutto|zahlung|konto|stadt|gmbh|und)$/;
   const woerter_alt=t=>{ let n=0; (String(t||"").match(/[A-Za-zÄÖÜäöüß]{2,}/g)||[]).forEach(w=>{ if(/^[A-ZÄÖÜ]?[a-zäöüß]{2,}$|^[A-ZÄÖÜ]{2,}$/.test(w)) n++; if(LEX.test(norm(w))) n+=3; }); return n; };
   /* Fotos/Seiten richten: gemeinsame Funktion seiteRichten/pdfRichten in fotos-pdf.js (JoumHome + WN) */
+  async function fpVon(f){ try{ const h=await crypto.subtle.digest("SHA-256",await f.arrayBuffer()); return [...new Uint8Array(h)].slice(0,12).map(x=>x.toString(16).padStart(2,"0")).join(""); }catch(e){ return ""; } }
   async function lesen(files,box){ const ocr=window.joumOcrText||null, G=[]; let n=0;
-    for(const f of files){ n++; if(box) box.textContent=`Lese ${n} von ${files.length} …`;
+    for(const f of files){ n++; const fp=await fpVon(f); if(box) box.textContent=`Lese ${n} von ${files.length} …`;
       const pdf=f.type==="application/pdf"||/\.pdf$/i.test(f.name||"");
       if(pdf){ const R=await pdfRichten(f,ocr,(i,m)=>{ if(box) box.textContent=`Datei ${n}/${files.length} · Seite ${i}/${m} …`; }); if(!R.pages.length){ toast("PDF nicht lesbar: "+(f.name||"")); continue; }
         const e=erkenne(R.text,f.name);
-        G.push({pdf:R.file,pages:R.pages,text:R.text,art:e.art,sicher:e.sicher,haus:hausVon(R.text),gerichtet:R.geaendert,name:(R.geaendert?"gerichtet · ":"")+(f.name||"Dokument.pdf")}); continue; }
+        G.push({fp,pdf:R.file,pages:R.pages,text:R.text,art:e.art,sicher:e.sicher,haus:hausVon(R.text),gerichtet:R.geaendert,name:(R.geaendert?"gerichtet · ":"")+(f.name||"Dokument.pdf")}); continue; }
       const r=await seiteRichten(f,ocr); const e=erkenne(r.text,f.name), haus=hausVon(r.text), last=G[G.length-1];
       /* mehrere Fotos derselben Art nacheinander = Seiten EINES Dokuments (außer Belege – jeder Bon für sich) */
       if(last&&!last.pdf&&e.art&&e.art!=="beleg"&&(last.art===e.art||(!e.sicher&&last.art!=="beleg"))&&(!haus||!last.haus||haus===last.haus)){ last.pages.push(r.blob); last.text+="\n"+r.text; if(!last.haus) last.haus=haus; if(r.zugeschnitten||r.gedreht) last.gerichtet=true; continue; }
-      G.push({pages:[r.blob],text:r.text,art:e.art,sicher:e.sicher,haus,name:f.name||"Foto.jpg",gerichtet:!!(r.zugeschnitten||r.gedreht)}); }
+      G.push({fp,pages:[r.blob],text:r.text,art:e.art,sicher:e.sicher,haus,name:f.name||"Foto.jpg",gerichtet:!!(r.zugeschnitten||r.gedreht)}); }
     return G; }
   async function speichern(g){ const oid=g.haus||"";
     if(g.art==="beleg"){ const files=g.pdf?[g.pdf]:g.pages.map((b,i)=>new File([b],`beleg_${Date.now()}_${i}.jpg`,{type:"image/jpeg"})); return window.__jhBelegeHinzu?window.__jhBelegeHinzu(files,oid):0; }
@@ -55,8 +56,11 @@
     if(g.art==="kaufvertrag"){ kaufAuslesen(oid,g.pages,g.pdf||null); return 1; }
     const kat=g.art.startsWith("dok:")?g.art.slice(4):"Sonstiges";
     if(!oid){ toast("Bitte ein Haus wählen für: "+kat); return 0; }
+    /* Nie doppelt: gleiche Datei – oder gleiche Art + gleicher Text – schon beim Haus → verwerfen (14.12.) */
+    const tk=String(g.text||"").replace(/\s+/g," ").trim().slice(0,400);
+    if(list("dokumente").some(d=>d.objektId===oid&&((g.fp&&d.fp===g.fp)||(tk.length>80&&d.kat===kat&&d.textKopf===tk)))){ toast(`„${kat}“ gibt es schon – nicht doppelt gespeichert`); return 0; }
     const blob=g.pdf||await imagesToPdf(g.pages), up=await st.assets.upload(blob), dat=datumVon(g.text);
-    await st.db.collection("dokumente").doc(newId("dok")).set({objektId:oid,wohnungId:"",kat,titel:`${kat}${dat?" "+fmtDate(dat):""}`,datum:dat,gueltigBis:"",asset:up.id,mime:"application/pdf",erstellt:new Date().toISOString(),auto:true,gerichtet:new Date().toISOString(),gerichtetBeimHochladen:!!g.gerichtet});
+    await st.db.collection("dokumente").doc(newId("dok")).set({objektId:oid,wohnungId:"",kat,titel:`${kat}${dat?" "+fmtDate(dat):""}`,datum:dat,gueltigBis:"",asset:up.id,mime:"application/pdf",erstellt:new Date().toISOString(),auto:true,gerichtet:new Date().toISOString(),gerichtetBeimHochladen:!!g.gerichtet,fp:g.fp||"",textKopf:tk});
     return 1; }
   function fenster(G,vorHaus){ if(!G.length){ closeSheet(); return; }
     const H=objs(); G.forEach(g=>{ if(!g.haus&&(vorHaus||H.length===1)) g.haus=vorHaus||H[0].id; });
@@ -75,7 +79,7 @@
       let ok=0; for(const g of G){ try{ ok+=await speichern(g)?1:0; }catch(e){ console.error(e); toast("Speichern fehlgeschlagen: "+artName(g.art)); } }
       urls.forEach(u=>URL.revokeObjectURL(u)); closeSheet(); st.tab="start"; render();
       const nB=G.filter(g=>g.art==="beleg").length, nV=G.filter(g=>g.art==="mietvertrag").length, nD=G.length-nB-nV;
-      toast([nB?`${nB} Beleg${nB>1?"e":""} → KI liest`:"",nV?`${nV} Mietvertrag → Mieter wird angelegt`:"",nD?`${nD} Dokument${nD>1?"e":""} als PDF beim Haus`:""].filter(Boolean).join(" · ")||"Übernommen"); };
+      if(!ok) return; toast([nB?`${nB} Beleg${nB>1?"e":""} → KI liest`:"",nV?`${nV} Mietvertrag → Mieter wird angelegt`:"",nD?`${nD} Dokument${nD>1?"e":""} als PDF beim Haus`:""].filter(Boolean).join(" · ")||"Übernommen"); };
     document.getElementById("deGo").onclick=los;
     if(t){ z(); iv=setInterval(()=>{ if(!document.getElementById("deGo")){ clearInterval(iv); return; } t--; z(); if(t<=0){ clearInterval(iv); los(); } },1000); } }
   /* Einstieg: Dateien → lesen → Fenster */

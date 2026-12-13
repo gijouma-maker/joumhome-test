@@ -1207,7 +1207,10 @@ window.openBankTx=function(tx){ if(!isAdmin()) return;
   bankResult(tx); };
 function bankResult(tx){
   const used=usedTx(); const inc=tx.filter(t=>t.betrag>0);
-  BANK=inc.map((t,i)=>{ const k=txKey(t), mt=used.has(k)?null:matchTx(t); return {i,t,k,dup:used.has(k),m:mt?.m||null,why:mt?.why||"",monat:monthFromTx(t),on:!!mt&&!used.has(k)}; });
+  BANK=inc.map((t,i)=>{ const k=txKey(t), mt=used.has(k)?null:matchTx(t), monat=monthFromTx(t);
+    /* schon von Hand als bezahlt eingetragen (ohne Bankabgleich)? → gilt als erfasst, nicht doppelt buchen (14.12.) */
+    let hand=false; if(mt&&!used.has(k)){ const z=st.data.zahlungen[`zah-${mt.m.wohnungId}-${monat}`]; if(z&&!(z.txIds||[]).length&&(+z.bezahlt||0)>=(+z.soll||sollOf(mt.m.wohnungId))-0.01) hand=true; }
+    return {i,t,k,dup:used.has(k)||hand,m:mt?.m||null,why:mt?.why||"",monat,on:!!mt&&!used.has(k)&&!hand}; });
   const n=BANK.filter(b=>b.m&&!b.dup).length;
   $("#bankOut").innerHTML=`<div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><div class="v">${inc.length}</div><div class="l">Eingänge</div></div><div class="kpi"><div class="v">${n}</div><div class="l">zugeordnet</div></div><div class="kpi"><div class="v">${BANK.filter(b=>b.dup).length}</div><div class="l">schon erfasst</div></div></div>
   <div class="list">${BANK.filter(b=>!b.dup).map(b=>`<div class="item"><div class="head"><div style="min-width:0"><b class="num">${eur(b.t.betrag)}</b> <span class="small">${esc(fmtDate(b.t.datum))}</span><div class="meta">${esc(b.t.name||"–")}</div><div class="meta">${esc((b.t.zweck||"").slice(0,90))}</div></div><input type="checkbox" data-bi="${b.i}"${b.on?" checked":""} style="width:22px;height:22px;accent-color:var(--hi)" aria-label="Übernehmen"></div>
@@ -3318,6 +3321,10 @@ async function saveForm(){
   if(data.wohnungId && "objektId" in Object.fromEntries(form.fields.map(f=>[f.k,1])) && !data.objektId) data.objektId=wohn(data.wohnungId)?.objektId||"";
   if(form.col==="ausgaben" && data.wohnungId && wohn(data.wohnungId)) data.objektId=wohn(data.wohnungId).objektId;
   if(form.col==="zahlungen" && data.soll==null) data.soll=sollOf(data.wohnungId);
+  /* Nie doppelt (14.12., Giyan): gleicher Beleg (Datum + Betrag + Händler) schon da → verwerfen */
+  if(form.col==="ausgaben"&&!form.id&&data.datum){ const bt=+data.betrag||0, hk2=x=>String(x||"").toLowerCase().replace(/[^a-z0-9äöü]/g,"").slice(0,8);
+    const dup=list("ausgaben").find(a=>a.datum===data.datum&&Math.abs((+a.bonGesamt||+a.betrag||0)-(+form.extra?.bonGesamt||bt))<0.01&&(!data.beschreibung||!a.beschreibung||hk2(a.beschreibung)===hk2(data.beschreibung)||!a.haendler||!data.haendler||hk2(a.haendler)===hk2(data.haendler)));
+    if(dup&&!await ask(`Diesen Beleg gibt es schon (${fmtDate(dup.datum)}, ${eur(+dup.bonGesamt||+dup.betrag||0)}). Er wird nicht doppelt gespeichert.`,"Trotzdem speichern")){ closeSheet(); toast("Schon vorhanden – nicht doppelt gespeichert"); return; } }
   const saveBtn=$("#sheet [data-act=save]"); if(saveBtn){ saveBtn.disabled=true; saveBtn.textContent="Speichert …"; }
   try{
     for(const k in form.pending){

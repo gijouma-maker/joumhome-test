@@ -163,6 +163,7 @@ for (const sql of ["ALTER TABLE nutzer ADD COLUMN claude INTEGER DEFAULT 0", "AL
 const MC = (m, col) => (m ? m + "~" + col : col);
 const Q = {
   docGet: db.prepare("SELECT data FROM docs WHERE col=? AND id=?"),
+  docVon: db.prepare("SELECT von FROM docs WHERE col=? AND id=?"),
   docAll: db.prepare("SELECT id,data FROM docs WHERE col=?"),
   docSet: db.prepare("INSERT INTO docs(col,id,data,geaendert,von) VALUES(?,?,?,?,?) ON CONFLICT(col,id) DO UPDATE SET data=excluded.data,geaendert=excluded.geaendert,von=excluded.von"),
   docDel: db.prepare("DELETE FROM docs WHERE col=? AND id=?"),
@@ -187,6 +188,8 @@ const Q = {
   kiInc: db.prepare("INSERT INTO kilog(uid,tag,anzahl) VALUES(?,?,1) ON CONFLICT(uid,tag) DO UPDATE SET anzahl=anzahl+1"),
 };
 const jetzt = () => new Date().toISOString();
+const GEMEINSAM = ["reinigung"]; // Kehrwoche: Mieter haken ab und tauschen untereinander – ändern ja, löschen nein
+const SCHREIB = new Map(); // Mengen-Bremse je Person
 const TMPDL = new Map(); // Downloads für Android (siehe /api/download)
 const neueId = (p = "") => p + Date.now().toString(36) + crypto.randomBytes(5).toString("hex");
 
@@ -249,6 +252,10 @@ function setzeSitzung(res, uid) {
   return t;
 }
 const fehlVersuche = new Map();
+/* Echte Adresse: X-Forwarded-For nur glauben, wenn die Anfrage vom eigenen Proxy (Tailscale/Caddy auf demselben Rechner) kommt –
+   und dann den LETZTEN Eintrag (den der Proxy anhängt). Sonst könnte ein Angreifer die Anmelde-Bremse mit gefälschten Adressen umgehen (13.12.) */
+function echteIp(req) { const r = String(req.socket.remoteAddress || ""), lokal = /^(::1|127\.|::ffff:127\.)/.test(r), x = String(req.headers["x-forwarded-for"] || "").split(",").map(v => v.trim()).filter(Boolean); return lokal && x.length ? x[x.length - 1] : r; }
+const fehlLogin = new Map(); // Sperre je Benutzername (egal von welcher Adresse): 10 Fehlversuche → 15 Min.
 function bremse(ip) { const v = fehlVersuche.get(ip) || { n: 0, t: Date.now() }; if (Date.now() - v.t > 15 * 60e3) { v.n = 0; v.t = Date.now(); } return v; }
 
 /* ---------- Live-Verbindungen (Server-Sent Events) ---------- */
@@ -580,7 +587,7 @@ async function kiRoute(u, d, res) {
   }
 async function api(req, res, url) {
   const p = url.pathname.replace(/^\/api\//, "").split("/").map(decodeURIComponent);
-  const ip = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
+  const ip = echteIp(req);
 
   /* Anmelden / Ersteinrichtung (ohne Sitzung) */
   if (p[0] === "status" && req.method === "GET") return json(res, 200, { eingerichtet: Q.nCount.get().n > 0, setupCode: !!CFG.setupCode, ki: kiAn(), name: APP.name, logo: APP.logo || "", start: APP.start, rollen: APP.rollen });
@@ -594,10 +601,12 @@ async function api(req, res, url) {
   }
   if (p[0] === "login" && req.method === "POST") {
     const v = bremse(ip); if (v.n >= 10) return json(res, 429, { fehler: "Zu viele Versuche – bitte 15 Minuten warten." });
-    const d = await bodyJson(req, 1e5);
-    const u = Q.nLogin.get(String(d.login || "").trim().toLowerCase());
-    if (!u || !u.aktiv || !pruefPw(d.pass, u.hash)) { v.n++; fehlVersuche.set(ip, v); return json(res, 401, { fehler: "Benutzername oder Passwort falsch." }); }
-    fehlVersuche.delete(ip); const tk = setzeSitzung(res, u.id);
+    const d = await bodyJson(req, 1e5), ln = String(d.login || "").trim().toLowerCase().slice(0, 100);
+    const vl = fehlLogin.get(ln) || { n: 0, t: Date.now() }; if (Date.now() - vl.t > 15 * 60e3) { vl.n = 0; vl.t = Date.now(); }
+    if (vl.n >= 10) return json(res, 429, { fehler: "Zu viele Versuche für diesen Zugang – bitte 15 Minuten warten." });
+    const u = Q.nLogin.get(ln);
+    if (!u || !u.aktiv || !pruefPw(d.pass, u.hash)) { v.n++; fehlVersuche.set(ip, v); vl.n++; fehlLogin.set(ln, vl); if (fehlLogin.size > 5000) fehlLogin.clear(); return json(res, 401, { fehler: "Benutzername oder Passwort falsch." }); }
+    fehlVersuche.delete(ip); fehlLogin.delete(ln); const tk = setzeSitzung(res, u.id);
     // Master mit eigenem Vermieter-Profil: direkt dort starten – kein Hin-und-her-Wechseln
     const stamm = u.rolle === "master" && APP.mandanten && u.stamm != null && (u.stamm === "" || Q.mGet.get(u.stamm)) ? u.stamm : null;
     if (stamm !== null) db.prepare("UPDATE sitzungen SET mandant=? WHERE token=?").run(stamm, tk);
@@ -607,6 +616,10 @@ async function api(req, res, url) {
   const u = nutzerAus(req);
   if (!u) return json(res, 401, { fehler: "Bitte anmelden." });
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
+  if (req.method !== "GET" && !istChef(u)) { // Mengen-Bremse je Person: max. 240 Änderungen/Min., KI max. 30/Min. (Chef ohne Grenze)
+    const k = u.id, z = SCHREIB.get(k) || { n: 0, ki: 0, t: Date.now() }; if (Date.now() - z.t > 60e3) { z.n = 0; z.ki = 0; z.t = Date.now(); }
+    z.n++; if (/^(ki|ki-job|ocr-text|j4d)$/.test(p[0])) z.ki++; SCHREIB.set(k, z);
+    if (z.n > 240 || z.ki > 30) return json(res, 429, { fehler: "Zu viele Anfragen – bitte kurz warten.", code: "rate_limited" }); }
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
   if (p[0] === "ich") return json(res, 200, { updateHinweis: istChef(u) ? UPDATE_HINWEIS : "", claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, deepseek: istChef(u) && CFG.dsKey ? { ...dsZaehler(0), joumOcr: RAPID.ok, fehler: (KIFEHLER.filter(f => f.art === "deepseek").at(-1) || null), letzte: (KIMESS.filter(m => m.art !== "text").slice(-4).map(m => m.art + " " + m.gesamt + "s")), gesendet: DSLOG.at(-1) || null } : null, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), pwNeu: !!Q.nGet.get(u.id)?.pwneu, stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
@@ -757,6 +770,7 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, abgebrochen: n });
   }
   if (p[0] === "ki-diagnose" && req.method === "GET") {
+    if (!istTeam(u) && !u.master) return json(res, 403, { fehler: "Nur für Chef/Team." });
     const o = CFG.ollamaUrl.replace(/\/$/, ""), hol = async u => { try { const r = await fetch(o + u, { signal: AbortSignal.timeout(5000) }); return await r.json(); } catch (e) { return null; } };
     const [ver, ps] = await Promise.all([hol("/api/version"), hol("/api/ps")]);
     const modelle = (ps?.models || []).map(m => ({ name: m.name, groesseGB: Math.round(m.size / 1e8) / 10, imGrafikchipGB: Math.round((m.size_vram || 0) / 1e8) / 10, grafikAnteil: m.size ? Math.round((m.size_vram || 0) / m.size * 100) : 0 }));
@@ -767,7 +781,7 @@ async function api(req, res, url) {
         const zl = b.toString("utf8").split(/\r?\n/), kurz = z => z.replace(/\b[A-Z]:\\Users\\[^\\]+/gi, "…").slice(0, 300);
         gpuLog = [...zl.filter(z => /inference compute|vulkan|rocm|hip|no compatible gpu|discovering|amdgpu|radeon/i.test(z)).slice(-8), ...zl.filter(z => /reloading model|offload/i.test(z)).slice(-3)].map(kurz); } } catch (e) {}
     const tags = await hol("/api/tags"); await rapidBereit();
-    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, fehler: KIFEHLER.slice(-8), warteschlange: warteschlange.length, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { joumOcr: RAPID.ok, threads: KI_THREADS, modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey, deepseek: CFG.dsKey ? { modell: CFG.dsModell, ...dsZaehler(0), gesendet: DSLOG.at(-1) || null } : null } });
+    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, fehler: KIFEHLER.slice(-8), warteschlange: warteschlange.length, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { joumOcr: RAPID.ok, threads: KI_THREADS, modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey, deepseek: CFG.dsKey ? { modell: CFG.dsModell, ...dsZaehler(0), gesendet: istChef(u) ? (DSLOG.at(-1) || null) : null } : null } });
   }
   if (p[0] === "ki-modell" && req.method === "POST") { // Chef: schnelles (4b) oder genaues (8b) Bild-Modell wählen, fehlendes Modell lädt Ollama selbst herunter
     if (!istChef(u)) return json(res, 403, { fehler: "Nur für den Master/Chef" });
@@ -851,6 +865,10 @@ async function api(req, res, url) {
       const z = Q.docGet.get(MC(u.m, col), id); return json(res, 200, { exists: !!z, data: z ? JSON.parse(z.data) : null });
     }
     if (!darf(u, col, id, "w")) return json(res, 403, { fehler: "Keine Berechtigung." });
+    if (!istTeam(u) && id !== u.id) { const alt = Q.docVon.get(MC(u.m, col), id); // Mieter/Handwerker/Kunde: fremde Einträge nicht ändern oder löschen (13.12.)
+      if (alt && alt.von && alt.von !== u.id && !GEMEINSAM.includes(col)) return json(res, 403, { fehler: "Diesen Eintrag kann nur der Vermieter ändern." });
+      if (req.method === "DELETE" && GEMEINSAM.includes(col)) return json(res, 403, { fehler: "Löschen kann nur der Vermieter." });
+      if (req.method === "DELETE" && !alt) return json(res, 200, { ok: true }); }
     if (req.method === "DELETE") { Q.docDel.run(MC(u.m, col), id); melde(u.m, col, id, null); return json(res, 200, { ok: true }); }
     const d = await bodyJson(req, 8e6);
     let neu = d.data && typeof d.data === "object" ? d.data : {};
@@ -867,6 +885,7 @@ async function api(req, res, url) {
     const b = await body(req, 60e6), name = String(url.searchParams.get("name") || "datei").replace(/[\\/:*?"<>|\r\n]+/g, "_").slice(0, 120) || "datei";
     const typ = String(req.headers["content-type"] || "application/octet-stream").slice(0, 100), tok = crypto.randomBytes(18).toString("hex");
     for (const [k, v] of TMPDL) if (Date.now() - v.t > 15 * 60e3) TMPDL.delete(k);
+    let summe = 0; for (const v of TMPDL.values()) summe += v.b.length; if (summe + b.length > 300e6) return json(res, 429, { fehler: "Gerade zu viele Downloads – bitte gleich nochmal." });
     TMPDL.set(tok, { b, typ, name, t: Date.now() });
     return json(res, 200, { url: "/dl/" + tok + "/" + encodeURIComponent(name) });
   }

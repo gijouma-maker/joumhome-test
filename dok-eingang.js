@@ -97,7 +97,8 @@
       }catch(e){ console.warn("richten",z,e); } }
     closeSheet(); render(); toast(neu?`✓ ${neu} von ${ziele.length} Dokumenten gerichtet (Original bleibt gespeichert)`:`Geprüft: ${ziele.length} Dokumente – alle waren schon sauber`); };
   ACT.fotosPdf=()=>window.fotosZuPdf(files=>window.dokEingang(files));
-  ACT.dokEingang=()=>{ const inp=document.createElement("input"); inp.type="file"; inp.multiple=true; inp.accept="image/*,application/pdf,.pdf"; inp.onchange=()=>window.dokEingang([...inp.files]); inp.click(); };
+  ACT.dokEingang=()=>{ closeSheet(); const mk=(cap)=>{ const i=document.createElement("input"); i.type="file"; if(cap){ i.accept="image/*"; i.setAttribute("capture","environment"); } else { i.multiple=true; i.accept="image/*,application/pdf,.pdf"; } i.onchange=()=>{ const fs=[...i.files]; i.remove(); if(fs.length) window.dokEingang(fs); }; return i; };
+    setTimeout(()=>window.uplMenu(mk(true),mk(false),null),120); };
   /* Kassenbons im Stapel: nur lokal zuschneiden + gerade rücken (schnell, ohne KI) */
   window.bonZuschnitt=async function(b){ try{ const img=await loadImg(b), q=localQuad(img); if(!q) return b; const W=img.width,H=img.height, cx=q.reduce((s,p)=>s+p[0],0)/4, cy=q.reduce((s,p)=>s+p[1],0)/4;
     return await canvasBlob(warpDoc(img,q.map(p=>[Math.max(0,Math.min(W-1,(cx+(p[0]-cx)*1.02)*W)),Math.max(0,Math.min(H-1,(cy+(p[1]-cy)*1.02)*H))]))); }catch(e){ return b; } };

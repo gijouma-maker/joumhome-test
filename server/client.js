@@ -6,7 +6,7 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
   if (window.claude && window.claude.use) return;
   window.__wnServer = true; // App läuft auf dem eigenen Server (z. B. für „Umzug importieren“)
   var H = { "Content-Type": "application/json", "x-wn": "1" };
-  function zurAnmeldung() { location.href = "/anmelden"; }
+  function zurAnmeldung() { var w = location.pathname + location.search; location.href = "/anmelden" + (location.search ? "?weiter=" + encodeURIComponent(w) : ""); }
   async function api(pfad, opt) {
     opt = opt || {};
     var r = await fetch("/api/" + pfad, Object.assign({ credentials: "same-origin" }, opt, { headers: Object.assign({}, opt.body && !(opt.body instanceof Blob) ? H : { "x-wn": "1" }, opt.headers || {}) }));

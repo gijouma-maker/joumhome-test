@@ -31,5 +31,5 @@ let start="/";fetch("/api/status").then(r=>r.json()).then(s=>{start=s.start||"/"
 document.getElementById("f").onsubmit=async e=>{e.preventDefault();const er=document.getElementById("er");er.textContent="";
   const d={login:lg.value,pass:pw.value};if(setup){d.name=nm.value;d.code=cd.value}
   const r=await fetch(setup?"/api/setup":"/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
-  const j=await r.json().catch(()=>({}));if(r.ok)location.href=j.start||start;else er.textContent=j.fehler||"Fehler";};
+  const j=await r.json().catch(()=>({}));if(r.ok){const w=new URLSearchParams(location.search).get("weiter")||"";location.href=(/^\/(?!\/)/.test(w)?w:"")||j.start||start}else er.textContent=j.fehler||"Fehler";};
 </script></body></html>

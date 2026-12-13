@@ -988,7 +988,7 @@ const server = http.createServer(async (req, res) => {
     if (rel === "" || rel.endsWith("/")) rel += "index.html";
     if (APP.start !== "/" && "/" + rel + "/" === APP.start) { res.writeHead(302, { Location: APP.start }); return res.end(); }
     if (OEFFENTLICH_VERBOTEN.test(rel)) { res.writeHead(404); return res.end(); }
-    if (APP.geschuetzt.includes("/" + rel) && !nutzerAus(req)) { res.writeHead(302, { Location: "/anmelden" }); return res.end(); }
+    if (APP.geschuetzt.includes("/" + rel) && !nutzerAus(req)) { res.writeHead(302, { Location: "/anmelden" + (url.search ? "?weiter=" + encodeURIComponent(url.pathname + url.search) : "") }); return res.end(); } // Link-Daten (z. B. ?claude=…) nach der Anmeldung nicht verlieren
     const f = path.resolve(WEB, rel);
     if (!f.startsWith(WEB + path.sep)) { res.writeHead(404); return res.end(); }
     if (APP.geschuetzt.includes("/" + rel) && rel.endsWith(".html")) { // Server-Modus vor allen anderen Skripten einbinden (App-Datei bleibt unverändert)

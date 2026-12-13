@@ -835,17 +835,26 @@ function mieteTeile(wid,m0){ const w=wohn(wid)||{}, m=m0===undefined?mieterOf(wi
 function sollOf(wid){ const w=wohn(wid); if(!w) return 0; if(w.gehoertZu) return 0; const t=mieteTeile(wid); return t.kalt+t.nk+t.extra+einhPlus(wid); }
 /* Mieter oder Wohnung gespeichert → die andere Seite bekommt dieselbe Kaltmiete/NK, und noch nicht voll bezahlte Monate
    (ab Mietbeginn) sowie der laufende und kommende Monate bekommen die neue Soll-Miete. Voll bezahlte alte Monate bleiben. */
-async function mieteAbgleich(col,id,data){ const t=new Date().toISOString();
+async function mieteAbgleich(col,id,data,abYm){ const t=new Date().toISOString();
   const wid=col==="mieter"?data.wohnungId:id, w=wohn(wid); if(!w) return; const m=col==="mieter"?{...data,id}:mieterOf(wid);
   if(col==="mieter"&&(data.aktiv===false||m.id!==mieterOf(wid)?.id&&mieterOf(wid))) return;
   const upd={}; ["kalt","nk"].forEach(k=>{ const v=Number(data[k]); if(v>0) upd[k]=v; });
   if(Object.keys(upd).length){ if(col==="mieter"&&["kalt","nk"].some(k=>upd[k]!=null&&Number(w[k])!==upd[k])) await st.db.collection("wohnungen").doc(wid).update({...upd,geaendert:t});
     if(col==="wohnungen"&&m&&["kalt","nk"].some(k=>upd[k]!=null&&Number(m[k])!==upd[k])) await st.db.collection("mieter").doc(m.id).update({...upd,geaendert:t}); }
-  await new Promise(r=>setTimeout(r,150)); const soll=sollOf(wid), ab=m?.beginn?String(m.beginn).slice(0,7):"", jetzt=curYm(); let n=0;
+  await new Promise(r=>setTimeout(r,150)); const soll=sollOf(wid), ab=abYm||(m?.beginn?String(m.beginn).slice(0,7):""), jetzt=curYm(); let n=0;
   for(const z of list("zahlungen").filter(z=>z.wohnungId===wid&&(!ab||z.monat>=ab))){ const s0=Number(z.soll)||0, b=Number(z.bezahlt)||0;
     if(Math.abs(s0-soll)<0.01) continue; if(z.monat<jetzt&&b>=s0-0.005&&b>0) continue; /* alter Monat schon voll bezahlt → so lassen */
     await st.db.collection("zahlungen").doc(z.id).update({soll,geaendert:t}); n++; }
   if(n) setTimeout(()=>toast(`Miete übernommen: ${eur(soll)} – ${n} Monat${n>1?"e":""} angepasst`),400); }
+/* Einmal (14.12.): bestehende Daten zentral machen – je aktiven Mieter Kaltmiete/NK aus der einen Quelle in Mieter UND Wohnung, offene Monate angleichen */
+async function mieteZentralEinmal(){ try{ if(localStorage.getItem("jh_miete_zentral")==="1") return; }catch(e){ return; }
+  if(st.role!=="master"||st.preview||!st.db) return; let n=0;
+  for(const m of list("mieter").filter(x=>x.aktiv!==false&&!x.auszug&&wohn(x.wohnungId))){ if(mieterOf(m.wohnungId)?.id!==m.id) continue; const T=mieteTeile(m.wohnungId,m), upd={};
+    if(T.kalt&&Number(m.kalt)!==T.kalt) upd.kalt=T.kalt; if(T.nk&&Number(m.nk)!==T.nk) upd.nk=T.nk;
+    if(Object.keys(upd).length){ await st.db.collection("mieter").doc(m.id).update({...upd,geaendert:new Date().toISOString()}); n++; }
+    await mieteAbgleich("mieter",m.id,{...m,...upd}); }
+  try{ localStorage.setItem("jh_miete_zentral","1"); }catch(e){} if(n) toast(`Miete zentral abgeglichen (${n} Mieter)`); }
+setTimeout(function w(){ if(typeof st!=="undefined"&&st.loaded&&list("objekte").length) setTimeout(()=>mieteZentralEinmal().catch(e=>console.warn(e)),4000); else setTimeout(w,800); },1500);
 function objOfMieter(m){ const w=wohn(m.wohnungId); return w?w.objektId:""; }
 function waNum(p){ if(!p) return ""; let d=String(p).replace(/[^\d+]/g,""); if(d.startsWith("+")) d=d.slice(1); else if(d.startsWith("00")) d=d.slice(2); else if(d.startsWith("0")) d="49"+d.slice(1); return d.replace(/\D/g,""); }
 function waLink(phone,text){ const n=waNum(phone); return `https://wa.me/${n}?text=${encodeURIComponent(text)}`; }
@@ -2100,7 +2109,11 @@ function stbData(y,oid){
   const aus=list("ausgaben").filter(a=>String(a.datum||"").startsWith(y)&&(!oid||a.objektId===oid)).sort((a,b)=>String(a.datum).localeCompare(String(b.datum)))
     .map((a,i)=>({nr:"B"+String(i+1).padStart(3,"0"),datum:a.datum,objekt:objName(a.objektId),wohnung:a.wohnungId?(wohn(a.wohnungId)?.lage||a.wohnungId):"ganzes Haus",kategorie:a.kategorie||"",haendler:a.haendler||"",beschreibung:a.beschreibung||"",betrag:Number(a.betrag)||0,mwst:a.mwst==null?"":Number(a.mwst),umlage:a.umlage?"ja":"nein",traeger:a.kostentraeger||"Vermieter",erstattet:isMK(a)?(a.erstattet?"ja":"nein"):"",beleg:a.belegAsset||""}));
   const os=list("objekte").filter(o=>!oid||o.id===oid).sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}));
-  const pro=os.map(o=>{ const e=ein.filter(x=>x.objekt===o.name).reduce((s,x)=>s+x.bezahlt,0); const k=aus.filter(x=>x.objekt===o.name&&x.traeger!=="Mieter (verursacht)"); const kat={}; k.forEach(x=>kat[x.kategorie]=(kat[x.kategorie]||0)+x.betrag); const kos=k.reduce((s,x)=>s+x.betrag,0); const er=aus.filter(x=>x.objekt===o.name&&x.traeger==="Mieter (verursacht)"&&x.erstattet==="ja").reduce((s,x)=>s+x.betrag,0); return {o,ein:e,kat,kos,er,erg:e+er-kos}; }).filter(r=>r.ein||r.kos||r.er);
+  const pro=os.map(o=>{ const e=ein.filter(x=>x.objekt===o.name).reduce((s,x)=>s+x.bezahlt,0); const k=aus.filter(x=>x.objekt===o.name&&x.traeger!=="Mieter (verursacht)"); const kat={}; k.forEach(x=>kat[x.kategorie]=(kat[x.kategorie]||0)+x.betrag); let kos=k.reduce((s,x)=>s+x.betrag,0); const er=aus.filter(x=>x.objekt===o.name&&x.traeger==="Mieter (verursacht)"&&x.erstattet==="ja").reduce((s,x)=>s+x.betrag,0);
+    /* Steuerberater (14.12.): eingetragene laufende Kosten (Stadtwerke, Wasser, Grundsteuer, Versicherung …) als Werbungskosten mit Jahresbetrag –
+       nur wenn dafür keine Belege derselben Art im Jahr da sind (sonst doppelt). Kreditrate nicht: davon zählen nur die Schuldzinsen (unten). */
+    list("fixkosten").filter(f=>f.objektId===o.id&&f.kategorie!=="Kreditrate Bank").forEach(f=>{ const kn=(window.FIX2KAT&&window.FIX2KAT[f.kategorie])||f.kategorie; const b=window.fixJahr?window.fixJahr(f,y):0; if(!b||kat[kn]!=null) return; const key=kn+" (laufend, "+(f.anbieter||"eingetragen")+")"; kat[key]=(kat[key]||0)+b; kos+=b; });
+    return {o,ein:e,kat,kos,er,erg:e+er-kos}; }).filter(r=>r.ein||r.kos||r.er);
   return {ein,aus,pro};
 }
 async function stbPdf(y,oid,mitBelegen){
@@ -3848,11 +3861,11 @@ Antworte nur mit einem JSON-Objekt mit genau diesen Feldern (${fr.join(", ")}) u
     /* Mieter wurde vorher von Hand eingetragen → Vertrag dazulegen, Lücken füllen, Abweichungen zum Prüfen */
     const hand=!vorgabe?list("mieter").find(m=>m.wohnungId===w.id&&!m.auszug&&m.aktiv!==false&&[m.name,m.mitmieter].filter(Boolean).some(n=>namen.includes(nm(n)))):null;
     if(hand){ const {upd,abw}=abgleich(hand,daten,["mitmieter","telefon","email","beginn","kalt","kaution","personen"]); const {id:_i,...r}={...hand,...upd,vertragAsset:daten.vertragAsset,ausVertrag:true,kiRoh:daten.kiRoh};
-      if(Object.keys(abw).length){ r.abw=abw; r.abwQuelle="Vertrag"; } await st.db.collection("mieter").doc(hand.id).set(r);
+      if(Object.keys(abw).length){ r.abw=abw; r.abwQuelle="Vertrag"; } await st.db.collection("mieter").doc(hand.id).set(r); mieteAbgleich("mieter",hand.id,r).catch(()=>{});
       st.vjob={status:"fertig",mieterId:hand.id,name:hand.name,lage:w.lage||w.id}; toast(Object.keys(abw).length?`Vertrag zu ${hand.name} gelegt – Angaben weichen ab, siehe „Heute“`:`✓ Vertrag zu ${hand.name} gelegt – alles stimmt`); return; }
     const id=alt?.id||("mie-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
     if(alt){ const keep=Object.fromEntries(["telefon","email","sprache","waEinw"].filter(k=>alt[k]&&daten[k]==null).map(k=>[k,alt[k]])); Object.assign(daten,keep); }
-    await st.db.collection("mieter").doc(id).set(daten);
+    await st.db.collection("mieter").doc(id).set(daten); mieteAbgleich("mieter",id,daten).catch(()=>{}); /* Miete zentral: Wohnung + offene Monate gleichziehen */
     st.vjob={status:"fertig",mieterId:id,name:v.name,lage:w.lage||w.id};
     toast(`✓ ${v.name}${v.name2?` & ${v.name2}`:""} in ${w.lage||w.id} ${alt?"berichtigt":"angelegt"} – bitte kurz prüfen`);
   }catch(e){ console.warn(e); st.vjob={status:"fehler",err:String(e?.message||e).slice(0,140),files,wid}; toast("Vertrag konnte nicht gelesen werden – siehe „Heute“"); }
@@ -5942,7 +5955,7 @@ Object.assign(ACT,{
   insMieter:async d=>{ const x=INS, p=(x.leute||[]).find(q=>q.id===d.v); if(!p) return; if(!await ask(`${p.name} als neuen Mieter anlegen und die Neuvermietung abschließen?`,"Übernehmen")) return;
     x.status="Vermietet"; x.vermietetAn=p.name; x.vermietet=today(); const z=(x.zeitplan||[]).find(s=>s.k==="auswahl"); if(z) z.done=true; await insSave(x);
     try{ await st.db.collection("wohnungen").doc(x.wohnungId).update({kalt:x.kalt??null,nk:x.nk??null}); }catch(e){}
-    closeSheet(); openForm("mieter",null,{name:p.name,telefon:p.tel||"",email:p.mail||"",wohnungId:x.wohnungId,objektId:x.objektId,beginn:x.freiAb||"",kalt:x.kalt??"",kaution:x.kaution??"",personen:p.personen??""}); }
+    closeSheet(); openForm("mieter",null,{name:p.name,telefon:p.tel||"",email:p.mail||"",wohnungId:x.wohnungId,objektId:x.objektId,beginn:x.freiAb||"",kalt:x.kalt??"",nk:x.nk??"",kaution:x.kaution??"",personen:p.personen??""}); }
 });
 
 /* ---------- Übergabe- / Rücknahmeprotokoll ---------- */

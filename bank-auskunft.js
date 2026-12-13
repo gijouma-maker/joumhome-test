@@ -38,11 +38,15 @@
     if(rest!=null) row([[M,`Restschuld Darlehen (Stand ${fmtYm(Z.bis)})`],[W-M,E(rest),1]]);
     oids.forEach(oid=>{ const o=st.data.objekte[oid]; if(!o) return; const ws=list("wohnungen").filter(w=>w.objektId===oid);
       H(`Objekt: ${o.name||oid}${o.adresse?" · "+o.adresse:""}`);
-      const verm=ws.filter(w=>mieterOf(w.id)); let soll=0;
-      row([[M,"Wohnung"],[M+70,"Status"],[W-M-30,"Kaltmiete",1],[W-M,"Warmmiete",1]],true);
-      ws.forEach(w=>{ const m=mieterOf(w.id), k=Number(w.kalt)||Number(m?.kalt)||0, nkv=Number(w.nk)||Number(m?.nk)||0; if(m) soll+=k+nkv;
-        row([[M,(w.lage||w.id).slice(0,40)],[M+70,m?`vermietet${m.beginn?" seit "+fmtDate(m.beginn):""}`:"frei"],[W-M-30,m?E(k):"–",1],[W-M,m?E(k+nkv):"–",1]]); });
-      row([[M,`${verm.length} von ${ws.length} Wohnungen vermietet · Soll-Miete pro Monat`],[W-M,E(soll),1]],true);
+      const istW=w=>!w.art||w.art==="Wohnung"||w.art==="Gewerbe", wo=ws.filter(istW), verm=wo.filter(w=>mieterOf(w.id)); let soll=0;
+      row([[M,"Einheit"],[M+70,"Status"],[W-M-30,"Kaltmiete",1],[W-M,"Warmmiete",1]],true);
+      ws.forEach(w=>{ const art=w.art&&w.art!=="Wohnung"?w.art+": ":"", name=(art+einhName(w)).slice(0,40);
+        if(w.gehoertZu){ const p=wohn(w.gehoertZu), pm=mieterOf(w.gehoertZu), k=(Number(w.kalt)||0)+(Number(w.extra)||0); if(pm) soll+=k;
+          row([[M,name],[M+70,`gehört zu ${p?einhName(p):"?"}${pm?" (vermietet)":""}`],[W-M-30,k?E(k):"–",1],[W-M,k?E(k):"–",1]]); return; }
+        const m=mieterOf(w.id), k=Number(w.kalt)||Number(m?.kalt)||0, nkv=Number(w.nk)||Number(m?.nk)||0, ex=Number(w.extra)||0; if(m) soll+=k+nkv+ex;
+        row([[M,name],[M+70,m?`vermietet${m.beginn?" seit "+fmtDate(m.beginn):""}`:"frei"],[W-M-30,m?E(k):"–",1],[W-M,m?E(k+nkv+ex):"–",1]]); });
+      const neben=ws.length-wo.length;
+      row([[M,`${verm.length} von ${wo.length} Wohnungen vermietet${neben?` · ${neben} Garage/Stellplatz/Keller`:""} · Soll-Miete pro Monat`],[W-M,E(soll),1]],true);
       const r=window.kreditRest?kreditRest(oid,Z.bis):null; const kr=list("fixkosten").filter(f=>f.objektId===oid&&f.kategorie==="Kreditrate Bank"&&(!f.bis||f.bis>=Z.bis+"-01"));
       kr.forEach(f=>row([[M,`Darlehen ${f.anbieter||""}${f.zinssatz?` · ${String(f.zinssatz).replace(".",",")} %`:""}${f.zinsbindung?` · Zinsbindung bis ${fmtDate(f.zinsbindung)}`:""}`.slice(0,90)],[W-M,E(fixMonat(f))+"/Monat",1]]));
       if(r!=null) row([[M,"Restschuld"],[W-M,E(r),1]]); });

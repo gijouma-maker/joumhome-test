@@ -647,8 +647,13 @@ const st = {
 /* Nur innerhalb derselben Sitzung (Neuladen durch Update, Handy holt die App aus dem Hintergrund). Wer die App ganz schließt und neu öffnet, startet bei „Heute“. */
 try{ localStorage.removeItem("jh_ansicht"); }catch(e){}
 try{ const a=JSON.parse(sessionStorage.getItem("jh_ansicht")||"null"); if(a&&Date.now()-a.t<2*3600e3){ ["tab","objekt","mieter","osub"].forEach(k=>{ if(a[k]!=null) st[k]=a[k]; }); if(a.sub) Object.assign(st.sub,a.sub); st.__scrollY=a.y||0; } }catch(e){}
+function entwurfMerken(){ try{ if(!F||!document.getElementById("f_"+(F.fields[0]||{}).k)) { sessionStorage.removeItem("jh_entwurf"); return; } const v={}; F.fields.forEach(f=>{ const r=readField(f); if(r!==undefined) v[f.k]=r; }); sessionStorage.setItem("jh_entwurf",JSON.stringify({t:Date.now(),col:F.col,id:F.id||null,v,hidden:F.hidden||{}})); }catch(e){} }
 function ansichtMerken(){ try{ const a=JSON.stringify({t:Date.now(),tab:st.tab,sub:st.sub,objekt:st.objekt,mieter:st.mieter,osub:st.osub||null,y:Math.round(window.scrollY)}); sessionStorage.setItem("jh_ansicht",a); }catch(e){} }
-addEventListener("pagehide",ansichtMerken); document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") ansichtMerken(); });
+addEventListener("pagehide",()=>{ ansichtMerken(); entwurfMerken(); }); document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"){ ansichtMerken(); entwurfMerken(); } else setTimeout(()=>{ try{ if(F&&document.getElementById("f_"+(F.fields[0]||{}).k)) return; sessionStorage.removeItem("jh_entwurf"); }catch(e){} },1500); });
+/* Hat das Handy die App im Hintergrund beendet (z. B. lange in WhatsApp), kommt das offene Formular mit allen Eingaben zurück */
+let entwurfVersuche=0; setTimeout(function entwurfZurueck(){ try{ const e=JSON.parse(sessionStorage.getItem("jh_entwurf")||"null"); if(!e) return;
+  if((!st.loaded||(e.id&&!st.data[e.col]?.[e.id]))&&++entwurfVersuche<40){ setTimeout(entwurfZurueck,400); return; } sessionStorage.removeItem("jh_entwurf");
+  if(Date.now()-e.t<6*3600e3&&SCH[e.col]&&(!e.id||st.data[e.col]?.[e.id])&&!document.getElementById("f_"+(SCH[e.col].f[0]||{}).k)){ openForm(e.col,e.id,e.v,{},null,e.hidden||{}); toast("Deine Eingaben sind wieder da – bitte noch speichern"); } }catch(x){ console.warn("entwurf",x); } },600);
 /* ---------- Helfer ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -800,10 +805,16 @@ const HSEG = () => [["objekte","Objekte"],["mieter","Mieter"],["bewertung","Bewe
 
 function objName(id){ const o=st.data.objekte[id]; return o ? (o.name||id) : (id||""); }
 function wohn(id){ return st.data.wohnungen[id]; }
+/* Einheiten (13.12., Vorschlag 6+2): Art + freier Name; Garage/Stellplatz kann zu einer Wohnung gehören (deren Mieter zahlt die Miete mit) */
+const EINH_ART=["Wohnung","Garage","Stellplatz","Gewerbe","Keller/Lager","Sonstiges"];
+const EINH_NAMEN=["EG","EG links","EG rechts","1. OG","1. OG links","1. OG rechts","2. OG","DG","Souterrain","Garage","Stellplatz","Keller"];
+function einhName(w){ if(!w) return ""; return w.lage||(w.art&&w.art!=="Wohnung"?w.art:"")||w.id; }
+function einhZu(wid){ return list("wohnungen").filter(x=>x.gehoertZu===wid&&x.id!==wid); }
+const einhPlus=wid=>einhZu(wid).reduce((a,x)=>a+(Number(x.kalt)||0)+(Number(x.extra)||0),0);
 function wohnLabel(id){ const w=wohn(id); if(!w) return id||""; return `${w.id}${w.lage?" · "+w.lage:""}`; }
 function wohnFull(id){ const w=wohn(id); if(!w) return id||""; return `${objName(w.objektId)} · ${w.lage||w.id}`; }
 function mieterOf(wid){ const ms=list("mieter").filter(m=>m.wohnungId===wid && m.aktiv!==false); ms.sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||""))); return ms[0]||null; }
-function sollOf(wid){ const w=wohn(wid); if(!w) return 0; const m=mieterOf(wid); /* Wohnung ohne Miete eingetragen → Werte aus dem Mieter (z. B. aus dem Vertrag) */ return (Number(w.kalt)||Number(m?.kalt)||0)+(Number(w.nk)||Number(m?.nk)||0)+(Number(w.extra)||0); }
+function sollOf(wid){ const w=wohn(wid); if(!w) return 0; const m=mieterOf(wid); /* Wohnung ohne Miete eingetragen → Werte aus dem Mieter (z. B. aus dem Vertrag) */ if(w.gehoertZu) return 0; return (Number(w.kalt)||Number(m?.kalt)||0)+(Number(w.nk)||Number(m?.nk)||0)+(Number(w.extra)||0)+einhPlus(wid); }
 function objOfMieter(m){ const w=wohn(m.wohnungId); return w?w.objektId:""; }
 function waNum(p){ if(!p) return ""; let d=String(p).replace(/[^\d+]/g,""); if(d.startsWith("+")) d=d.slice(1); else if(d.startsWith("00")) d=d.slice(2); else if(d.startsWith("0")) d="49"+d.slice(1); return d.replace(/\D/g,""); }
 function waLink(phone,text){ const n=waNum(phone); return `https://wa.me/${n}?text=${encodeURIComponent(text)}`; }
@@ -908,11 +919,12 @@ const SCH = {
     {k:"verkauft",l:"Verkauft / entfernt am (blendet das Haus aus, Zahlen bleiben für die Steuer)",t:"date",full:1},{k:"name",l:"Bezeichnung",t:"text",req:1,full:1},{k:"adresse",l:"Adresse",t:"text",full:1},
     {k:"garten",l:"Gemeinschaftsgarten vorhanden",t:"bool",full:1},{k:"mietspiegel",l:"Ortsübliche Vergleichsmiete €/m² (Mietspiegel)",t:"number"},{k:"mietspiegelQuelle",l:"Quelle (z. B. Mietspiegel Bad Salzuflen 2026, Feld B3)",t:"text"},{k:"kappung15",l:"Gebiet mit abgesenkter Kappungsgrenze (15 %)",t:"bool",full:1},{k:"notiz",l:"Notizen",t:"textarea",full:1}]},
   wohnungen:{t:"Wohnung", f:[
-    {k:"objektId",l:"Objekt",t:"objekt",req:1},{k:"lage",l:"Lage (z. B. EG links)",t:"text"},
+    {k:"objektId",l:"Objekt",t:"objekt",req:1},{k:"art",l:"Art",t:"select",o:EINH_ART,req:1},{k:"lage",l:"Name (z. B. EG links, Garage 1)",t:"text"},
+    {k:"gehoertZu",l:"Gehört zu Wohnung (Garage/Stellplatz – Miete zahlt deren Mieter)",t:"wohnung",opt:1},
     {k:"flaeche",l:"Fläche m²",t:"number"},{k:"zimmer",l:"Zimmer",t:"number"},
     {k:"status",l:"Status",t:"select",o:["Vermietet","Leer","Renovierung"]},{k:"kalt",l:"Kaltmiete €",t:"number"},
     {k:"nk",l:"NK-Vorauszahlung €",t:"number"},{k:"extra",l:"Sonstiges € (z. B. Parkplatz)",t:"number"},
-    {k:"notiz",l:"Notizen",t:"textarea",full:1}], def:()=>({status:"Vermietet"})},
+    {k:"notiz",l:"Notizen",t:"textarea",full:1}], def:()=>({status:"Vermietet",art:"Wohnung"})},
   mieter:{t:"Mieter", f:[
     {k:"name",l:"Name",t:"text",req:1,full:1},{k:"mitmieter",l:"Mitmieter (2. Person im Vertrag)",t:"text",full:1},{k:"wohnungId",l:"Wohnung",t:"wohnung",req:1,full:1},
     {k:"telefon",l:"Telefon (WhatsApp)",t:"tel"},{k:"sprache",l:"Sprache des Mieters",t:"selectkv",o:LANGS},{k:"email",l:"E-Mail",t:"email"},
@@ -2140,7 +2152,7 @@ function cfIstMonat(oid,ym){
   let erw=0; if(ym<=curYm()) list("wohnungen").filter(w=>w.objektId===oid).forEach(w=>{ if(zm.some(z=>z.wohnungId===w.id)) return;
     const m=list("mieter").filter(x=>x.wohnungId===w.id&&(!x.beginn||String(x.beginn).slice(0,7)<=ym)&&(!x.auszug||String(x.auszug).slice(0,7)>=ym)&&(x.aktiv!==false||x.auszug)).sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||"")))[0];
     const ab=m&&(m.beginn?String(m.beginn).slice(0,7):(list("zahlungen").filter(z=>z.wohnungId===w.id).map(z=>z.monat).sort()[0]||curYm())); /* ohne Mietbeginn nicht rückwirkend schätzen */
-    if(m&&ym>=ab) erw+=(Number(w.kalt)||Number(m.kalt)||0)+(Number(w.nk)||Number(m.nk)||0)+(Number(w.extra)||0); });
+    if(m&&ym>=ab) erw+=(Number(w.kalt)||Number(m.kalt)||0)+(Number(w.nk)||Number(m.nk)||0)+(Number(w.extra)||0)+einhPlus(w.id); });
   const ein=gebucht+erw;
   const an=f=>f.objektId===oid&&(!f.seit||f.seit<=ym+"-31")&&(!f.bis||f.bis>=ym+"-01");
   const fx=list("fixkosten").filter(an), bankF=fx.filter(f=>f.kategorie==="Kreditrate Bank");
@@ -3188,6 +3200,13 @@ function ask(text,okLabel="Löschen"){
   });
 }
 
+function einhFormHelfer(){ const L=$("#f_lage"), A=$("#f_art"), O=$("#f_objektId"), Z=$("#f_gehoertZu"); if(!L||!A) return;
+  const box=document.createElement("div"); box.className="field full"; box.innerHTML=`<div class="small" style="margin-bottom:4px">Schnell-Name antippen, danach frei ändern:</div><div class="row" style="flex-wrap:wrap;gap:6px">${EINH_NAMEN.map(n=>`<button type="button" class="btn sm ghost" data-n="${esc(n)}">${esc(n)}</button>`).join("")}</div>`;
+  L.closest(".field").after(box);
+  const nr=art=>{ const oid=O?.value||""; return list("wohnungen").filter(w=>w.objektId===oid&&w.art===art).length+1; };
+  const zeig=()=>{ const z=Z?.closest(".field"); if(z) z.style.display=/Garage|Stellplatz|Keller/.test(A.value)?"":"none"; };
+  box.querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>{ const n=b.dataset.n; if(/^(Garage|Stellplatz)$/.test(n)){ A.value=n; L.value=`${n} ${nr(n)}`; } else if(n==="Keller"){ A.value="Keller/Lager"; L.value="Keller"; } else { if(!A.value||A.value!=="Gewerbe") A.value="Wohnung"; L.value=n; } zeig(); L.focus(); });
+  A.addEventListener("change",()=>{ if(/^(Garage|Stellplatz)$/.test(A.value)&&!L.value.trim()) L.value=`${A.value} ${nr(A.value)}`; zeig(); }); zeig(); }
 function openForm(col,id,prefill={},pending={},ai=null,hidden={}){
   const s=SCH[col], doc=id?st.data[col][id]:null;
   const vals={...(s.def?s.def():{}),...(doc||{}),...prefill};
@@ -3198,6 +3217,7 @@ function openForm(col,id,prefill={},pending={},ai=null,hidden={}){
     <div class="fields">${s.f.map(f=>fieldHtml(f,vals[f.k])).join("")}</div>
     <div class="row end">${id?`<button class="btn danger" data-act="del">Löschen</button>`:""}<button class="btn" data-act="close">Abbrechen</button><button class="btn pri" data-act="save">Speichern</button></div>`;
   openSheet(h);
+  if(col==="wohnungen") einhFormHelfer();
   for(const f of s.f){
     const el=document.getElementById("f_"+f.k); if(!el) continue;
     if(f.t==="photo"){ const onPick=async inp=>{ const file=inp.files[0]; inp.value=""; if(!file||!F) return; const fx=f.k==="belegAsset"; if(fx){ const se=document.getElementById("f_"+f.k+"_st"); if(se) se.textContent="Beleg wird gerade gerückt …"; } const b=await compress(fx?(await docFix(file)).blob:file); if(fx){ const se=document.getElementById("f_"+f.k+"_st"); if(se) se.textContent=""; } F.pending[f.k]=b; showPending(f.k,b); }; el.addEventListener("change",()=>onPick(el)); const cam=document.getElementById("f_"+f.k+"_cam"); if(cam) cam.addEventListener("change",()=>onPick(cam)); }
@@ -5416,7 +5436,7 @@ function kuendOfW(wid){
   return k?.felder?.ende?{m,ende:k.felder.ende}:null;
 }
 function insOf(wid){ return st.data.inserate?.["ins-"+wid]||null; }
-function wFrei(w){ return !mieterOf(w.id)||w.status==="Leer"||w.status==="Renovierung"||!!kuendOfW(w.id); }
+function wFrei(w){ if(w.gehoertZu) return false; return !mieterOf(w.id)||w.status==="Leer"||w.status==="Renovierung"||!!kuendOfW(w.id); }
 function zeitplanAuto(freiAb,bewohnt){
   const t=today(); let ab=freiAb&&freiAb>t?freiAb:null;
   const S=[];

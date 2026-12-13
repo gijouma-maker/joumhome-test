@@ -1541,24 +1541,29 @@ async function fixBuchen(){
   if(n) toast(`${n} feste Ausgabe${n>1?"n":""} gebucht (z. B. ${items[0].name})`);
 }
 setTimeout(function w(){ if(st.loaded) setTimeout(fixBuchen,2500); else setTimeout(w,500); },500);
-function fixRow(){ if(!isAdmin()||isTenant()) return ""; return `<div class="fn-lab">Feste Ausgaben</div><div class="fn-group"><button class="fn-row" data-act="fixOpen"><span class="tx"><b>Monatliche Abos & Kosten</b><small>z. B. Claude-Abo – jeden Monat automatisch als Ausgabe, mit Anteil Vermietung</small></span><span aria-hidden="true">›</span></button></div>`; }
-ACT.fixOpen=async()=>{ const items=await fixLaden();
-  const row=it=>`<div class="item"><div class="head"><b>${esc(it.name)}</b><span class="pill">${eur(it.betrag)} / Monat</span></div><div class="meta">Anteil Vermietung ${esc(it.anteil)} % → ${eur(rc2(it.betrag*it.anteil/100))} pro Monat als Werbungskosten · ab ${esc(String(it.ab||"").split("-").reverse().join("."))}${it.bis?` bis ${esc(String(it.bis).split("-").reverse().join("."))}`:""}</div><div class="row"><button class="btn sm" data-act="fixEnde" data-id="${esc(it.id)}">${it.bis?"Wieder aktiv":"Beenden"}</button><button class="btn sm ghost" data-act="fixDel" data-id="${esc(it.id)}">Löschen</button></div></div>`;
+function fixRow(){ if(!isAdmin()||isTenant()) return ""; return `<div class="fn-lab">Feste Ausgaben</div><div class="fn-group"><button class="fn-row" data-act="aboOpen"><span class="tx"><b>Monatliche Abos & Kosten</b><small>z. B. Claude-Abo – jeden Monat automatisch als Ausgabe, mit Anteil Vermietung</small></span><span aria-hidden="true">›</span></button></div>`; }
+ACT.aboOpen=async()=>{ const items=await fixLaden();
+  const row=it=>`<div class="item"><div class="head"><b>${esc(it.name)}</b><span class="pill">${eur(it.betrag)} / Monat</span></div><div class="meta">Anteil Vermietung ${esc(it.anteil)} % → ${eur(rc2(it.betrag*it.anteil/100))} pro Monat als Werbungskosten · ab ${esc(String(it.ab||"").split("-").reverse().join("."))}${it.bis?` bis ${esc(String(it.bis).split("-").reverse().join("."))}`:""}</div><div class="row"><button class="btn sm" data-act="aboEnde" data-id="${esc(it.id)}">${it.bis?"Wieder aktiv":"Beenden"}</button><button class="btn sm ghost" data-act="aboDel" data-id="${esc(it.id)}">Löschen</button></div></div>`;
   openSheet(`<div class="spread"><h2>Feste Ausgaben</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <p class="small" style="margin:0">Jeden Monat wird automatisch eine Ausgabe gebucht – nur der Anteil, den du für die Vermietung nutzt. Sie erscheint in der Anlage V (sonstige Werbungskosten) und im Steuerberater-Export. Die Rechnung kannst du zusätzlich als Beleg scannen. Kein Steuerberater-Ersatz – den Anteil am besten mit ihm abstimmen.</p>
   <div class="list">${items.map(row).join("")||emptyBox("Noch keine festen Ausgaben.")}</div>
-  <div class="fields"><div class="field full"><label for="fx_n">Name</label><input id="fx_n" value="Claude Max (Anthropic)"></div>
-  <div class="field"><label for="fx_b">Betrag pro Monat in € (wie auf der Rechnung)</label><input id="fx_b" inputmode="decimal" placeholder="z. B. 107,10"></div>
-  <div class="field"><label for="fx_a">Anteil Vermietung in %</label><input id="fx_a" inputmode="numeric" value="50"></div>
-  <div class="field"><label for="fx_ab">Ab Monat</label><input id="fx_ab" type="month" value="${curYm()}"></div></div>
-  <div class="row end"><button class="btn pri" id="fxSave">Hinzufügen</button></div>`);
-  $("#fxSave").onclick=async()=>{ const zahl=v=>{ v=String(v||"").trim(); if(v.includes(",")) v=v.replace(/\./g,"").replace(",","."); const n=Number(v); return isNaN(n)?0:n; }; const b=zahl($("#fx_b").value), a=Math.max(0,Math.min(100,Math.round(zahl($("#fx_a").value)))), nm=$("#fx_n").value.trim();
+  <div class="fields"><div class="field full"><label for="ab_n">Name</label><input id="ab_n" value="Claude Max (Anthropic)"></div>
+  <div class="field"><label for="ab_b">Betrag pro Monat in € (wie auf der Rechnung)</label><input id="ab_b" inputmode="decimal" placeholder="z. B. 107,10"></div>
+  <div class="field"><label for="ab_a">Anteil Vermietung in %</label><input id="ab_a" inputmode="numeric" value="50"></div>
+  <div class="field"><label for="ab_ab">Ab Monat</label><input id="ab_ab" type="month" value="${curYm()}"></div></div>
+  <div class="row end"><button class="btn pri" id="abSave">Hinzufügen</button></div>`);
+  $("#abSave").onclick=async()=>{ const zahl=v=>{ v=String(v||"").trim(); if(v.includes(",")) v=v.replace(/\./g,"").replace(",","."); const n=Number(v); return isNaN(n)?0:n; }; const b=zahl($("#ab_b").value), a=Math.max(0,Math.min(100,Math.round(zahl($("#ab_a").value)))), nm=$("#ab_n").value.trim();
     if(!nm||!(b>0)){ toast("Bitte Name und Betrag eingeben"); return; }
-    const neu=[...items,{id:"f"+Date.now().toString(36),name:nm,betrag:rc2(b),anteil:a,ab:$("#fx_ab").value||curYm(),bis:""}];
-    await st.db.doc("config/fixkosten").set({items:neu}); toast("Gespeichert"); await fixBuchen(); ACT.fixOpen(); };
+    const neu=[...items,{id:"f"+Date.now().toString(36),name:nm,betrag:rc2(b),anteil:a,ab:$("#ab_ab").value||curYm(),bis:""}];
+    await st.db.doc("config/fixkosten").set({items:neu}); toast("Gespeichert"); await fixBuchen(); ACT.aboOpen(); };
 };
-ACT.fixEnde=async d=>{ const items=await fixLaden(); const it=items.find(x=>x.id===d.id); if(it) it.bis=it.bis?"":curYm(); await st.db.doc("config/fixkosten").set({items}); ACT.fixOpen(); };
-ACT.fixDel=async d=>{ if(!(await ask("Diese feste Ausgabe löschen? Bereits gebuchte Monate bleiben als Ausgaben erhalten."))) return; const items=(await fixLaden()).filter(x=>x.id!==d.id); await st.db.doc("config/fixkosten").set({items}); ACT.fixOpen(); };
+ACT.aboEnde=async d=>{ const items=await fixLaden(); const it=items.find(x=>x.id===d.id); if(it) it.bis=it.bis?"":curYm(); await st.db.doc("config/fixkosten").set({items}); ACT.aboOpen(); };
+ACT.aboDel=async d=>{ const items=await fixLaden(), it=items.find(x=>x.id===d.id); if(!it) return; const geb=list("ausgaben").filter(a=>a.fix===d.id);
+  openSheet(`<div class="spread"><h2>„${esc(it.name)}“ löschen</h2><button class="btn sm ghost" data-act="aboOpen">Zurück</button></div>
+  <p class="small">Schon gebucht: ${geb.length} Monat${geb.length===1?"":"e"} (${eur(geb.reduce((s,a)=>s+(Number(a.betrag)||0),0))}).</p>
+  <div class="row" style="flex-direction:column;align-items:stretch"><button class="btn danger" id="abAlles">Ganz löschen – auch die ${geb.length} gebuchten Monate</button><button class="btn" id="abNur">Nur löschen, gebuchte Monate behalten</button></div>`);
+  const weg=async alles=>{ await st.db.doc("config/fixkosten").set({items:items.filter(x=>x.id!==d.id)}); if(alles) for(const a of geb){ try{ await st.db.collection("ausgaben").doc(a.id).delete(); }catch(e){} } toast(alles?`Gelöscht – auch ${geb.length} gebuchte Monate`:"Gelöscht"); ACT.aboOpen(); };
+  document.getElementById("abAlles").onclick=()=>weg(true); document.getElementById("abNur").onclick=()=>weg(false); };
 
 /* ---------- Arbeitsmittel & Geräte (Bohrmaschine, Säge, Leiter …) ----------
    Im Beleg (ausgaben/<id>.geraete[]) stehen erkannte Geräte: {gid,name,brutto,nd,anteil,alle,ersatzFuer,defekt}.

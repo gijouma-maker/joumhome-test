@@ -125,6 +125,7 @@ async function anlegen(it){
   const d={datum:v.datum,haendler:v.haendler||"",betrag,mwst:mw,kategorie:KAT.includes(v.kategorie)?v.kategorie:"Sonstiges",umlage:!!v.umlage,kostentraeger:"Vermieter",beschreibung:v.beschreibung||"",
     objektId:ort.objektId,wohnungId:ort.wohnungId,pruefen:true,ausStapel:true,bonFp:it.fp||"",kiFelder:{haendler:v.haendler||"",kategorie:v.kategorie||"",umlage:!!v.umlage,datum:v.datum||"",betrag},kiRoh:JSON.stringify(v).slice(0,8000)};
   if(P.length) Object.assign(d,{positionen:P.map(({korr,...p})=>p),bonGesamt:gesamt??null,mwstBon:mwst??null,privatAbzug:pr});
+  if(d.betrag<0||(gesamt!=null&&gesamt<0)){ d.gutschrift=true; d.beschreibung=("Gutschrift/Rückgabe (Minusbetrag) – mindert die Ausgaben. "+d.beschreibung).trim(); d.pruefen=true; } // Finanzamt: Minus bleibt Minus, immer zur Prüfung
   /* Schon vorhanden? Fehlt dort das Foto (von Hand eingetragen), wird der Bon angehängt statt übersprungen (13.12.2026) */
   const dup=list("ausgaben").find(a=>a.datum===d.datum&&Math.abs((+a.bonGesamt||+a.betrag||0)-(+d.bonGesamt||+d.betrag||0))<0.01&&(!d.haendler||!a.haendler||hk(a.haendler)===hk(d.haendler)));
   const hand=!dup&&list("ausgaben").find(a=>!a.belegAsset&&!a.kiFelder&&a.datum===d.datum&&a.haendler&&d.haendler&&hk(a.haendler).split(" ")[0]===hk(d.haendler).split(" ")[0]);

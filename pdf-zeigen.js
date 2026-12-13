@@ -25,7 +25,7 @@
       +'<div class="small" style="margin:4px 0 10px">'+ex(name)+' · v3</div>'
       +'<div style="display:grid;gap:8px;margin-bottom:12px">'
       +'<button class="btn pri" id="pzSend" style="width:100%">Senden – WhatsApp, E-Mail …</button>'
-      +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" id="pzSave">Speichern</button><button class="btn" id="pzOpen">Groß öffnen</button></div></div>'
+      +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" id="pzSave">Speichern</button><button class="btn" id="pzOpen">Groß öffnen</button></div>'+(opt.extra?'<button class="btn" id="pzExtra" style="width:100%">'+ex(opt.extra.label)+'</button>':'')+'</div>'
       +'<div id="pzDl" style="margin-bottom:10px"></div><div id="pzBox" style="max-height:60vh;overflow:auto"><div class="small">Vorschau wird geladen …</div></div>');
     var url=URL.createObjectURL(f);
     document.getElementById("pzSend").onclick=async function(){
@@ -44,6 +44,7 @@
               if(h.length) document.getElementById("pzDiag").textContent="Server: "+h.map(function(x){ return x.m+" "+x.st+(x.r?" ("+x.r+")":""); }).join(" · ")+" · "+(h[h.length-1].ua||""); }catch(e){} },1500);
           return; }catch(e){ b.textContent="Speichern"; b.disabled=false; } }
       speichern(f).then(function(){ meldung("PDF gespeichert"); }); };
+    if(opt.extra) document.getElementById("pzExtra").onclick=function(){ opt.extra.fn(); };
     document.getElementById("pzOpen").onclick=async function(){ if(window.joumDlUrl){ try{ var w=await window.joumDlUrl(f,name,true); window.open(w,"_blank")||(location.href=w); return; }catch(e){} } window.open(url,"_blank"); };
     vorschau(f,document.getElementById("pzBox")); };
 })();

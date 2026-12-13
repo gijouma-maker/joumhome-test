@@ -31,24 +31,15 @@
   const datumVon=t=>{ const m=String(t||"").match(/\b(\d{1,2})\.(\d{1,2})\.(20\d{2}|19\d{2})\b/); return m?`${m[3]}-${String(m[2]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}`:""; };
   /* Wie „echt“ ist ein gelesener Text? Richtig geschriebene Wörter + bekannte Wörter zählen (Kauderwelsch aus gedrehten Fotos zählt kaum) */
   const LEX=/^(der|die|das|und|mit|fuer|von|bis|nr|eur|euro|summe|gesamt|datum|strasse|str|miete|mieter|vermieter|vertrag|darlehen|zins|monat|monatlich|rechnung|betrag|mwst|bar|versicherung|bescheid|grundsteuer|seite|herr|frau|bank|sparkasse|kaution|wohnung|haus|objekt|tilgung|uhr|tel|iban|kunde|nummer|jahr|euro|netto|brutto|zahlung|konto|stadt|gmbh|und)$/;
-  const woerter=t=>{ let n=0; (String(t||"").match(/[A-Za-zÄÖÜäöüß]{2,}/g)||[]).forEach(w=>{ if(/^[A-ZÄÖÜ]?[a-zäöüß]{2,}$|^[A-ZÄÖÜ]{2,}$/.test(w)) n++; if(LEX.test(norm(w))) n+=3; }); return n; };
-  /* Foto zuschneiden + gerade rücken (lokal) und aufrecht drehen (die Lage, in der Joum-OCR am meisten Wörter liest) */
-  async function fixFoto(f,ocr){
-    const small=await compress(f,2000), img=await loadImg(small); let c=null;
-    try{ const q=localQuad(img); if(q){ const W=img.width,H=img.height, cx=q.reduce((s,p)=>s+p[0],0)/4, cy=q.reduce((s,p)=>s+p[1],0)/4;
-      c=warpDoc(img,q.map(p=>[Math.max(0,Math.min(W-1,(cx+(p[0]-cx)*1.015)*W)),Math.max(0,Math.min(H-1,(cy+(p[1]-cy)*1.015)*H))])); } }catch(e){}
-    if(!c){ c=document.createElement("canvas"); c.width=img.width; c.height=img.height; c.getContext("2d").drawImage(img,0,0); }
-    if(!ocr){ if(!c.__fix&&typeof docFix==="function"&&st.sample){ const r=await docFix(f); return {blob:r.blob,text:""}; } return {blob:await canvasBlob(c),text:""}; }
-    let best={c,text:await ocr(await canvasBlob(c))||"",deg:0};
-    if(woerter(best.text)<30){ for(const deg of [90,270]){ const r=rotateCanvas(c,deg), t=await ocr(await canvasBlob(r))||""; if(woerter(t)>woerter(best.text)*1.3+4) best={c:r,text:t,deg}; } }
-    return {blob:await canvasBlob(best.c),text:best.text}; }
+  const woerter_alt=t=>{ let n=0; (String(t||"").match(/[A-Za-zÄÖÜäöüß]{2,}/g)||[]).forEach(w=>{ if(/^[A-ZÄÖÜ]?[a-zäöüß]{2,}$|^[A-ZÄÖÜ]{2,}$/.test(w)) n++; if(LEX.test(norm(w))) n+=3; }); return n; };
+  /* Fotos/Seiten richten: gemeinsame Funktion seiteRichten/pdfRichten in fotos-pdf.js (JoumHome + WN) */
   async function lesen(files,box){ const ocr=window.joumOcrText||null, G=[]; let n=0;
     for(const f of files){ n++; if(box) box.textContent=`Lese ${n} von ${files.length} …`;
       const pdf=f.type==="application/pdf"||/\.pdf$/i.test(f.name||"");
-      if(pdf){ const pages=await pdfPages(f,20); if(!pages.length){ toast("PDF nicht lesbar: "+(f.name||"")); continue; }
-        let text=""; if(ocr) text=await ocr(pages[0])||""; const e=erkenne(text,f.name);
-        G.push({pdf:f,pages,text,art:e.art,sicher:e.sicher,haus:hausVon(text),name:f.name||"Dokument.pdf"}); continue; }
-      const r=await fixFoto(f,ocr); const e=erkenne(r.text,f.name), haus=hausVon(r.text), last=G[G.length-1];
+      if(pdf){ const R=await pdfRichten(f,ocr,(i,m)=>{ if(box) box.textContent=`Datei ${n}/${files.length} · Seite ${i}/${m} …`; }); if(!R.pages.length){ toast("PDF nicht lesbar: "+(f.name||"")); continue; }
+        const e=erkenne(R.text,f.name);
+        G.push({pdf:R.file,pages:R.pages,text:R.text,art:e.art,sicher:e.sicher,haus:hausVon(R.text),name:(R.geaendert?"gerichtet · ":"")+(f.name||"Dokument.pdf")}); continue; }
+      const r=await seiteRichten(f,ocr); const e=erkenne(r.text,f.name), haus=hausVon(r.text), last=G[G.length-1];
       /* mehrere Fotos derselben Art nacheinander = Seiten EINES Dokuments (außer Belege – jeder Bon für sich) */
       if(last&&!last.pdf&&e.art&&e.art!=="beleg"&&(last.art===e.art||(!e.sicher&&last.art!=="beleg"))&&(!haus||!last.haus||haus===last.haus)){ last.pages.push(r.blob); last.text+="\n"+r.text; if(!last.haus) last.haus=haus; continue; }
       G.push({pages:[r.blob],text:r.text,art:e.art,sicher:e.sicher,haus,name:f.name||"Foto.jpg"}); }
@@ -87,6 +78,7 @@
     if(!files.length){ toast("Keine PDF oder Foto erhalten"); return; }
     openSheet(`<h2>Wird sortiert …</h2><div class="note info" id="deSt">Lese 1 von ${files.length} …</div><div class="small">Zuschneiden, gerade rücken, Text lesen – alles hier auf deinem Server.</div>`);
     try{ const G=await lesen(files,document.getElementById("deSt")); fenster(G,vorHaus); }catch(e){ console.error(e); toast("Sortieren fehlgeschlagen: "+(e.message||e)); } };
+  ACT.fotosPdf=()=>window.fotosZuPdf(files=>window.dokEingang(files));
   ACT.dokEingang=()=>{ const inp=document.createElement("input"); inp.type="file"; inp.multiple=true; inp.accept="image/*,application/pdf,.pdf"; inp.onchange=()=>window.dokEingang([...inp.files]); inp.click(); };
   /* Kassenbons im Stapel: nur lokal zuschneiden + gerade rücken (schnell, ohne KI) */
   window.bonZuschnitt=async function(b){ try{ const img=await loadImg(b), q=localQuad(img); if(!q) return b; const W=img.width,H=img.height, cx=q.reduce((s,p)=>s+p[0],0)/4, cy=q.reduce((s,p)=>s+p[1],0)/4;

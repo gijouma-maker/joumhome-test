@@ -4374,7 +4374,7 @@ const ACT={
     plusSheet(it,"Anträge & Verträge"); },
   plus:()=>{ if(isTenant()){ const p=pm(); const it=[["Schaden melden","Etwas ist kaputt",()=>ACT.mNew({t:"schaden"})],["Verstoß melden","Gegen die Hausordnung",()=>ACT.mNew({t:"verstoss"})],["Zählerstand","Zähler fotografieren",()=>ACT.mNew({t:"zaehler"})],["Aushang","Schwarzes Brett",()=>ACT.mNew({t:"brett"})]]; if(p?.wohnung?.garten) it.push(["Garten reservieren","",()=>ACT.mNew({t:"garten"})]); it.push(["Antrag oder Vertrag","Stellplatz, Bescheinigung, Kündigung …",()=>ACT.mAntraege()]); it.splice(3,0,["Beleg einreichen","Selbst bezahlt (z. B. Ersatzteil) – Geld zurück",()=>ACT.mNew({t:"beleg"})]); return plusSheet(it,"Was möchtest du tun?"); }
     const oid=st.objekt||"";
-    const it=[["Foto oder PDF hochladen","Wird automatisch erkannt und einsortiert: Beleg, Mietvertrag, Bank, Versicherung …",()=>ACT.dokEingang()],["Belege & Rechnungen","Fotografieren oder Fotos/PDFs wählen – auch viele auf einmal",()=>ACT.belegeNeu()],["Mieter einziehen","Vertrag scannen, erstellen oder von Hand",()=>ACT.einziehen({o:oid})],["Ticket","Schaden oder Verstoß",()=>ACT.plusTicket({o:oid})],["Zählerstand","Zähler fotografieren",()=>ACT.scanZaehler({})],["Laufende Kosten / Kredit","Vertrag oder Bescheid hochladen",()=>ACT.finKosten()],...(PROFI()?[["Kaufvertrag","Kaufpreis, Übergabe, Baujahr",()=>ACT.scanKauf({o:oid})]]:[]),...(st.role==="master"?[["Gehalt / Lohnsteuer","Für die echte Steuerberechnung",()=>ACT.ekScan({p:"ich"})]]:[]),["Aushang","Schwarzes Brett",()=>ACT.new({col:"brett"})]];
+    const it=[["Foto oder PDF hochladen","Wird automatisch erkannt und einsortiert: Beleg, Mietvertrag, Bank, Versicherung …",()=>ACT.dokEingang()],["Fotos zu PDF machen","Schiefe Fotos werden zugeschnitten, gerade und aufrecht – ein PDF zum Senden",()=>ACT.fotosPdf()],["Belege & Rechnungen","Fotografieren oder Fotos/PDFs wählen – auch viele auf einmal",()=>ACT.belegeNeu()],["Mieter einziehen","Vertrag scannen, erstellen oder von Hand",()=>ACT.einziehen({o:oid})],["Ticket","Schaden oder Verstoß",()=>ACT.plusTicket({o:oid})],["Zählerstand","Zähler fotografieren",()=>ACT.scanZaehler({})],["Laufende Kosten / Kredit","Vertrag oder Bescheid hochladen",()=>ACT.finKosten()],...(PROFI()?[["Kaufvertrag","Kaufpreis, Übergabe, Baujahr",()=>ACT.scanKauf({o:oid})]]:[]),...(st.role==="master"?[["Gehalt / Lohnsteuer","Für die echte Steuerberechnung",()=>ACT.ekScan({p:"ich"})]]:[]),["Aushang","Schwarzes Brett",()=>ACT.new({col:"brett"})]];
     if(oid) it.push(["Wohnung anlegen","In diesem Haus",()=>ACT.new({col:"wohnungen",preObjektId:oid})]); else it.push(["Haus anlegen","Neues Objekt mit Adresse",()=>ACT.new({col:"objekte"})]);
     plusSheet(it,oid?`Neu in ${st.data.objekte[oid]?.name||"diesem Haus"}`:"Neu anlegen"); },
   einziehen:d=>{ const w=d.w&&wohn(d.w);
@@ -5126,6 +5126,7 @@ const S_FN=[
  ["Lastschrift (SEPA)","Miete per Lastschrift einziehen, Mandat, Bankdatei","sepa lastschrift einzug mandat gläubiger bank datei",()=>goView("geld","sepa")],
  ["Export für Steuerberater","Buchungsliste und EÜR als CSV","export csv datev steuerberater eür buchungen excel",()=>goView("geld","export")],
  ["Foto oder PDF hochladen","Wird automatisch erkannt und einsortiert","dokument hochladen sortieren pdf foto scannen mietvertrag bank versicherung bescheid automatisch",()=>ACT.dokEingang()],
+ ["Fotos zu PDF machen","Zuschneiden, gerade rücken, als PDF senden","fotos pdf umwandeln scannen bilder zu pdf gerade schief zuschneiden",()=>ACT.fotosPdf()],
  ["Wert & Vermögen","Wert, Restschuld, Eigenkapital je Haus","wert vermögen eigenkapital restschuld portfolio bewertung",()=>goView("geld","wert")],
  ["Speedtest","Internet-Geschwindigkeit messen","speedtest internet geschwindigkeit wlan schnell",()=>ACT.speed()],
  ["Datensicherung","Automatische Sicherung, Gelöschtes zurückholen, Komplett-Sicherung","backup sicherung datensicherung wiederherstellen geloescht zurueckholen export",()=>ACT.bkOpen()],
@@ -6040,6 +6041,7 @@ fetch("logo-mark-dark.png?v=3").then(r=>r.ok?r.blob():null).then(b=>b&&blobToDat
 <script src="beleg-lernen.js"></script>
 <script src="pdf-zeigen.js"></script>
 <script src="bank-auskunft.js"></script>
+<script src="fotos-pdf.js"></script>
 <script src="dok-eingang.js"></script>
 <script src="kredit.js"></script>
 <script src="joum-apps.js"></script>

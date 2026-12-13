@@ -156,7 +156,7 @@ async function arbeiten(){ if(S.laeuft) return; S.laeuft=true; S.start=S.start||
     it.fpAn=1;
     if(!await nutzen("scans")){ paketSperre("scans"); break; }
     it.status="lesen"; it.durchgang=art; S.durchgang=art; zeig();
-    try{ const blob=await compress(it.file); const C=lcGet(it.fp); it.pre=C?{r:C.r,qr:C.qr,blob}:await belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}); it.pre.blob=it.pre.blob||blob; if(!C&&!it.pre.schwer&&it.pre.r&&!it.pre.r.err) lcSet(it.fp,{r:it.pre.r,qr:it.pre.qr||null});
+    try{ const blob=await compress(it.file); const C=lcGet(it.fp); it.pre=C?{r:C.r,qr:C.qr,blob}:await Promise.race([belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}),new Promise(r=>setTimeout(()=>r({r:{err:"KI hat 5 Minuten nicht geantwortet – übersprungen"}}),300000))]); it.pre.blob=it.pre.blob||blob; if(!C&&!it.pre.schwer&&it.pre.r&&!it.pre.r.err) lcSet(it.fp,{r:it.pre.r,qr:it.pre.qr||null});
       if(it.pre?.schwer){ it.status="schwer"; it.err=""; }
       else if(it.pre?.r?.err){ it.status="fehler"; it.err=it.pre.r.err; }
       else { const e=await anlegen(it); it.status=e.doppelt?"doppelt":e.fehler?"fehler":"gespeichert"; it.err=e.fehler||""; it.aid=e.id||""; }

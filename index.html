@@ -826,7 +826,7 @@ const einhPlus=wid=>einhZu(wid).reduce((a,x)=>a+(Number(x.kalt)||0)+(Number(x.ex
 function wohnLabel(id){ const w=wohn(id); if(!w) return id||""; return `${w.id}${w.lage?" · "+w.lage:""}`; }
 function wohnFull(id){ const w=wohn(id); if(!w) return id||""; return `${objName(w.objektId)} · ${w.lage||w.id}`; }
 function mieterOf(wid){ const ms=list("mieter").filter(m=>m.wohnungId===wid && m.aktiv!==false); ms.sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||""))); return ms[0]||null; }
-function sollOf(wid){ const w=wohn(wid); if(!w) return 0; const m=mieterOf(wid); /* Wohnung ohne Miete eingetragen → Werte aus dem Mieter (z. B. aus dem Vertrag) */ if(w.gehoertZu) return 0; return (Number(w.kalt)||Number(m?.kalt)||0)+(Number(w.nk)||Number(m?.nk)||0)+(Number(w.extra)||0)+einhPlus(wid); }
+function sollOf(wid){ const w=wohn(wid); if(!w) return 0; const m=mieterOf(wid); /* Wohnung ohne Miete eingetragen → Werte aus dem Mieter (z. B. aus dem Vertrag) */ if(w.gehoertZu) return 0; return (Number(w.kalt)||Number(m?.kalt)||0)+((Number(m?.nk)||Number(w.nk))||0)+(Number(w.extra)||0)+einhPlus(wid); }
 function objOfMieter(m){ const w=wohn(m.wohnungId); return w?w.objektId:""; }
 function waNum(p){ if(!p) return ""; let d=String(p).replace(/[^\d+]/g,""); if(d.startsWith("+")) d=d.slice(1); else if(d.startsWith("00")) d=d.slice(2); else if(d.startsWith("0")) d="49"+d.slice(1); return d.replace(/\D/g,""); }
 function waLink(phone,text){ const n=waNum(phone); return `https://wa.me/${n}?text=${encodeURIComponent(text)}`; }
@@ -942,7 +942,7 @@ const SCH = {
     {k:"telefon",l:"Telefon (WhatsApp)",t:"tel"},{k:"sprache",l:"Sprache des Mieters",t:"selectkv",o:LANGS},{k:"email",l:"E-Mail",t:"email"},
     {k:"beginn",l:"Mietbeginn",t:"date"},{k:"personen",l:"Personen",t:"number"},
     {k:"mietart",l:"Mietart",t:"select",o:["Standard","Index","Staffel"]},{k:"letzteErhoehung",l:"Letzte Mieterhöhung am",t:"date"},{k:"vpiBasis",l:"Index-Stand bei letzter Anpassung (nur Indexmiete)",t:"number"},{k:"auszug",l:"Auszug am (falls bekannt)",t:"date"},
-    {k:"kalt",l:"Kaltmiete laut Vertrag €",t:"number"},{k:"kaution",l:"Kaution €",t:"number"},
+    {k:"kalt",l:"Kaltmiete laut Vertrag €",t:"number"},{k:"nk",l:"Nebenkosten-Vorauszahlung € (NK)",t:"number"},{k:"kaution",l:"Kaution €",t:"number"},
     {k:"kautionGezahlt",l:"Kaution bezahlt €",t:"number"},{k:"vertragAsset",l:"Mietvertrag (PDF)",t:"pdf",full:1},
     {k:"iban",l:"IBAN des Mieters (für Bankabgleich)",t:"text",full:1},{k:"waOk",l:"Einwilligung WhatsApp-Kontakt liegt vor",t:"bool",full:1},
     {k:"aktiv",l:"Zugang aktiv (Mieter gehört zum Haus)",t:"bool",full:1},
@@ -2208,7 +2208,7 @@ function cfIstMonat(oid,ym){
   let erw=0; if(ym<=curYm()) list("wohnungen").filter(w=>w.objektId===oid).forEach(w=>{ if(zm.some(z=>z.wohnungId===w.id)) return;
     const m=list("mieter").filter(x=>x.wohnungId===w.id&&(!x.beginn||String(x.beginn).slice(0,7)<=ym)&&(!x.auszug||String(x.auszug).slice(0,7)>=ym)&&(x.aktiv!==false||x.auszug)).sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||"")))[0];
     const ab=m&&(m.beginn?String(m.beginn).slice(0,7):(list("zahlungen").filter(z=>z.wohnungId===w.id).map(z=>z.monat).sort()[0]||curYm())); /* ohne Mietbeginn nicht rückwirkend schätzen */
-    if(m&&ym>=ab) erw+=(Number(w.kalt)||Number(m.kalt)||0)+(Number(w.nk)||Number(m.nk)||0)+(Number(w.extra)||0)+einhPlus(w.id); });
+    if(m&&ym>=ab) erw+=(Number(w.kalt)||Number(m.kalt)||0)+((Number(m.nk)||Number(w.nk))||0)+(Number(w.extra)||0)+einhPlus(w.id); });
   const ein=gebucht+erw;
   const an=f=>f.objektId===oid&&(!f.seit||f.seit<=ym+"-31")&&(!f.bis||f.bis>=ym+"-01");
   const fx=list("fixkosten").filter(an), bankF=fx.filter(f=>f.kategorie==="Kreditrate Bank");
@@ -2229,8 +2229,8 @@ function cfIstCard(oids,titel){
   /* Einzeln: jede Miete (warm = kalt + NK), jede laufende Kosten und jeder Beleg – antippen = ändern/löschen (14.12.) */
   const det=oids.map(o=>{ const x=cfIstMonat(o,ym), on=st.data.objekte[o]?.name||o, ws=list("wohnungen").filter(w=>w.objektId===o&&!w.gehoertZu&&mieterOf(w.id));
     const dop=fixDoppelt(o);
-    const miet=ws.map(w=>{ const m=mieterOf(w.id), k=Number(w.kalt)||Number(m?.kalt)||0, nk=Number(w.nk)||Number(m?.nk)||0, ex=(Number(w.extra)||0)+einhPlus(w.id);
-      return `<div class="cfz tap" data-act="edit" data-col="wohnungen" data-id="${esc(w.id)}" role="button"><span>${esc(m?.name||einhName(w))}<small>${esc(einhName(w))} · kalt ${esc(eur(k))} + NK ${esc(eur(nk))}${ex?` + ${esc(eur(ex))}`:""}${nk?"":" · NK fehlt – antippen und eintragen"}</small></span><b>${esc(eur(k+nk+ex))}</b></div>`; }).join("");
+    const miet=ws.map(w=>{ const m=mieterOf(w.id), k=Number(w.kalt)||Number(m?.kalt)||0, nk=(Number(m?.nk)||Number(w.nk))||0, ex=(Number(w.extra)||0)+einhPlus(w.id);
+      return `<div class="cfz tap" data-act="edit" data-col="${m?"mieter":"wohnungen"}" data-id="${esc(m?m.id:w.id)}" role="button"><span>${esc(m?.name||einhName(w))}<small>${esc(einhName(w))} · kalt ${esc(eur(k))} + NK ${esc(eur(nk))}${ex?` + ${esc(eur(ex))}`:""}${nk?"":" · NK fehlt – antippen und eintragen"}</small></span><b>${esc(eur(k+nk+ex))}</b></div>`; }).join("");
     const fxs=x.fx.map(f=>{ const d=dop.some(p=>p.includes(f)); return `<div class="cfz tap" data-act="fixOpen" data-id="${esc(f.id)}" role="button"><span>${esc(f.kategorie)}<small>${esc(f.anbieter||"")}${f.intervall!=="monatlich"?` · ${esc(eur(f.betrag))} ${esc(f.intervall)}`:""}${d?" · doppelt? antippen → löschen":""}</small></span><b class="neg">−${esc(eur(fixMonat(f)))}</b></div>`; }).join("");
     const aus=x.ausD.map(a=>`<div class="cfz tap" data-act="edit" data-col="ausgaben" data-id="${esc(a.id)}" role="button"><span>${esc(a.haendler||a.beschreibung||a.kategorie||"Beleg")}<small>${esc(fmtDate(a.datum))}</small></span><b class="neg">−${esc(eur(Number(a.betrag)||0))}</b></div>`).join("");
     const gedeckt=x.ausDoppelt.length?`<div class="small" style="margin-top:4px">Nicht doppelt abgezogen (schon in laufenden Kosten): ${x.ausDoppelt.map(a=>esc((a.haendler||a.beschreibung||"Beleg")+" "+eur(Number(a.betrag)||0))).join(", ")}</div>`:"";

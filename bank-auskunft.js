@@ -43,7 +43,7 @@
       ws.forEach(w=>{ const art=w.art&&w.art!=="Wohnung"?w.art+": ":"", name=(art+einhName(w)).slice(0,40);
         if(w.gehoertZu){ const p=wohn(w.gehoertZu), pm=mieterOf(w.gehoertZu), k=(Number(w.kalt)||0)+(Number(w.extra)||0); if(pm) soll+=k;
           row([[M,name],[M+70,`gehört zu ${p?einhName(p):"?"}${pm?" (vermietet)":""}`],[W-M-30,k?E(k):"–",1],[W-M,k?E(k):"–",1]]); return; }
-        const m=mieterOf(w.id), k=Number(w.kalt)||Number(m?.kalt)||0, nkv=Number(w.nk)||Number(m?.nk)||0, ex=Number(w.extra)||0; if(m) soll+=k+nkv+ex;
+        const m=mieterOf(w.id), T=typeof mieteTeile==="function"?mieteTeile(w.id,m):{kalt:Number(w.kalt)||Number(m?.kalt)||0,nk:Number(w.nk)||Number(m?.nk)||0,extra:Number(w.extra)||0}, k=T.kalt, nkv=T.nk, ex=T.extra; if(m) soll+=k+nkv+ex;
         row([[M,name],[M+70,m?`vermietet${m.beginn?" seit "+fmtDate(m.beginn):""}`:"frei"],[W-M-30,m?E(k):"–",1],[W-M,m?E(k+nkv+ex):"–",1]]); });
       const neben=ws.length-wo.length;
       row([[M,`${verm.length} von ${wo.length} Wohnungen vermietet${neben?` · ${neben} Garage/Stellplatz/Keller`:""} · Soll-Miete pro Monat`],[W-M,E(soll),1]],true);

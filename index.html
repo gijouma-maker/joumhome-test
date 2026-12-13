@@ -826,7 +826,26 @@ const einhPlus=wid=>einhZu(wid).reduce((a,x)=>a+(Number(x.kalt)||0)+(Number(x.ex
 function wohnLabel(id){ const w=wohn(id); if(!w) return id||""; return `${w.id}${w.lage?" · "+w.lage:""}`; }
 function wohnFull(id){ const w=wohn(id); if(!w) return id||""; return `${objName(w.objektId)} · ${w.lage||w.id}`; }
 function mieterOf(wid){ const ms=list("mieter").filter(m=>m.wohnungId===wid && m.aktiv!==false); ms.sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||""))); return ms[0]||null; }
-function sollOf(wid){ const w=wohn(wid); if(!w) return 0; const m=mieterOf(wid); /* Wohnung ohne Miete eingetragen → Werte aus dem Mieter (z. B. aus dem Vertrag) */ if(w.gehoertZu) return 0; return (Number(w.kalt)||Number(m?.kalt)||0)+((Number(m?.nk)||Number(w.nk))||0)+(Number(w.extra)||0)+einhPlus(wid); }
+/* Miete EINER Wohnung – eine Quelle (14.12., Giyan: „von Hand eingetragen, aber nicht übernommen“):
+   Kaltmiete und NK kommen vom Mieter (aktueller Vertrag); steht dort nichts, von der Wohnung.
+   Stehen beide da und weichen ab, gilt der zuletzt geänderte Eintrag. */
+function mieteTeile(wid,m0){ const w=wohn(wid)||{}, m=m0===undefined?mieterOf(wid):m0; const neuer=m&&(!w.geaendert||String(m.geaendert||"")>=String(w.geaendert||""));
+  const wahl=k=>{ const a=Number(m?.[k])||0, b=Number(w[k])||0; if(a&&b&&a!==b) return neuer?a:b; return a||b; };
+  return {kalt:wahl("kalt"),nk:wahl("nk"),extra:Number(w.extra)||0,quelle:m&&(Number(m.kalt)||Number(m.nk))&&(neuer||!Number(w.kalt))?"Mieter":"Wohnung"}; }
+function sollOf(wid){ const w=wohn(wid); if(!w) return 0; if(w.gehoertZu) return 0; const t=mieteTeile(wid); return t.kalt+t.nk+t.extra+einhPlus(wid); }
+/* Mieter oder Wohnung gespeichert → die andere Seite bekommt dieselbe Kaltmiete/NK, und noch nicht voll bezahlte Monate
+   (ab Mietbeginn) sowie der laufende und kommende Monate bekommen die neue Soll-Miete. Voll bezahlte alte Monate bleiben. */
+async function mieteAbgleich(col,id,data){ const t=new Date().toISOString();
+  const wid=col==="mieter"?data.wohnungId:id, w=wohn(wid); if(!w) return; const m=col==="mieter"?{...data,id}:mieterOf(wid);
+  if(col==="mieter"&&(data.aktiv===false||m.id!==mieterOf(wid)?.id&&mieterOf(wid))) return;
+  const upd={}; ["kalt","nk"].forEach(k=>{ const v=Number(data[k]); if(v>0) upd[k]=v; });
+  if(Object.keys(upd).length){ if(col==="mieter"&&["kalt","nk"].some(k=>upd[k]!=null&&Number(w[k])!==upd[k])) await st.db.collection("wohnungen").doc(wid).update({...upd,geaendert:t});
+    if(col==="wohnungen"&&m&&["kalt","nk"].some(k=>upd[k]!=null&&Number(m[k])!==upd[k])) await st.db.collection("mieter").doc(m.id).update({...upd,geaendert:t}); }
+  await new Promise(r=>setTimeout(r,150)); const soll=sollOf(wid), ab=m?.beginn?String(m.beginn).slice(0,7):"", jetzt=curYm(); let n=0;
+  for(const z of list("zahlungen").filter(z=>z.wohnungId===wid&&(!ab||z.monat>=ab))){ const s0=Number(z.soll)||0, b=Number(z.bezahlt)||0;
+    if(Math.abs(s0-soll)<0.01) continue; if(z.monat<jetzt&&b>=s0-0.005&&b>0) continue; /* alter Monat schon voll bezahlt → so lassen */
+    await st.db.collection("zahlungen").doc(z.id).update({soll,geaendert:t}); n++; }
+  if(n) setTimeout(()=>toast(`Miete übernommen: ${eur(soll)} – ${n} Monat${n>1?"e":""} angepasst`),400); }
 function objOfMieter(m){ const w=wohn(m.wohnungId); return w?w.objektId:""; }
 function waNum(p){ if(!p) return ""; let d=String(p).replace(/[^\d+]/g,""); if(d.startsWith("+")) d=d.slice(1); else if(d.startsWith("00")) d=d.slice(2); else if(d.startsWith("0")) d="49"+d.slice(1); return d.replace(/\D/g,""); }
 function waLink(phone,text){ const n=waNum(phone); return `https://wa.me/${n}?text=${encodeURIComponent(text)}`; }
@@ -1812,7 +1831,7 @@ function buildPortal(m){
   return {name:m.name||"",sprache:m.sprache||"de",mieterId:m.id,
     wohnung:{id:m.wohnungId,lage:w?.lage||"",objektId:o?.id||"",objekt:o?.name||"",adresse:o?.adresse||"",flaeche:w?.flaeche??null,zimmer:w?.zimmer??null,garten:!!o?.garten},
     score:{score:sc.score,rate:sc.rate,v:sc.v,stufe:scoreLevel(sc.score)[0],text:scoreLevel(sc.score)[1]},
-    miete:{soll:sollOf(m.wohnungId),kalt:Number(w?.kalt)||0,nk:Number(w?.nk)||0,extra:Number(w?.extra)||0,offen,zahlungen:zs},
+    miete:{soll:sollOf(m.wohnungId),kalt:mieteTeile(m.wohnungId).kalt,nk:mieteTeile(m.wohnungId).nk,extra:Number(w?.extra)||0,offen,zahlungen:zs},
     kaution:{soll:Number(m.kaution)||0,gezahlt:Number(m.kautionGezahlt)||0},
     beginn:m.beginn||"",kuendigung:(()=>{ const k=list("vertraege").filter(v=>v.mieterId===m.id&&v.tpl==="kuendM"&&v.status==="Unterschrieben"&&!["Stellplatz / Garage","Strom","Internet"].includes(v.felder?.gegenstand)).sort((a,b)=>String(b.datum).localeCompare(String(a.datum)))[0]; return k?{ende:k.felder?.ende||"",datum:k.datum||""}:null; })(),
     vermieter:{name:cf.name||"",adresse:cf.adresse||"",telefon:cf.telefon||"",email:cf.email||"",iban:cf.iban||"",bank:cf.bank||""},
@@ -2208,7 +2227,7 @@ function cfIstMonat(oid,ym){
   let erw=0; if(ym<=curYm()) list("wohnungen").filter(w=>w.objektId===oid).forEach(w=>{ if(zm.some(z=>z.wohnungId===w.id)) return;
     const m=list("mieter").filter(x=>x.wohnungId===w.id&&(!x.beginn||String(x.beginn).slice(0,7)<=ym)&&(!x.auszug||String(x.auszug).slice(0,7)>=ym)&&(x.aktiv!==false||x.auszug)).sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||"")))[0];
     const ab=m&&(m.beginn?String(m.beginn).slice(0,7):(list("zahlungen").filter(z=>z.wohnungId===w.id).map(z=>z.monat).sort()[0]||curYm())); /* ohne Mietbeginn nicht rückwirkend schätzen */
-    if(m&&ym>=ab) erw+=(Number(w.kalt)||Number(m.kalt)||0)+((Number(m.nk)||Number(w.nk))||0)+(Number(w.extra)||0)+einhPlus(w.id); });
+    if(m&&ym>=ab){ const t=mieteTeile(w.id,m); erw+=t.kalt+t.nk+t.extra+einhPlus(w.id); } });
   const ein=gebucht+erw;
   const an=f=>f.objektId===oid&&(!f.seit||f.seit<=ym+"-31")&&(!f.bis||f.bis>=ym+"-01");
   const fx=list("fixkosten").filter(an), bankF=fx.filter(f=>f.kategorie==="Kreditrate Bank");
@@ -2229,8 +2248,8 @@ function cfIstCard(oids,titel){
   /* Einzeln: jede Miete (warm = kalt + NK), jede laufende Kosten und jeder Beleg – antippen = ändern/löschen (14.12.) */
   const det=oids.map(o=>{ const x=cfIstMonat(o,ym), on=st.data.objekte[o]?.name||o, ws=list("wohnungen").filter(w=>w.objektId===o&&!w.gehoertZu&&mieterOf(w.id));
     const dop=fixDoppelt(o);
-    const miet=ws.map(w=>{ const m=mieterOf(w.id), k=Number(w.kalt)||Number(m?.kalt)||0, nk=(Number(m?.nk)||Number(w.nk))||0, ex=(Number(w.extra)||0)+einhPlus(w.id);
-      return `<div class="cfz tap" data-act="edit" data-col="${m?"mieter":"wohnungen"}" data-id="${esc(m?m.id:w.id)}" role="button"><span>${esc(m?.name||einhName(w))}<small>${esc(einhName(w))} · kalt ${esc(eur(k))} + NK ${esc(eur(nk))}${ex?` + ${esc(eur(ex))}`:""}${nk?"":" · NK fehlt – antippen und eintragen"}</small></span><b>${esc(eur(k+nk+ex))}</b></div>`; }).join("");
+    const miet=ws.map(w=>{ const m=mieterOf(w.id), T=mieteTeile(w.id,m), k=T.kalt, nk=T.nk, ex=T.extra+einhPlus(w.id);
+      return `<div class="cfz tap" data-act="edit" data-col="${m?"mieter":"wohnungen"}" data-id="${esc(m?m.id:w.id)}" role="button"><span>${esc(m?.name||einhName(w))}<small>${esc(einhName(w))} · kalt ${esc(eur(k))} + NK ${esc(eur(nk))}${ex?` + ${esc(eur(ex))}`:""}${nk?"":" · NK fehlt – antippen und eintragen"} · aus ${T.quelle}</small></span><b>${esc(eur(k+nk+ex))}</b></div>`; }).join("");
     const fxs=x.fx.map(f=>{ const d=dop.some(p=>p.includes(f)); return `<div class="cfz tap" data-act="fixOpen" data-id="${esc(f.id)}" role="button"><span>${esc(f.kategorie)}<small>${esc(f.anbieter||"")}${f.intervall!=="monatlich"?` · ${esc(eur(f.betrag))} ${esc(f.intervall)}`:""}${d?" · doppelt? antippen → löschen":""}</small></span><b class="neg">−${esc(eur(fixMonat(f)))}</b></div>`; }).join("");
     const aus=x.ausD.map(a=>`<div class="cfz tap" data-act="edit" data-col="ausgaben" data-id="${esc(a.id)}" role="button"><span>${esc(a.haendler||a.beschreibung||a.kategorie||"Beleg")}<small>${esc(fmtDate(a.datum))}</small></span><b class="neg">−${esc(eur(Number(a.betrag)||0))}</b></div>`).join("");
     const gedeckt=x.ausDoppelt.length?`<div class="small" style="margin-top:4px">Nicht doppelt abgezogen (schon in laufenden Kosten): ${x.ausDoppelt.map(a=>esc((a.haendler||a.beschreibung||"Beleg")+" "+eur(Number(a.betrag)||0))).join(", ")}</div>`:"";
@@ -3380,6 +3399,7 @@ async function saveForm(){
     if(form.col==="mieter"&&form.vki) vertragLernen(form.vki,data).catch(()=>{});
     else if(form.col==="mieter"&&form.id&&data.pruefen&&data.kiRoh){ try{ vertragLernen(JSON.parse(data.kiRoh),data).catch(()=>{}); }catch(e){} delete data.pruefen; await st.db.collection("mieter").doc(id).set(data); }
     if(typeof form.afterSave==="function"){ try{ await form.afterSave(id,data); }catch(err){ console.warn("afterSave",err); } }
+    if(form.col==="mieter"||form.col==="wohnungen"){ try{ await mieteAbgleich(form.col,id,data); }catch(err){ console.warn("mieteAbgleich",err); } }
     closeSheet(); toast(!form.id&&TCOLS.includes(form.col)?`Ticket #${data.nr} eröffnet`:"Gespeichert");
     if(form.col==="ausgaben"&&KAUF_RENO_KAT.includes(data.kategorie)&&data.objektId) setTimeout(()=>{ const g=grenze15(data.objektId); if(g&&g.aktiv&&g.r>=0.8) toast(g.r>1?`Achtung: 15-%-Grenze überschritten (${eur(g.netto)} von ${eur(g.lim)})`:`Achtung: 15-%-Grenze zu ${Math.round(g.r*100)} % erreicht – noch ${eur(Math.max(0,g.rest))} netto bis ${fmtDate(g.ende)}`); },2800);
     if(!form.id&&TCOLS.includes(form.col)) setTimeout(()=>openTicket(form.col,id),300);

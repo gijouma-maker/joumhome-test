@@ -34,6 +34,13 @@ const CFG = {
   kiKey: process.env.ANTHROPIC_API_KEY || "",
   googleKey: process.env.GOOGLE_VISION_KEY || "",                       // optional: Google-Texterkennung NUR für Belege (EU-Endpunkt), Verträge bleiben lokal
   googleLimit: Number(process.env.GOOGLE_VISION_LIMIT_MONAT) || 450,     // JoumHome + WN zusammen unter den 1000 Gratis-Bildern pro Monat → kostet nichts
+  /* DeepSeek in der EU (TextCortex Cloud, Region EU, Prepaid): NUR für Belege, NUR geschwärzter Text (nie das Foto). Verträge, Ausweise usw. bleiben lokal. */
+  dsKey: process.env.DEEPSEEK_DE_KEY || "",
+  dsUrl: process.env.DEEPSEEK_DE_URL || "https://api.textcortex.com/v1/chat/completions",
+  dsModell: process.env.DEEPSEEK_DE_MODELL || "deepseek-v4-1-flash",
+  dsLimit: Number(process.env.DEEPSEEK_DE_LIMIT_EURO_MONAT) || 3,        // € pro Monat und App – danach liest wieder nur der Lenovo
+  dsPreisEin: Number(process.env.DEEPSEEK_DE_PREIS_EIN) || 0.55172,      // € je 1 Mio. Tokens (TextCortex, Stand 13.12.2026)
+  dsPreisAus: Number(process.env.DEEPSEEK_DE_PREIS_AUS) || 1.65516,
   kiModell: process.env.WN_KI_MODELL || "claude-sonnet-5-5",
   kiUrl: process.env.WN_KI_URL || "https://api.anthropic.com/v1/messages",
   kiLimit: +process.env.WN_KI_LIMIT_TAG || 400,
@@ -308,7 +315,7 @@ function kiStatus() {
   const J = KISTAT.jetzt;
   return { jetzt: J ? { art: J.art, seit: Math.round((Date.now() - J.seit) / 1000), seiten: J.seiten, schritt: J.schritt || "", phase: J.phase || "", zeichen: J.zeichen || 0, denk: J.denk || 0, schrittSeit: J.schrittSeit ? Math.round((Date.now() - J.schrittSeit) / 1000) : 0 } : null,
     wartend: { beleg: warteschlange.filter(w => kiArtVon(w.job) === "beleg").length, vertrag: warteschlange.filter(w => kiArtVon(w.job) === "vertrag").length, text: warteschlange.filter(w => !w.job.bilder?.length).length },
-    schnitt: { beleg: d("beleg") ?? 90, vertragSeite: seite ?? 150 }, art: CFG.kiArt, google: CFG.googleKey ? { monat: googleZaehler(false), grenze: CFG.googleLimit } : null };
+    schnitt: { beleg: d("beleg") ?? 90, vertragSeite: seite ?? 150 }, art: CFG.kiArt, google: CFG.googleKey ? { monat: googleZaehler(false), grenze: CFG.googleLimit } : null, deepseek: CFG.dsKey ? dsZaehler(0) : null };
 }
 /* Nachrichten vereinheitlichen: entweder ein Prompt oder ein Gesprächsverlauf [{role, content}] */
 function verlauf({ prompt, nachrichten, json: alsJson }) {
@@ -321,6 +328,38 @@ function verlauf({ prompt, nachrichten, json: alsJson }) {
 }
 /* Google Cloud Vision (Texterkennung, auch Handschrift) – nur Belege, EU-Endpunkt, Monatsgrenze unter dem Gratis-Kontingent */
 function googleZaehler(plus) { try { db.exec("CREATE TABLE IF NOT EXISTS zaehler(k TEXT PRIMARY KEY, n INTEGER)"); const k = "gvision-" + jetzt().slice(0, 7); if (plus) db.prepare("INSERT INTO zaehler(k,n) VALUES(?,1) ON CONFLICT(k) DO UPDATE SET n=n+1").run(k); const r = db.prepare("SELECT n FROM zaehler WHERE k=?").get(k); return r ? r.n : 0; } catch (e) { return 0; } }
+/* DeepSeek-Kosten je Monat (in Millionstel Euro gespeichert) und Anzahl Bons */
+function dsZaehler(mikroEuro) { try { db.exec("CREATE TABLE IF NOT EXISTS zaehler(k TEXT PRIMARY KEY, n INTEGER)"); const m = jetzt().slice(0, 7), add = (k, n) => db.prepare("INSERT INTO zaehler(k,n) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET n=n+excluded.n").run(k, n);
+  if (mikroEuro) { add("deepseek-eur-" + m, Math.round(mikroEuro)); add("deepseek-n-" + m, 1); } const g = k => db.prepare("SELECT n FROM zaehler WHERE k=?").get(k)?.n || 0;
+  return { euro: Math.round(g("deepseek-eur-" + m) / 1e3) / 1e3, bons: g("deepseek-n-" + m), grenze: CFG.dsLimit }; } catch (e) { return { euro: 0, bons: 0, grenze: CFG.dsLimit }; } }
+/* Personendaten aus Bon-Text und Auftrag entfernen, bevor etwas den Lenovo verlässt */
+function personenSchwaerzen(t) {
+  let x = zahlungSchwaerzen(t)
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[E-Mail]")
+    .replace(/(?:\+49|0049|\b0)[\s\/()-]*\d{2,5}[\s\/()-]*\d{3,}(?:[\s-]?\d{2,})*/g, "[Telefon]")
+    .replace(/\b(Herrn?|Frau|Familie|Fam\.)[ \t]+[A-ZÄÖÜ][\wäöüß.-]+(?:[ \t]+[A-ZÄÖÜ][\wäöüß.-]+){0,2}/g, "$1 [Name]")
+    .replace(/^(\s*(?:Kunde|Kundin|Kundenname|Empfänger|Rechnung an|Lieferadresse|Rechnungsadresse)\b\s*:?\s*)(.+)$/gim, "$1[geschwärzt]")
+    .replace(/^(\s*Name\s*:\s*)(.+)$/gim, "$1[geschwärzt]")
+    .replace(/\b(Kunden?-?(?:nr|nummer)\.?\s*:?\s*)[\w-]+/gi, "$1[geschwärzt]")
+    .replace(/\b(Geb(?:urtsdatum|\.)\s*:?\s*)[\d.\/-]+/gi, "$1[geschwärzt]");
+  for (const n of String(process.env.DEEPSEEK_SCHWAERZEN || "").split(",").map(z => z.trim()).filter(z => z.length > 2)) x = x.split(n).join("[Name]");
+  return x;
+}
+async function deepseekEU({ prompt, json: alsJson }) {
+  const st = dsZaehler(0); if (!CFG.dsKey || st.euro >= CFG.dsLimit) return null;
+  const t0 = Date.now(); if (KISTAT.jetzt) Object.assign(KISTAT.jetzt, { schritt: "deepseek", phase: "lesen", schrittSeit: t0 });
+  const inhalt = personenSchwaerzen(String(prompt || "").replace(/(Tickets:)[^\n]*/g, "$1 (nicht übermittelt)")) + (alsJson ? "\n\nAntworte ausschließlich mit gültigem JSON, ohne Erklärung und ohne Codeblock." : "");
+  try {
+    const r = await fetch(CFG.dsUrl, { method: "POST", signal: AbortSignal.timeout(90e3), headers: { "content-type": "application/json", authorization: "Bearer " + CFG.dsKey },
+      body: JSON.stringify({ model: CFG.dsModell, reasoning_effort: "none", temperature: 0.1, messages: [{ role: "user", content: inhalt }], ...(alsJson ? { response_format: { type: "json_object" } } : {}) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const f = j.error?.message || j.message || ("HTTP " + r.status); console.error("DeepSeek EU:", f); KIFEHLER.push({ art: "deepseek", fehler: String(f).slice(0, 200), zeit: jetzt() }); if (KIFEHLER.length > 30) KIFEHLER.shift(); return null; }
+    const u = j.usage || {}, ein = u.prompt_tokens || 0, aus = u.completion_tokens || 0;
+    dsZaehler(Math.max(1, (ein * CFG.dsPreisEin + aus * CFG.dsPreisAus)));
+    KIMESS.push({ art: "deepseek", modell: CFG.dsModell + " (EU)", bilder: 0, gesamt: Math.round((Date.now() - t0) / 100) / 10, laden: 0, lesen: 0, lesenTokens: ein, antworten: 0, antwortTokens: aus, zeit: jetzt() }); if (KIMESS.length > 20) KIMESS.shift();
+    return String(j.choices?.[0]?.message?.content || "").trim() || null;
+  } catch (e) { console.error("DeepSeek EU:", e.message); KIFEHLER.push({ art: "deepseek", fehler: String(e.message).slice(0, 200), zeit: jetzt() }); return null; }
+}
 /* Joum-OCR (RapidOCR, Open Source, läuft als eigener kleiner Dienst auf dem Lenovo, Port 8868): gedruckter Text in 1–3 Sek. */
 const RAPID = { ok: null, t: 0 };
 async function rapidBereit() {
@@ -452,6 +491,7 @@ async function ollama({ prompt, nachrichten, bilder, json: alsJson, schnell }) {
       const mitBild = /vl|vision|llava|gemma3/i.test(CFG.ollamaModell) && !nurText; // Verträge (oft handschriftlich) behalten das Bild // Bild nur, wenn die OCR zu wenig Text fand – spart auf dem Laptop viele Minuten
       if (Array.isArray(nachrichten) && nachrichten.length) { nachrichten = nachrichten.slice(); const l = nachrichten.at(-1); nachrichten[nachrichten.length - 1] = { ...l, content: (typeof l.content === "string" ? l.content : JSON.stringify(l.content)) + zusatz }; }
       else prompt = String(prompt || "") + zusatz;
+      if (CFG.dsKey && art0 === "beleg" && genugText && !(Array.isArray(nachrichten) && nachrichten.length)) { const ds = await deepseekEU({ prompt, json: alsJson }); if (ds) return ds.replace(/^```(?:json)?\s*|\s*```$/g, ""); } // DeepSeek EU: Sekunden statt Minuten; bei Fehler/Grenze weiter lokal
       if (!mitBild) bilder = [];
       else if (kiArtVon({ prompt, nachrichten, bilder }) === "vertrag" && bilder.length > 2) bilder = bilder.slice(0, 2); // jedes Bild kostet auf dem Prozessor Minuten; Text aller Seiten ist schon dabei
     }
@@ -549,7 +589,7 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { updateHinweis: istChef(u) ? UPDATE_HINWEIS : "", claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), pwNeu: !!Q.nGet.get(u.id)?.pwneu, stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { updateHinweis: istChef(u) ? UPDATE_HINWEIS : "", claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, deepseek: istChef(u) && CFG.dsKey ? dsZaehler(0) : null, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), pwNeu: !!Q.nGet.get(u.id)?.pwneu, stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   /* ---------- Home Assistant (echte Geräte für JoumLive) – Token bleibt auf dem Server (.env: HA_URL, HA_TOKEN) ---------- */
   if (p[0] === "ha") {
     if (!(u.master || u.rolle === "master" || ["owner", "admin"].includes(normRolle(u.rolle)))) return json(res, 403, { fehler: "Nur Master und Familie." });
@@ -707,7 +747,7 @@ async function api(req, res, url) {
         const zl = b.toString("utf8").split(/\r?\n/), kurz = z => z.replace(/\b[A-Z]:\\Users\\[^\\]+/gi, "…").slice(0, 300);
         gpuLog = [...zl.filter(z => /inference compute|vulkan|rocm|hip|no compatible gpu|discovering|amdgpu|radeon/i.test(z)).slice(-8), ...zl.filter(z => /reloading model|offload/i.test(z)).slice(-3)].map(kurz); } } catch (e) {}
     const tags = await hol("/api/tags"); await rapidBereit();
-    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, fehler: KIFEHLER.slice(-8), warteschlange: warteschlange.length, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { joumOcr: RAPID.ok, threads: KI_THREADS, modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey } });
+    return json(res, 200, { ollama: ver?.version || null, erreichbar: !!ver, nurCpu: KIGPU.nurCpu, fehler: KIFEHLER.slice(-8), warteschlange: warteschlange.length, modelle, messungen: KIMESS.slice(-10), status: kiStatus(), gpuLog, vorhanden: (tags?.models || []).map(m => m.name), download: KIPULL, einstellung: { joumOcr: RAPID.ok, threads: KI_THREADS, modell: CFG.ollamaModell, text: CFG.textModell || null, ocr: CFG.ocrModell || null, google: !!CFG.googleKey, deepseek: CFG.dsKey ? { modell: CFG.dsModell, ...dsZaehler(0) } : null } });
   }
   if (p[0] === "ki-modell" && req.method === "POST") { // Chef: schnelles (4b) oder genaues (8b) Bild-Modell wählen, fehlendes Modell lädt Ollama selbst herunter
     if (!istChef(u)) return json(res, 403, { fehler: "Nur für den Master/Chef" });

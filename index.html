@@ -796,7 +796,7 @@ function wohn(id){ return st.data.wohnungen[id]; }
 function wohnLabel(id){ const w=wohn(id); if(!w) return id||""; return `${w.id}${w.lage?" · "+w.lage:""}`; }
 function wohnFull(id){ const w=wohn(id); if(!w) return id||""; return `${objName(w.objektId)} · ${w.lage||w.id}`; }
 function mieterOf(wid){ const ms=list("mieter").filter(m=>m.wohnungId===wid && m.aktiv!==false); ms.sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||""))); return ms[0]||null; }
-function sollOf(wid){ const w=wohn(wid); if(!w) return 0; return (Number(w.kalt)||0)+(Number(w.nk)||0)+(Number(w.extra)||0); }
+function sollOf(wid){ const w=wohn(wid); if(!w) return 0; const m=mieterOf(wid); /* Wohnung ohne Miete eingetragen → Werte aus dem Mieter (z. B. aus dem Vertrag) */ return (Number(w.kalt)||Number(m?.kalt)||0)+(Number(w.nk)||Number(m?.nk)||0)+(Number(w.extra)||0); }
 function objOfMieter(m){ const w=wohn(m.wohnungId); return w?w.objektId:""; }
 function waNum(p){ if(!p) return ""; let d=String(p).replace(/[^\d+]/g,""); if(d.startsWith("+")) d=d.slice(1); else if(d.startsWith("00")) d=d.slice(2); else if(d.startsWith("0")) d="49"+d.slice(1); return d.replace(/\D/g,""); }
 function waLink(phone,text){ const n=waNum(phone); return `https://wa.me/${n}?text=${encodeURIComponent(text)}`; }
@@ -2127,28 +2127,35 @@ function cashflowCard(oid){
 }
 /* Echter Cashflow (Ist) je Haus und Monat: was wirklich reinkam minus Bank, laufende Kosten und Ausgaben/Umbau (12.12.2026) */
 function cfIstMonat(oid,ym){
-  const ein=list("zahlungen").filter(z=>z.monat===ym&&wohn(z.wohnungId)?.objektId===oid).reduce((a,z)=>a+(Number(z.bezahlt)||0),0);
+  const zm=list("zahlungen").filter(z=>z.monat===ym&&wohn(z.wohnungId)?.objektId===oid);
+  const gebucht=zm.reduce((a,z)=>a+(Number(z.bezahlt)||0),0);
+  /* Für Monate ohne gebuchten Mieteingang: Miete laut Vertrag als „erwartet“ mitrechnen (13.12.2026) */
+  let erw=0; if(ym<=curYm()) list("wohnungen").filter(w=>w.objektId===oid).forEach(w=>{ if(zm.some(z=>z.wohnungId===w.id)) return;
+    const m=list("mieter").filter(x=>x.wohnungId===w.id&&(!x.beginn||String(x.beginn).slice(0,7)<=ym)&&(!x.auszug||String(x.auszug).slice(0,7)>=ym)&&(x.aktiv!==false||x.auszug)).sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||"")))[0];
+    const ab=m&&(m.beginn?String(m.beginn).slice(0,7):(list("zahlungen").filter(z=>z.wohnungId===w.id).map(z=>z.monat).sort()[0]||curYm())); /* ohne Mietbeginn nicht rückwirkend schätzen */
+    if(m&&ym>=ab) erw+=(Number(w.kalt)||Number(m.kalt)||0)+(Number(w.nk)||Number(m.nk)||0)+(Number(w.extra)||0); });
+  const ein=gebucht+erw;
   const an=f=>f.objektId===oid&&(!f.seit||f.seit<=ym+"-31")&&(!f.bis||f.bis>=ym+"-01");
   const fx=list("fixkosten").filter(an), bankF=fx.filter(f=>f.kategorie==="Kreditrate Bank");
   const bank=bankF.reduce((a,f)=>a+fixMonat(f),0), lfd=fx.filter(f=>f.kategorie!=="Kreditrate Bank").reduce((a,f)=>a+fixMonat(f),0);
   const zins=window.kreditZinsMonat?kreditZinsMonat(oid,ym):null;
   const aus=list("ausgaben").filter(a=>a.objektId===oid&&!isMK(a)&&String(a.datum||"").startsWith(ym)).reduce((a,x)=>a+(Number(x.betrag)||0),0);
-  return {ym,ein,bank,zins,lfd,aus,erg:ein-bank-lfd-aus};
+  return {ym,ein,gebucht,erw,bank,zins,lfd,aus,erg:ein-bank-lfd-aus};
 }
-function cfIst(oids,ymVon,ymBis){ const M=[]; for(let m=ymVon;m<=ymBis;m=ymAdd(m,1)){ const r={ym:m,ein:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; oids.forEach(o=>{ const x=cfIstMonat(o,m); ["ein","bank","lfd","aus","erg"].forEach(k=>r[k]+=x[k]); r.zins+=x.zins||0; }); M.push(r); if(M.length>480) break; } const S={ein:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; M.forEach(r=>Object.keys(S).forEach(k=>S[k]+=r[k])); return {M,S}; }
+function cfIst(oids,ymVon,ymBis){ const M=[]; for(let m=ymVon;m<=ymBis;m=ymAdd(m,1)){ const r={ym:m,ein:0,gebucht:0,erw:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; oids.forEach(o=>{ const x=cfIstMonat(o,m); ["ein","gebucht","erw","bank","lfd","aus","erg"].forEach(k=>r[k]+=x[k]); r.zins+=x.zins||0; }); M.push(r); if(M.length>480) break; } const S={ein:0,gebucht:0,erw:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; M.forEach(r=>Object.keys(S).forEach(k=>S[k]+=r[k])); return {M,S}; }
 function cfStart(oids){ let s=""; oids.forEach(o=>{ const b=kaufBasis(st.data.objekte[o]); const k=b?.start?String(b.start).slice(0,7):""; const z=list("zahlungen").filter(x=>wohn(x.wohnungId)?.objektId===o).map(x=>x.monat).sort()[0]||""; const v=[k,z].filter(Boolean).sort()[0]||""; if(v&&(!s||v<s)) s=v; }); return s; }
 function cfIstCard(oids,titel){
   const ym=curYm(), y=ym.slice(0,4), J=cfIst(oids,y+"-01",ym), M=J.M[J.M.length-1], st0=cfStart(oids), G=st0&&st0<y+"-01"?cfIst(oids,st0,ym).S:null;
   const vz=v=>`${v>=0?"+":"−"}${eur(Math.abs(v))}`, mx=Math.max(1,...J.M.map(r=>Math.abs(r.erg)));
   const zeile=(t,v,neg,sub)=>`<div class="cfz"><span>${esc(t)}${sub?`<small>${esc(sub)}</small>`:""}</span><b class="${neg&&v?"neg":""}">${neg&&v?"−":""}${esc(eur(Math.abs(v)))}</b></div>`;
   const block=(S,t)=>`<div class="cfblock"><div class="small">${esc(t)}</div><div class="cfv ${S.erg<0?"neg":""}">${esc(vz(S.erg))}</div>
-    ${zeile("Mieten eingegangen",S.ein,0)}${zeile("Bank (Zins + Tilgung)",S.bank,1,S.zins?`davon Zinsen ${eur(S.zins)}`:"")}${zeile("Laufende Kosten",S.lfd,1)}${zeile("Ausgaben & Umbau",S.aus,1,"Belege, Handwerker, Material")}</div>`;
+    ${S.erw>0?zeile("Mieten (gebucht)",S.gebucht,0)+zeile("Mieten laut Vertrag",S.erw,0,"noch nicht als bezahlt gebucht"):zeile("Mieten eingegangen",S.ein,0)}${zeile("Bank (Zins + Tilgung)",S.bank,1,S.zins?`davon Zinsen ${eur(S.zins)}`:"")}${zeile("Laufende Kosten",S.lfd,1)}${zeile("Ausgaben & Umbau",S.aus,1,"Belege, Handwerker, Material")}</div>`;
   return `<section class="card cfist"><div class="spread"><h3>${esc(titel||"Was das Haus wirklich bringt")}</h3><span class="small">echtes Geld</span></div>
   <div class="cfist2">${block(M,`Diesen Monat (${fmtYm(ym)})`)}${block(J.S,`Jahr ${y} bis jetzt`)}</div>
   <div class="cfbalk" aria-label="Monate ${y}">${J.M.map(r=>`<div title="${esc(fmtYm(r.ym))}: ${esc(vz(r.erg))}"><i class="${r.erg<0?"neg":""}" style="height:${Math.max(3,Math.round(Math.abs(r.erg)/mx*56))}px"></i><small>${esc(r.ym.slice(5))}</small></div>`).join("")}</div>
   ${G?`<div class="cfz" style="margin-top:8px"><span><b>Seit Beginn (${esc(fmtYm(st0))})</b></span><b class="${G.erg<0?"neg":""}">${esc(vz(G.erg))}</b></div>`:""}
   <div class="row" style="margin-top:8px">${oids.length===1?`<button class="btn pri" data-act="fixNew" data-o="${esc(oids[0])}">+ Kreditrate / Kosten eintragen</button><button class="btn" data-act="fixScan" data-o="${esc(oids[0])}">Rechnung fotografieren</button>`:`<button class="btn pri" data-act="finSub" data-v="haus">Kreditrate & Kosten je Haus eintragen ›</button>`}</div>
-  <p class="small">Mieten, die wirklich eingegangen sind, minus Kreditrate, laufende Kosten und alle Ausgaben/Umbauten (ohne Kosten, die der Mieter erstattet). Ein Monat mit großem Umbau kann im Minus sein – entscheidend ist das Jahr. Eingetragene Kosten änderst du unten in der Karte „Cashflow“ durch Antippen.</p></section>`;
+  <p class="small">Mieten (gebuchte Eingänge – wo für einen Monat noch nichts gebucht ist, die Miete laut Vertrag) minus Kreditrate, laufende Kosten und alle Ausgaben/Umbauten (ohne Kosten, die der Mieter erstattet). Ein Monat mit großem Umbau kann im Minus sein – entscheidend ist das Jahr. Eingetragene Kosten änderst du unten in der Karte „Cashflow“ durch Antippen.</p></section>`;
 }
 /* PDF → Bilder (alle Seiten, max n) – für „Vertrag scannen“, Belege usw.; Screenshots gehen direkt als Bild */
 async function pdfFirstPage(file){
@@ -3617,7 +3624,7 @@ Antworte nur mit einem JSON-Objekt mit genau diesen Feldern (${fr.join(", ")}) u
     const notiz0=[v.stellplatz?`Stellplatz ${eur(num(v.stellplatz))}`:"",nk?`Vorauszahlung NK+Heizung ${eur(nk)}`:"",v.adresse?`Laut Vertrag: ${[v.adresse,v.lage].filter(Boolean).join(", ")}`:"",v._fraglich?.length?`⚠ KI unsicher bei: ${v._fraglich.join(", ")} – bitte mit dem Vertrag vergleichen`:""].filter(Boolean);
     if(vorgabe&&v.hinweis) notizZusatz=v.hinweis;
     const notiz=[...notiz0,notizZusatz,vorgabe?"Gelesen von Claude":""].filter(Boolean).join(" · ");
-    const daten={...(SCH.mieter.def?SCH.mieter.def():{}),name:v.name||"",mitmieter:v.name2||"",telefon:v.telefon||"",email:v.email||"",beginn:v.beginn||"",kalt:num(v.kalt),kaution:num(v.kaution),personen:num(v.personen),notiz,wohnungId:w?.id||"",ausVertrag:true,pruefen:true,kiRoh:JSON.stringify(v).slice(0,4000)};
+    const daten={...(SCH.mieter.def?SCH.mieter.def():{}),name:v.name||"",mitmieter:v.name2||"",telefon:v.telefon||"",email:v.email||"",beginn:v.beginn||"",kalt:num(v.kalt),nk:nk||null,kaution:num(v.kaution),personen:num(v.personen),notiz,wohnungId:w?.id||"",ausVertrag:true,pruefen:true,kiRoh:JSON.stringify(v).slice(0,4000)};
     Object.keys(daten).forEach(k=>{ if(daten[k]==null||daten[k]==="") delete daten[k]; });
     if(!v.name){ st.vjob={status:"fehler",err:"Kein Mietername erkannt.",files,wid}; toast("Vertrag gelesen, aber kein Name erkannt – siehe „Heute“"); return; }
     if(!w){ st.vjob={status:"zuordnen",daten,pdf,v}; toast(`Vertrag gelesen: ${v.name} – bitte Wohnung wählen (unter „Heute“)`); return; }

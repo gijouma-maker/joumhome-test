@@ -78,6 +78,24 @@
     if(!files.length){ toast("Keine PDF oder Foto erhalten"); return; }
     openSheet(`<h2>Wird sortiert …</h2><div class="note info" id="deSt">Lese 1 von ${files.length} …</div><div class="small">Zuschneiden, gerade rücken, Text lesen – alles hier auf deinem Server.</div>`);
     try{ const G=await lesen(files,document.getElementById("deSt")); fenster(G,vorHaus); }catch(e){ console.error(e); toast("Sortieren fehlgeschlagen: "+(e.message||e)); } };
+  /* Alte Dokumente nachträglich richten (13.12.): Haus-Dokumente + Mietverträge. Foto-Seiten werden gerichtet, Text-Seiten bleiben.
+     Fotos (JPG) werden dabei zu PDF. Das Original bleibt als assetAlt/vertragAssetAlt erhalten (rückholbar). Schon gerichtete werden übersprungen. */
+  ACT.dokeRichten=async d=>{ const oid=d&&d.o||"";
+    const ziele=[...list("dokumente").filter(x=>x.asset&&!x.gerichtet&&(!oid||x.objektId===oid)).map(x=>({col:"dokumente",id:x.id,feld:"asset",asset:x.asset,mime:x.mime||"",titel:x.titel||x.kat})),
+      ...list("mieter").filter(m=>m.vertragAsset&&!m.vertragGerichtet&&(!oid||(wohn(m.wohnungId)||{}).objektId===oid)).map(m=>({col:"mieter",id:m.id,feld:"vertragAsset",asset:m.vertragAsset,mime:"",titel:"Mietvertrag "+(m.name||"")}))];
+    if(!ziele.length){ toast("Alles schon gerichtet – nichts zu tun"); return; }
+    openSheet(`<h2>Alte Dokumente richten</h2><div class="note info" id="drSt">Starte … (${ziele.length} Dokumente)</div><div class="small">Schiefe Foto-Seiten werden zugeschnitten, gerade und aufrecht. Digitale Seiten bleiben unverändert. Das Original bleibt gespeichert.</div>`);
+    const zeig=t=>{ const e=document.getElementById("drSt"); if(e) e.textContent=t; }; let n=0, neu=0;
+    for(const z of ziele){ n++; try{ zeig(`${n} von ${ziele.length}: ${z.titel}`);
+        const r=await fetch(assetUrl(z.asset)); if(!r.ok) continue; const b=await r.blob(), pdf=/pdf/i.test(b.type||z.mime)||(await b.slice(0,4).text())==="%PDF";
+        let out=null;
+        if(pdf){ const R=await pdfRichten(new File([b],"d.pdf",{type:"application/pdf"}),undefined,(i,m)=>zeig(`${n} von ${ziele.length}: ${z.titel} · Seite ${i}/${m}`)); if(R.geaendert) out=R.file; }
+        else if(/^image\//.test(b.type)){ const R=await seiteRichten(b); out=await bilderZuPdf([R.blob]); }
+        const up={}; if(z.col==="dokumente") up.gerichtet=new Date().toISOString(); else up.vertragGerichtet=new Date().toISOString();
+        if(out){ const a=await st.assets.upload(out); up[z.feld]=a.id; up[z.feld+"Alt"]=z.asset; if(z.col==="dokumente") up.mime="application/pdf"; neu++; }
+        await st.db.collection(z.col).doc(z.id).update(up);
+      }catch(e){ console.warn("richten",z,e); } }
+    closeSheet(); render(); toast(neu?`✓ ${neu} von ${ziele.length} Dokumenten gerichtet (Original bleibt gespeichert)`:`Geprüft: ${ziele.length} Dokumente – alle waren schon sauber`); };
   ACT.fotosPdf=()=>window.fotosZuPdf(files=>window.dokEingang(files));
   ACT.dokEingang=()=>{ const inp=document.createElement("input"); inp.type="file"; inp.multiple=true; inp.accept="image/*,application/pdf,.pdf"; inp.onchange=()=>window.dokEingang([...inp.files]); inp.click(); };
   /* Kassenbons im Stapel: nur lokal zuschneiden + gerade rücken (schnell, ohne KI) */

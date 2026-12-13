@@ -15,7 +15,7 @@
   window.textWert=function(t){ let n=0; (String(t||"").match(/[A-Za-zÄÖÜäöüß]{2,}/g)||[]).forEach(w=>{ if(/^[A-ZÄÖÜ]?[a-zäöüß]{2,}$|^[A-ZÄÖÜ]{2,}$/.test(w)) n++; if(LEX.test(norm(w))) n+=3; }); return n; };
   function rot(src,deg){ if(typeof rotateCanvas==="function") return rotateCanvas(src,deg); const r=((deg%360)+360)%360; if(!r) return src; const c=document.createElement("canvas"); c.width=r===180?src.width:src.height; c.height=r===180?src.height:src.width; const x=c.getContext("2d"); x.translate(c.width/2,c.height/2); x.rotate(r*Math.PI/180); x.drawImage(src,-src.width/2,-src.height/2); return c; }
   /* Ein Foto (oder eine Scan-Seite) richten → {blob, text, gedreht, zugeschnitten} */
-  window.seiteRichten=async function(f,ocr){ ocr=ocr===undefined?(window.joumOcrText||null):ocr;
+  window.seiteRichten=async function(f,ocr0){ ocr0=ocr0===undefined?(window.joumOcrText||null):ocr0; const ocr=ocr0?async b=>{ try{ return await ocr0(b); }catch(e){ return null; } }:null; // Texterkennung weg → trotzdem zuschneiden
     const small=await compress(f,2000), img=await loadImg(small); let c=null, zu=false;
     try{ const q=localQuad(img); if(q){ const W=img.width,H=img.height, cx=q.reduce((s,p)=>s+p[0],0)/4, cy=q.reduce((s,p)=>s+p[1],0)/4;
       c=warpDoc(img,q.map(p=>[Math.max(0,Math.min(W-1,(cx+(p[0]-cx)*1.015)*W)),Math.max(0,Math.min(H-1,(cy+(p[1]-cy)*1.015)*H))])); zu=true; } }catch(e){}

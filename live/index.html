@@ -240,16 +240,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc2);outline-o
     var box = el.closest('.jp') || document;
     if (el.dataset.jpgo) {
       var L = link(el.dataset.jpgo, el.dataset.jproute || '');
-      /* Android: installierte App (WebAPK) öffnen statt Webseite (13.12.2026) */
-      if (/Android/i.test(navigator.userAgent) && /^https:\/\//.test(L)) {
-        try {
-          var U = new URL(L), tok = (U.hash.match(/joum=([A-Za-z0-9_-]+)/) || [])[1] || '';
-          var data = U.host + U.pathname + (tok ? '?joum=' + tok : '');
-          e.preventDefault();
-          location.href = 'intent://' + data + '#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=' + encodeURIComponent(L) + ';end';
-          return;
-        } catch (x) {}
-      }
+      /* Android-Weiche (intent://) wieder entfernt – öffnete bei Giyan gar nichts (13.12.2026). Normaler Link: Chrome öffnet die installierte App, wenn Android das erlaubt. */
       el.href = L; return;
     }
     e.preventDefault();

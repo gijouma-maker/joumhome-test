@@ -349,16 +349,31 @@ async function deepseekEU({ prompt, json: alsJson }) {
   const st = dsZaehler(0); if (!CFG.dsKey || st.euro >= CFG.dsLimit) return null;
   const t0 = Date.now(); if (KISTAT.jetzt) Object.assign(KISTAT.jetzt, { schritt: "deepseek", phase: "lesen", schrittSeit: t0 });
   const inhalt = personenSchwaerzen(String(prompt || "").replace(/(Tickets:)[^\n]*/g, "$1 (nicht übermittelt)")) + (alsJson ? "\n\nAntworte ausschließlich mit gültigem JSON, ohne Erklärung und ohne Codeblock." : "");
-  try {
-    const r = await fetch(CFG.dsUrl, { method: "POST", signal: AbortSignal.timeout(90e3), headers: { "content-type": "application/json", authorization: "Bearer " + CFG.dsKey },
-      body: JSON.stringify({ model: CFG.dsModell, reasoning_effort: "none", temperature: 0.1, messages: [{ role: "user", content: inhalt }], ...(alsJson ? { response_format: { type: "json_object" } } : {}) }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { const f = j.error?.message || j.message || ("HTTP " + r.status); console.error("DeepSeek EU:", f); KIFEHLER.push({ art: "deepseek", fehler: String(f).slice(0, 200), zeit: jetzt() }); if (KIFEHLER.length > 30) KIFEHLER.shift(); return null; }
-    const u = j.usage || {}, ein = u.prompt_tokens || 0, aus = u.completion_tokens || 0;
-    dsZaehler(Math.max(1, (ein * CFG.dsPreisEin + aus * CFG.dsPreisAus)));
-    KIMESS.push({ art: "deepseek", modell: CFG.dsModell + " (EU)", bilder: 0, gesamt: Math.round((Date.now() - t0) / 100) / 10, laden: 0, lesen: 0, lesenTokens: ein, antworten: 0, antwortTokens: aus, zeit: jetzt() }); if (KIMESS.length > 20) KIMESS.shift();
-    return String(j.choices?.[0]?.message?.content || "").trim() || null;
-  } catch (e) { console.error("DeepSeek EU:", e.message); KIFEHLER.push({ art: "deepseek", fehler: String(e.message).slice(0, 200), zeit: jetzt() }); return null; }
+  const fehler = f => { console.error("DeepSeek EU:", f); KIFEHLER.push({ art: "deepseek", fehler: String(f).slice(0, 200), zeit: jetzt() }); if (KIFEHLER.length > 30) KIFEHLER.shift(); };
+  /* Versuche nacheinander (13.12.: TextCortex meldete „Model generation failed“): 1) mit JSON-Modus, 2) ohne JSON-Modus/Denk-Schalter, 3) zusätzlich kurze System-Anweisung + Antwortgrenze */
+  const versuche = [
+    { reasoning_effort: "none", temperature: 0.1, ...(alsJson ? { response_format: { type: "json_object" } } : {}) },
+    {},
+    { max_tokens: 4000, sys: true },
+  ];
+  let letzter = "";
+  for (const v of versuche) {
+    if (CFG.dsArt != null && v !== versuche[CFG.dsArt]) continue; // zuletzt funktionierender Weg wird gemerkt
+    try {
+      const { sys, ...extra } = v;
+      const messages = sys ? [{ role: "system", content: "Du liest deutsche Kassenbons und Rechnungen und antwortest nur mit JSON." }, { role: "user", content: inhalt }] : [{ role: "user", content: inhalt }];
+      const r = await fetch(CFG.dsUrl, { method: "POST", signal: AbortSignal.timeout(90e3), headers: { "content-type": "application/json", authorization: "Bearer " + CFG.dsKey }, body: JSON.stringify({ model: CFG.dsModell, messages, ...extra }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { letzter = (j.error?.message || j.message || j.detail || ("HTTP " + r.status)) + " (HTTP " + r.status + ", Versuch " + (versuche.indexOf(v) + 1) + ")"; if (r.status === 401 || r.status === 402 || r.status === 403) break; continue; }
+      const u = j.usage || {}, ein = u.prompt_tokens || 0, aus = u.completion_tokens || 0;
+      dsZaehler(Math.max(1, (ein * CFG.dsPreisEin + aus * CFG.dsPreisAus)));
+      KIMESS.push({ art: "deepseek", modell: CFG.dsModell + " (EU)", bilder: 0, gesamt: Math.round((Date.now() - t0) / 100) / 10, laden: 0, lesen: 0, lesenTokens: ein, antworten: 0, antwortTokens: aus, zeit: jetzt() }); if (KIMESS.length > 20) KIMESS.shift();
+      const txt = String(j.choices?.[0]?.message?.content || "").trim();
+      if (txt) { CFG.dsArt = versuche.indexOf(v); return txt; }
+      letzter = "leere Antwort (Versuch " + (versuche.indexOf(v) + 1) + ")";
+    } catch (e) { letzter = e.message + " (Versuch " + (versuche.indexOf(v) + 1) + ")"; }
+  }
+  CFG.dsArt = null; fehler(letzter); return null;
 }
 /* Joum-OCR (RapidOCR, Open Source, läuft als eigener kleiner Dienst auf dem Lenovo, Port 8868): gedruckter Text in 1–3 Sek. */
 const RAPID = { ok: null, t: 0 };

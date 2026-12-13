@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&family=Inter:wght@400;600&family=DM+Serif+Display&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<script>try{(function(){var d=document.documentElement,t=localStorage.getItem("hv_theme")||"kachel";if(localStorage.getItem("hv_tauto")==="1")t=matchMedia("(prefers-color-scheme: dark)").matches?"kachel":"papier";if(t!=="kachel")d.setAttribute("data-theme",t);if(localStorage.getItem("hv_big")==="1")d.setAttribute("data-big","");})();}catch(e){}</script>
+<script>try{(function(){var d=document.documentElement,t=localStorage.getItem("hv_theme")||"silber";if(localStorage.getItem("hv_tauto")!=="0")t=matchMedia("(prefers-color-scheme: dark)").matches?(localStorage.getItem("hv_tdunkel")||"silber"):(localStorage.getItem("hv_thell")||"hell");if(t!=="kachel")d.setAttribute("data-theme",t);if(localStorage.getItem("hv_big")==="1")d.setAttribute("data-big","");})();}catch(e){}</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
 /* Design „Kachel“: Schwarz, dunkelgraue Kacheln ohne Rahmen, Weiß als einziger Akzent; Hervorhebung durch Umkehrung (weiße Fläche, schwarze Schrift). Logo des Nutzers unverändert schwarz auf weiß. */
@@ -29,7 +29,7 @@
   --surface3:#262626; --deep:#0b0b0b; --hi:#ffffff; --hi-ink:#000000; --hi-muted:#444444; --hi-soft:#cccccc; --line2:#333333; --glass:rgba(0,0,0,.92); --glass2:rgba(20,20,20,.97);
   --font-display:"Jost", "Futura", "Century Gothic", sans-serif;
   --font-body:"Jost", "Futura", "Segoe UI", sans-serif;
-  --r:16px; color-scheme:dark;
+  --r:16px; color-scheme:dark; --gold:#c9a35b; --gold-ink:#111;
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -55,16 +55,16 @@ nav.tabs button svg{width:21px;height:21px}
 .cfist2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.cfblock{border:1px solid var(--line);border-radius:14px;padding:10px}.cfblock .cfv{font-size:22px;margin:2px 0 6px}
 .cfz{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:3px 0}.cfz small{display:block;color:var(--muted);font-size:10.5px}.cfz b{font-weight:500;white-space:nowrap}.cfz b.neg,.cfv.neg{color:#e05a4f}
 .cfhaeuser{display:flex;flex-direction:column;gap:6px;margin-top:10px}.cfhaus{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer;margin-top:8px}.cfhaeuser .cfhaus{margin-top:0}.cfhaus span:first-child{flex:1;font-weight:600}.cfhaus b{font-weight:600;white-space:nowrap}.cfhaus b.neg{color:#e05a4f}.cfhaus .chev{color:var(--muted)}
-.cfbalk{display:flex;align-items:flex-end;gap:4px;height:76px;margin-top:6px}.cfbalk div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px}.cfbalk i{display:block;width:100%;max-width:18px;border-radius:4px;background:#c9a35b}.cfbalk i.neg{background:#e05a4f}.cfbalk small{font-size:9.5px;color:var(--muted)}
+.cfbalk{display:flex;align-items:flex-end;gap:4px;height:76px;margin-top:6px}.cfbalk div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px}.cfbalk i{display:block;width:100%;max-width:18px;border-radius:4px;background:var(--gold)}.cfbalk i.neg{background:#e05a4f}.cfbalk small{font-size:9.5px;color:var(--muted)}
 .cfblock{min-width:0}@media(max-width:480px){.cfist2{grid-template-columns:1fr}}
-nav.tabs button.navplus{padding:2px 0}nav.tabs button.navplus i{width:48px;height:48px;border-radius:50%;background:#c9a35b;color:#111;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(201,163,91,.35)}nav.tabs button.navplus svg{width:24px;height:24px}
+nav.tabs button.navplus{padding:2px 0}nav.tabs button.navplus i{width:48px;height:48px;border-radius:50%;background:var(--gold);color:var(--gold-ink);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px color-mix(in srgb,var(--gold) 35%,transparent)}nav.tabs button.navplus svg{width:24px;height:24px}
 .storys{display:flex;gap:12px;overflow-x:auto;padding:8px 4px 6px;margin:-6px -4px 0;scrollbar-width:none}.storys::-webkit-scrollbar{display:none}
 .story{flex:none;width:64px;background:none;border:0;padding:0;color:var(--ink);font-size:11px;line-height:1.25;text-align:center;cursor:pointer}
-.story .kr{position:relative;width:60px;height:60px;margin:0 auto 6px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#c9a35b;box-shadow:inset 0 0 0 2px #c9a35b}
+.story .kr{position:relative;width:60px;height:60px;margin:0 auto 6px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--gold);box-shadow:inset 0 0 0 2px var(--gold)}
 .story.grau .kr{color:var(--muted);box-shadow:inset 0 0 0 1.5px var(--line)}
-.story.an .kr{background:#c9a35b;color:#111}
+.story.an .kr{background:var(--gold);color:var(--gold-ink)}
 .story .kr svg{width:24px;height:24px}
-.story .bd{position:absolute;top:-3px;right:-3px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#c9a35b;color:#111;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--bg,#000)}
+.story .bd{position:absolute;top:-3px;right:-3px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--gold);color:var(--gold-ink);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--bg,#000)}
 .story.an .bd{background:var(--ink);color:#111}
 .story-hint{color:var(--muted);font-size:13px;margin:2px 0 4px}
 nav.tabs button[aria-current="page"]{color:var(--ink);background:var(--surface3);font-weight:500}
@@ -350,8 +350,8 @@ input[type=range]{accent-color:var(--hi);width:100%}
 .sc-mini{width:50px;height:50px;border-radius:50%;border:2px solid var(--line);background:transparent;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;font:inherit;line-height:1}
 .sc-mini b{font-size:16px}.sc-mini small{font-size:10px;color:var(--muted)}
 .lnk-haus{background:none;border:0;padding:0;color:var(--hi);font:inherit;cursor:pointer;text-align:left}
-.g1m{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:4px 0 10px}.g1k{background:var(--s2,rgba(127,127,127,.08));border-radius:16px;padding:12px 14px}.g1k small{display:block;color:var(--mu);font-size:12px}.g1k b{font-size:21px;font-weight:600;color:var(--gold,#c9a35b);white-space:nowrap}.g1k b.neg{color:#e5484d}
-.g1b{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 12px}.g1b .btn{display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 8px;font-weight:600}.g1b .btn svg{width:20px;height:20px}.g1bank{border:1.5px solid var(--gold,#c9a35b)!important;color:var(--gold,#c9a35b)!important}
+.g1m{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:4px 0 10px}.g1k{background:var(--s2,rgba(127,127,127,.08));border-radius:16px;padding:12px 14px}.g1k small{display:block;color:var(--mu);font-size:12px}.g1k b{font-size:21px;font-weight:600;color:var(--gold,var(--gold));white-space:nowrap}.g1k b.neg{color:#e5484d}
+.g1b{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 12px}.g1b .btn{display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 8px;font-weight:600}.g1b .btn svg{width:20px;height:20px}.g1bank{border:1.5px solid var(--gold,var(--gold))!important;color:var(--gold,var(--gold))!important}
 .vrow b.warn{color:#f5a524}.vrow b.neg{color:#e5484d}
 .gk3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0 6px}.gk{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:14px;border-radius:18px;border:1px solid var(--line,rgba(128,128,128,.25));background:var(--card,#141414);color:inherit;text-align:start;min-height:120px;cursor:pointer}.gk.wide{grid-column:1/3;min-height:0}.gk .tile{margin-bottom:4px}.gk .gkt{font-size:13px;color:var(--muted)}.gk b{font-size:clamp(16px,5vw,21px);white-space:nowrap}.gk b.neg{color:#e05a4f}.gk small{font-size:12px;color:var(--muted);line-height:1.3}
 .cf-zahl{min-width:64px;height:50px;padding:0 8px;border-radius:25px;border:2px solid var(--hi);color:var(--hi);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;flex:none}.cf-zahl b{font-size:15px;white-space:nowrap}.cf-zahl small{font-size:9.5px;color:var(--muted)}.cf-zahl.neg{border-color:#e05a4f;color:#e05a4f}
@@ -410,6 +410,11 @@ body.hasS .fab{bottom:calc(140px + env(safe-area-inset-bottom))}
 .pk-p{font-size:26px;font-weight:300}.pk-p small{font-size:13px;color:var(--muted)}.pk ul{list-style:none;padding:0;margin:4px 0;display:grid;gap:3px;font-size:13px}.pk li.n{color:var(--muted);opacity:.6}.pk .btn{margin-top:auto}
 
 /* ---------- Umschaltbare Designs (Funktionen › Design) ---------- */
+html[data-theme="silber"]{--gold:#C9CED6; --gold-ink:#111; --accent:#E6E9EE}
+html[data-theme="hell"]{--bg:#F4F5F7; --surface:#FFFFFF; --surface2:#EEF0F3; --surface3:#E4E7EB; --deep:#EBEDF0; --ink:#1D1F23; --muted:#6B727C; --line:#E3E5E9; --line2:#CDD1D7; --accent:#1D1F23; --accent-ink:#FFFFFF; --accent-soft:#EEF0F3; --em:#6B727C; --em-soft:#EEF0F3; --ok:#6B727C; --ok-soft:#EEF0F3; --warn:#1D1F23; --warn-soft:#E4E7EB; --bad:#FFFFFF; --bad-soft:#1D1F23; --hi:#1D1F23; --hi-ink:#FFFFFF; --hi-muted:#BFC4CB; --hi-soft:#6B727C; --glass:rgba(244,245,247,.92); --glass2:rgba(255,255,255,.97); --gold:#5F6670; --gold-ink:#FFFFFF; color-scheme:light}
+html[data-theme="graphit"]{--bg:#141414; --surface:#141414; --surface2:#1B1B1B; --surface3:#222; --deep:#101010; --line:#2B2B2B; --line2:#3A3A3A; --muted:#8C9097; --gold:#BFC4CB; --gold-ink:#141414; --accent:#ECECEC}
+html[data-theme="graphit"] :is(.card,.item,.kpi,.quick button,.quick-k,.vtile,.stile),html[data-theme="hell"] :is(.card,.item,.kpi,.quick button,.quick-k,.vtile,.stile){border:1px solid var(--line)}
+html[data-theme="graphit"] .story .kr{border-width:1px}html[data-theme="graphit"] .story.an .kr{background:transparent;color:var(--ink);border:1px solid var(--gold)}html[data-theme="graphit"] nav.tabs button.navplus i{background:transparent;color:var(--ink);border:1px solid var(--gold)}
 html[data-theme="papier"]{--bg:#F4F3EF; --surface:#FFFFFF; --surface2:#EDEBE6; --surface3:#E3E1DB; --deep:#ECEAE5; --ink:#1A1A1A; --muted:#5E5E5A; --line:#E2E0DA; --line2:#CFCDC6; --accent:#1A1A1A; --accent-ink:#FFFFFF; --accent-soft:#EDEBE6; --em:#5E5E5A; --em-soft:#EDEBE6; --ok:#5E5E5A; --ok-soft:#EDEBE6; --warn:#1A1A1A; --warn-soft:#E3E1DB; --bad:#FFFFFF; --bad-soft:#1A1A1A; --hi:#1A1A1A; --hi-ink:#FFFFFF; --hi-muted:#BDBDB8; --hi-soft:#6A6A66; --glass:rgba(244,243,239,.92); --glass2:rgba(255,255,255,.97); --r:16px; --font-display:"Jost", "Futura", sans-serif; --font-body:"Jost", "Futura", "Segoe UI", sans-serif; color-scheme:light}
 html[data-theme="nacht"]{--bg:#0B1220; --surface:#151E30; --surface2:#1D2840; --surface3:#24314B; --deep:#0E1626; --ink:#EEF2F8; --muted:#9AA7BD; --line:#24314B; --line2:#33415E; --accent:#7AB0FF; --accent-ink:#0B1220; --accent-soft:#1C2C4A; --em:#9AA7BD; --em-soft:#1D2840; --ok:#9AA7BD; --ok-soft:#1D2840; --warn:#EEF2F8; --warn-soft:#24314B; --bad:#0B1220; --bad-soft:#7AB0FF; --hi:#7AB0FF; --hi-ink:#0B1220; --hi-muted:#2B4A7A; --hi-soft:#4E79B8; --glass:rgba(11,18,32,.92); --glass2:rgba(21,30,48,.97); --r:14px; --font-display:"Inter", sans-serif; --font-body:"Inter", "Segoe UI", sans-serif; color-scheme:dark}
 html[data-theme="salbei"]{--bg:#EEF2EC; --surface:#FFFFFF; --surface2:#E6ECE3; --surface3:#DCE5D8; --deep:#E6ECE3; --ink:#1D2B24; --muted:#55665C; --line:#D5DED1; --line2:#C5D1C0; --accent:#2F6B4F; --accent-ink:#FFFFFF; --accent-soft:#E1EDE5; --em:#55665C; --em-soft:#E6ECE3; --ok:#55665C; --ok-soft:#E6ECE3; --warn:#1D2B24; --warn-soft:#DCE5D8; --bad:#FFFFFF; --bad-soft:#2F6B4F; --hi:#2F6B4F; --hi-ink:#FFFFFF; --hi-muted:#CFE3D7; --hi-soft:#8FB3A0; --glass:rgba(238,242,236,.92); --glass2:rgba(255,255,255,.97); --r:20px; --font-display:"Jost", "Futura", sans-serif; --font-body:"Jost", "Futura", "Segoe UI", sans-serif; color-scheme:light}
@@ -522,6 +527,7 @@ nav.tabs button[aria-current="page"],nav.tabs button[aria-current="page"] svg{co
 .kpi.bad .v{color:var(--st-bad)}
 .kpi.warn .v{color:var(--st-warn)}
 html[data-theme="papier"]{--brand:var(--accent);--brand-ink:var(--accent-ink)}
+html[data-theme="silber"],html[data-theme="hell"],html[data-theme="graphit"]{--brand:var(--gold);--brand-ink:var(--gold-ink)}
 html[data-theme="papier"] nav.tabs button[aria-current="page"],html[data-theme="papier"] nav.tabs button[aria-current="page"] svg{color:var(--ink)}
 /* 2) Ruhige Kopfzeile: nur der Titel, Funktionen als Symbol */
 .top-in small{display:none}
@@ -616,7 +622,7 @@ var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45)
 <script src="bon-qr.js" defer></script>
 <script src="kamera.js" defer></script>
 <script src="beleg-wissen.js" defer></script>
-<script src="mic-an.js" data-farbe="#c9a35b"></script>
+<script src="mic-an.js" data-farbe="#AEB5BF"></script>
 <script src="sprachsteuerung.js"></script>
 <script>
 "use strict";
@@ -688,17 +694,22 @@ function setLang(L){ st.lang=L; try{localStorage.setItem("hv_lang",L)}catch(e){}
 $("#langSel").innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join("");
 /* ---------- Designs (Funktionen › Design) ---------- */
 const THEMES=[
-  {id:"kachel",name:"Kachel",desc:"Schwarz & Weiß",bg:"#000000",surface:"#141414",line:"#141414",accent:"#ffffff",head:'"Jost", sans-serif'},
+  {id:"silber",name:"Silber",desc:"Dunkel, Silber statt Gold",bg:"#000000",surface:"#18191B",line:"#18191B",accent:"#C9CED6",head:'"Jost", sans-serif'},
+  {id:"hell",name:"Hell",desc:"Weiß & Silbergrau",bg:"#F4F5F7",surface:"#FFFFFF",line:"#E3E5E9",accent:"#5F6670",head:'"Jost", sans-serif'},
+  {id:"graphit",name:"Graphit",desc:"Fast farblos, feine Linien",bg:"#141414",surface:"#141414",line:"#3A3A3A",accent:"#BFC4CB",head:'"Jost", sans-serif'},
+  {id:"kachel",name:"Gold",desc:"Schwarz mit Gold (bisher)",bg:"#000000",surface:"#141414",line:"#141414",accent:"#ffffff",head:'"Jost", sans-serif'},
   {id:"papier",name:"Papier",desc:"Hell & ruhig",bg:"#F4F3EF",surface:"#FFFFFF",line:"#E2E0DA",accent:"#1A1A1A",head:'"Jost", sans-serif'},
   {id:"nacht",name:"Nachtblau",desc:"Dunkel, blauer Akzent",bg:"#0B1220",surface:"#151E30",line:"#151E30",accent:"#7AB0FF",head:'"Inter", sans-serif'},
   {id:"salbei",name:"Salbei",desc:"Hell & grün",bg:"#EEF2EC",surface:"#FFFFFF",line:"#D5DED1",accent:"#2F6B4F",head:'"Jost", sans-serif'},
   {id:"sand",name:"Sand",desc:"Warm, mit Serifen",bg:"#F4EDE3",surface:"#FFFBF5",line:"#E6DACA",accent:"#A84B24",head:'"DM Serif Display", serif'},
   {id:"kontrast",name:"Kontrast",desc:"Große Schrift, klar",bg:"#FFFFFF",surface:"#FFFFFF",line:"#000000",accent:"#0046AD",head:'"Atkinson Hyperlegible", sans-serif'}
 ];
-st.theme=(()=>{ try{ const t=localStorage.getItem("hv_theme"); return THEMES.some(x=>x.id===t)?t:"kachel"; }catch(e){ return "kachel"; } })();
-st.themeAuto=(()=>{ try{ return localStorage.getItem("hv_tauto")==="1"; }catch(e){ return false; } })();
+st.theme=(()=>{ try{ const t=localStorage.getItem("hv_theme"); return THEMES.some(x=>x.id===t)?t:"silber"; }catch(e){ return "silber"; } })();
+st.themeAuto=(()=>{ try{ return localStorage.getItem("hv_tauto")!=="0"; }catch(e){ return true; } })(); /* Standard: wie das Handy (dunkel → Silber, hell → Hell) */
 st.big=(()=>{ try{ return localStorage.getItem("hv_big")==="1"; }catch(e){ return false; } })();
-function curTheme(){ if(st.themeAuto){ try{ return matchMedia("(prefers-color-scheme: dark)").matches?"kachel":"papier"; }catch(e){} } return st.theme; }
+const lsG=(k,d)=>{ try{ return localStorage.getItem(k)||d; }catch(e){ return d; } };
+const THEME_HELL=id=>["hell","papier","salbei","sand","kontrast"].includes(id);
+function curTheme(){ if(st.themeAuto){ try{ return matchMedia("(prefers-color-scheme: dark)").matches?lsG("hv_tdunkel","silber"):lsG("hv_thell","hell"); }catch(e){} } return st.theme; }
 function applyTheme(){ const r=document.documentElement, id=curTheme(); if(id==="kachel") r.removeAttribute("data-theme"); else r.setAttribute("data-theme",id); if(st.big) r.setAttribute("data-big",""); else r.removeAttribute("data-big"); }
 applyTheme();
 try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{ if(st.themeAuto) applyTheme(); }); }catch(e){}
@@ -718,7 +729,7 @@ function openFuncs(){
   <div class="fn-lab">Anzeige</div>
   <div class="fn-group">
     <button class="fn-row" data-act="toggleBig" aria-pressed="${!!st.big}"><span class="tx"><b>Größere Schrift</b><small>Alles etwas größer lesen</small></span><span class="sw" aria-hidden="true"></span></button>
-    <button class="fn-row" data-act="toggleAuto" aria-pressed="${!!st.themeAuto}"><span class="tx"><b>Hell/Dunkel wie Handy</b><small>Tagsüber Papier, abends Kachel</small></span><span class="sw" aria-hidden="true"></span></button>
+    <button class="fn-row" data-act="toggleAuto" aria-pressed="${!!st.themeAuto}"><span class="tx"><b>Hell/Dunkel wie Handy</b><small>${st.themeAuto?`Dunkel: ${esc((THEMES.find(t=>t.id===lsG("hv_tdunkel","silber"))||{}).name||"")} · Hell: ${esc((THEMES.find(t=>t.id===lsG("hv_thell","hell"))||{}).name||"")} – Design antippen ändert es für hell bzw. dunkel`:"Aus – immer das gewählte Design"}</small></span><span class="sw" aria-hidden="true"></span></button>
   </div>
   <div class="fn-lab">Sprache &amp; Hilfe</div>
   <div class="fn-group">
@@ -3924,26 +3935,13 @@ function vStart(){
   const K=st.hzKat||"", nk=STKAT.map(k=>({...k,n:sh.filter(x=>!x.prog&&hzKat(x)===k.k).length})).filter(k=>k.n), immer=sh.filter(x=>x.prog), zeig=K==="alle"?sh.filter(x=>!x.prog):sh.filter(x=>!x.prog&&hzKat(x)===K);
   const kreis=(k,t,n,ico,an,grau,act)=>`<button class="story${an?" an":""}${grau?" grau":""}" ${act}><span class="kr">${ico}${n?`<span class="bd">${n}</span>`:""}</span>${esc(t)}</button>`;
   const storys=`<div class="storys">${sh.filter(x=>!x.prog).length?kreis("alle","Alle",sh.filter(x=>!x.prog).length,HZKI.alle,K==="alle",0,`data-act="hzKat" data-k="alle"`):""}${nk.map(k=>kreis(k.k,k.t,k.n,HZKI[k.k],K===k.k,0,`data-act="hzKat" data-k="${k.k}"`)).join("")}
-   ${kreis("","Beleg",0,HZKI.beleg,0,1,`data-act="belegeNeu"`)}${kreis("","Mieter",0,HZKI.mieter,0,1,`data-act="einziehen"`)}${kreis("","Zähler",0,HZKI.zaehler,0,1,`data-act="scanZaehler"`)}${kreis("","Schaden",0,HZKI.schaden,0,1,`data-act="new" data-col="schaeden"`)}</div>`;
+   </div>`;
   return `<section class="list">${storys}
   ${immer.map(it).join("")}
-  ${!sh.filter(x=>!x.prog).length?emptyBox("Alles erledigt. Neues legst du unten mit + an."):!K?`<div class="story-hint">Goldene Kreise = heute zu tun. Tippen zeigt die Aufgaben.</div>`:`<div class="sec-title"><h2>${esc(K==="alle"?"Heute zu tun":STKAT.find(k=>k.k===K)?.t||"")}</h2><span>${zeig.length}</span></div>${zeig.map(it).join("")}`}
+  ${!sh.filter(x=>!x.prog).length?emptyBox("Alles erledigt. Neues legst du unten mit + an."):!K?(()=>{ const alle=sh.filter(x=>!x.prog), z=alle.slice(0,6); return `<div class="sec-title"><h2>Heute zu tun</h2><span>${alle.length}</span></div>${z.map(it).join("")}${alle.length>6?`<button class="btn ghost" style="width:100%" data-act="hzKat" data-k="alle">Alle ${alle.length} zeigen</button>`:""}`; })():`<div class="sec-title"><h2>${esc(K==="alle"?"Heute zu tun":STKAT.find(k=>k.k===K)?.t||"")}</h2><span>${zeig.length}</span></div>${zeig.map(it).join("")}`}
   ${wt.length&&(K==="alle"||!K)?`<button class="btn ghost" style="width:100%" data-act="hzWarte">${st.hzW?"▴":"▾"} Wartet (${wt.length})</button>${st.hzW?wt.map(x=>`<div class="item ehem"><div class="head" style="align-items:center"><div style="flex:1"><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div><button class="btn sm" data-act="hz" data-k="${esc(x.k)}" data-v="zurueck">Zurückholen</button></div></div>`).join(""):""}`:""}`; })()}
   </section>
-  ${bewertungBlock()}
-  
-  ${typeof liveTile==="function"?liveTile():""}
-  ${kuendBlock()}${nachrichtenBlock()}${anfragenBlock()}
-  ${vertraegeBlock()}
-  <div class="kpis">
-    <div class="kpi ${offenSum>0?"bad":""}"><div class="v">${eur(offenSum)}</div><div class="l">Mietrückstand</div></div>
-    <div class="kpi"><div class="v">${eur(ausg)}</div><div class="l">Ausgaben ${y}</div></div>
-    <div class="kpi ${sOpen.length?"warn":""}" data-act="go" data-tab="tickets" style="cursor:pointer"><div class="v">${sOpen.length}</div><div class="l">Offene Tickets</div></div>
-    <div class="kpi"><div class="v">${ms.length}</div><div class="l">Aktive Mieter</div></div>
-  </div>
-  <section class="list"><div class="sec-title"><h2>Kehrwoche aktuell</h2></div>
-  ${kw.length?kw.map(({o,r})=>{const m=mieterOf(kwWho(r));return `<div class="item s-${r.erledigt?"ok":"neutral"}"><div class="head"><div><b>${esc(o.name)}</b><div class="meta">${esc(m?.name||wohnLabel(kwWho(r)))} · ${esc(r.bereich||"")}</div></div><span class="pill ${r.erledigt?"ok":"neutral"}">${r.erledigt?"Erledigt":"Offen"}</span></div></div>`;}).join(""):emptyBox(`Noch kein Reinigungsplan. <button class="btn sm" data-act="go" data-tab="gemein" data-sub="kehrwoche">Plan anlegen</button>`)}
-  </section>`;
+  ${kuendBlock()}${nachrichtenBlock()}${anfragenBlock()}`;
 }
 
 function mieterCard(m){
@@ -4514,7 +4512,7 @@ const ACT={
   kwPlan:()=>openPlan(),
   settings:()=>isTenant()?openMProfil():openSettings(),
   funcs:()=>openFuncs(),
-  setTheme:d=>{ st.theme=d.theme; st.themeAuto=false; try{ localStorage.setItem("hv_theme",d.theme); localStorage.setItem("hv_tauto","0"); }catch(e){} applyTheme(); openFuncs(); },
+  setTheme:d=>{ st.theme=d.theme; try{ localStorage.setItem("hv_theme",d.theme); if(st.themeAuto) localStorage.setItem(THEME_HELL(d.theme)?"hv_thell":"hv_tdunkel",d.theme); }catch(e){} applyTheme(); openFuncs(); },
   toggleBig:()=>{ st.big=!st.big; try{ localStorage.setItem("hv_big",st.big?"1":"0"); }catch(e){} applyTheme(); openFuncs(); },
   toggleAuto:()=>{ st.themeAuto=!st.themeAuto; try{ localStorage.setItem("hv_tauto",st.themeAuto?"1":"0"); }catch(e){} applyTheme(); openFuncs(); },
   fnHints:()=>{ setHints(!hintsOn); openFuncs(); },

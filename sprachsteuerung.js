@@ -573,7 +573,7 @@
     document.head.appendChild(css);
     var kf = document.getElementById("kiFab");
     var b = document.createElement("button");
-    b.className = "fab hide"; b.id = "vcFab"; b.setAttribute("data-act", "vcOpen"); b.setAttribute("aria-label", "Sprechen"); b.title = "Per Sprache erledigen";
+    b.className = "fab hide jmic mic"; b.id = "vcFab"; b.setAttribute("data-act", "vcOpen"); b.setAttribute("aria-label", "Sprechen"); b.title = "Per Sprache erledigen";
     b.innerHTML = MIC_SVG.replace("<svg ", '<svg width="24" height="24" ');
     if (kf && kf.parentNode) kf.parentNode.insertBefore(b, kf.nextSibling); else document.body.appendChild(b);
     Object.assign(ACT, {

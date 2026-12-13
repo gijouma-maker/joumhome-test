@@ -571,7 +571,7 @@ var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45)
   <span class="brand-tile" data-act="tab" data-tab="start" role="button" aria-label="JoumHome Start"><img src="logo-mark-orig.png?v=3" alt="JoumHome"></span>
   <div class="t" data-act="tab" data-tab="start" role="button" aria-label="Zur Startseite" style="cursor:pointer"><h1 id="title">Hausverwaltung</h1><small id="subtitle">Objekte, Mieter und Ausgaben</small><svg class="jhWm" viewBox="40 22 440 92" role="img" aria-label="JoumHome – Smart, sicher, digital"><text x="260" y="72" text-anchor="middle" font-family="JHMarcellus" font-size="40" letter-spacing="12" fill="currentColor">JOUMHOME</text><text x="260" y="102" text-anchor="middle" font-family="JHJost" font-weight="300" font-size="10.5" letter-spacing="6" fill="currentColor">SMART · SICHER · DIGITAL</text></svg></div>
   <button class="icon-btn help-btn" id="helpBtn" aria-label="Hilfe-Hinweise an/aus" data-hint="Hilfe-Hinweise ein- oder ausschalten. Halte eine Funktion gedrückt, um ihre Erklärung zu sehen.">?</button>
-  <button class="icon-btn" id="ttsBtn" aria-label="Sprachhilfe" data-hint="Sprachhilfe: an/aus, männliche oder weibliche Stimme und Geschwindigkeit wählen."><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+  <button class="icon-btn jmic" id="ttsBtn" aria-label="Sprachhilfe" data-hint="Sprachhilfe: an/aus, männliche oder weibliche Stimme und Geschwindigkeit wählen."><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
   <select id="langSel" aria-label="Sprache" data-notr></select>
   <button class="icon-btn hide" id="plusBtn" data-act="plus" aria-label="Neu anlegen" title="Neu"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
   <button class="func-btn" data-act="funcs" aria-label="Funktionen" data-hint="Funktionen: Design, größere Schrift, Sprache, Sprachhilfe und Hilfe-Hinweise."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/></svg><span>Funktionen</span></button>
@@ -609,6 +609,7 @@ var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45)
 <script src="bon-qr.js" defer></script>
 <script src="kamera.js" defer></script>
 <script src="beleg-wissen.js" defer></script>
+<script src="mic-an.js" data-farbe="#c9a35b"></script>
 <script src="sprachsteuerung.js"></script>
 <script>
 "use strict";

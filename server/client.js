@@ -85,6 +85,9 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     return out;
   };
 
+  /* Text eines Fotos lesen – Joum-OCR auf dem Lenovo (lokal, 1–3 Sek.), zum automatischen Sortieren (13.12.) */
+  window.joumOcrText = async function (blob) { try { var j = await api("ocr-text", { method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" } }); return j.text == null ? null : String(j.text); } catch (e) { return null; } };
+
   /* ---------- Dateien ---------- */
   window.__wnBlob = function (id) { return id ? "/api/datei/" + encodeURIComponent(id) : ""; };
   window.__jhAsset = function (id) { if (!id) return ""; if (/^(blob:|data:|https?:|\/)/.test(id)) return id; return "/api/datei/" + encodeURIComponent(id); };

@@ -159,7 +159,7 @@ async function arbeiten(){ if(S.laeuft) return; S.laeuft=true; S.start=S.start||
     it.fpAn=1;
     if(!await nutzen("scans")){ paketSperre("scans"); break; }
     it.status="lesen"; it.durchgang=art; S.durchgang=art; zeig();
-    try{ const blob=await zeitW(compress(it.file),60000,"Foto lässt sich nicht öffnen – übersprungen"); const C=lcGet(it.fp); it.pre=C?{r:C.r,qr:C.qr,blob}:await Promise.race([belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}),new Promise(r=>setTimeout(()=>r({r:{err:"KI hat 5 Minuten nicht geantwortet – übersprungen"}}),300000))]); it.pre.blob=it.pre.blob||blob; if(!C&&!it.pre.schwer&&it.pre.r&&!it.pre.r.err) lcSet(it.fp,{r:it.pre.r,qr:it.pre.qr||null});
+    try{ let blob=await zeitW(compress(it.file),60000,"Foto lässt sich nicht öffnen – übersprungen"); if(window.bonZuschnitt&&/jpe?g/i.test(blob.type||"")){ try{ blob=await zeitW(window.bonZuschnitt(blob),20000,"Zuschneiden hängt"); }catch(e){} } const C=lcGet(it.fp); it.pre=C?{r:C.r,qr:C.qr,blob}:await Promise.race([belegLesen(it.file,blob,art==="schnell"?{schnell:true}:{fein:true}),new Promise(r=>setTimeout(()=>r({r:{err:"KI hat 5 Minuten nicht geantwortet – übersprungen"}}),300000))]); it.pre.blob=it.pre.blob||blob; if(!C&&!it.pre.schwer&&it.pre.r&&!it.pre.r.err) lcSet(it.fp,{r:it.pre.r,qr:it.pre.qr||null});
       if(it.pre?.schwer){ it.status="schwer"; it.err=""; }
       else if(it.pre?.r?.err){ it.status="fehler"; it.err=it.pre.r.err; }
       else { const e=await zeitW(anlegen(it),90000,"Speichern hängt – übersprungen"); it.status=e.doppelt?"doppelt":e.fehler?"fehler":"gespeichert"; it.err=e.fehler||""; it.aid=e.id||""; }
@@ -285,7 +285,8 @@ async function teilenFenster(g){ const files=(g.files||[]).filter(f=>/^image\//.
   ACT.teilenZiel=d=>{ const im=document.getElementById("tlImmer")?.checked; teilenUebernehmen(files,d.id==="_auto"?"":d.id,im); }; }
 (async()=>{ if(typeof window.joumGeteilt!=="function"||!/[?&]geteilt=/.test(location.search)) return;
   for(let i=0;i<60;i++){ try{ if(isAdmin()&&!isTenant()&&list("objekte").length) break; }catch(e){} await new Promise(r=>setTimeout(r,250)); }
-  try{ const g=await window.joumGeteilt(); if(g) teilenFenster(g); }catch(e){ toast("Teilen fehlgeschlagen: "+(e.message||e)); } })();
+  try{ const g=await window.joumGeteilt(); if(g){ if(window.dokEingang&&(g.files||[]).length){ const h=lsJ(TK,{}), im=lsJ(TI,""), top=Object.entries(h).filter(([k])=>k!=="_auto"&&st.data.objekte[k]).sort((a,b)=>b[1]-a[1])[0]; window.dokEingang(g.files,(im&&im!=="_auto"&&st.data.objekte[im])?im:(top?top[0]:"")); } else teilenFenster(g); } }catch(e){ toast("Teilen fehlgeschlagen: "+(e.message||e)); } })();
 window.__jhTeilenTest=teilenFenster;
+window.__jhBelegeHinzu=async(files,oid)=>{ await laden(); S.objekt=oid||""; if(oid){ const h=lsJ(TK,{}); h[oid]=(h[oid]||0)+1; lsS(TK,h); } return hinzu(files); };
 setTimeout(async()=>{ try{ if(isAdmin()&&!isTenant()){ await laden(); if(S.items.length){ toast(`${S.items.length} Bons warten noch – KI liest im Hintergrund weiter`); arbeiten(); } } }catch(e){} },5000);
 })();

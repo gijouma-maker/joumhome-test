@@ -935,6 +935,15 @@ async function api(req, res, url) {
     if (req.method === "PATCH" && p[1]) { const d = await bodyJson(req, 1e4); const st = ["neu", "einbauen", "nein", "erledigt"].includes(d.status) ? d.status : null;
       if (st) db.prepare("UPDATE ideen SET status=? WHERE id=?").run(st, p[1]); return json(res, 200, { ok: true }); }
   }
+  /* Nur Text lesen (Joum-OCR, lokal auf dem Lenovo, 1–3 Sek.) – zum automatischen Sortieren hochgeladener Dokumente (13.12.).
+     Nichts verlässt den Lenovo, keine Cloud – auch Mietverträge und Bankunterlagen dürfen hier durch. */
+  if (p[0] === "ocr-text" && req.method === "POST") {
+    if (!istTeam(u) && u.rolle !== "master") return json(res, 403, { fehler: "Nur Vermieter/Team" });
+    const bild = await body(req, 12e6);
+    if (!(await rapidBereit())) return json(res, 200, { text: null, grund: "Joum-OCR läuft nicht" });
+    const t = await rapidOcr(bild.toString("base64"));
+    return json(res, 200, { text: t });
+  }
   /* KI-Check: warum ist die KI nicht da? (für den Hinweis in der App) */
   if (p[0] === "kistatus" && req.method === "GET") {
     const o = { art: CFG.kiArt, an: kiAn(), claude: darfClaude(u), schluessel: !!CFG.kiKey, ollama: null, modelle: [], modell: CFG.ollamaModell || null };

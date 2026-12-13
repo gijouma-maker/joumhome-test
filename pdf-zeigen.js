@@ -33,6 +33,6 @@
       await speichern(f); var m=opt.mail||""; window.open("mailto:"+encodeURIComponent(m)+"?subject="+encodeURIComponent(titel)+"&body="+encodeURIComponent((opt.text||"")+"\n\n(Anhang: "+name+")"),"_blank");
       meldung("PDF gespeichert – bitte an die E-Mail bzw. WhatsApp anhängen"); };
     document.getElementById("pzSave").onclick=function(){ speichern(f).then(function(){ meldung("PDF gespeichert"); }); };
-    document.getElementById("pzOpen").onclick=function(){ window.open(url,"_blank"); };
+    document.getElementById("pzOpen").onclick=async function(){ if(window.joumDlUrl){ try{ var w=await window.joumDlUrl(f,name,true); window.open(w,"_blank")||(location.href=w); return; }catch(e){} } window.open(url,"_blank"); };
     vorschau(f,document.getElementById("pzBox")); };
 })();

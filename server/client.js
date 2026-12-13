@@ -94,7 +94,12 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
   async function hochladen(b, wunschId) { return await api("datei" + (wunschId ? "?id=" + encodeURIComponent(wunschId) : ""), { method: "POST", body: b, headers: { "Content-Type": (b && b.type) || "application/octet-stream" } }); }
   var assets = { upload: function (b) { return hochladen(b); }, write: function (b) { return hochladen(b); },
     delete: async function (id) { try { await api("datei/" + encodeURIComponent(id), { method: "DELETE" }); } catch (e) {} return true; } };
-  var downloads = { save: async function (o) { var d = o.data instanceof Blob ? o.data : new Blob([o.data]); var a = document.createElement("a"); a.href = URL.createObjectURL(d); a.download = o.filename || "download"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000); } };
+  /* Downloads über den Server (echte Adresse) – Blob-Downloads schlagen in der installierten App am Android-Handy oft fehl (13.12.) */
+  window.joumDlUrl = async function (blob, name, inline) { var j = await api("download?name=" + encodeURIComponent(name || "datei"), { method: "POST", body: blob, headers: { "Content-Type": blob.type || "application/octet-stream" } }); return j.url + (inline ? "?inline=1" : ""); };
+  function blobDl(d, name) { var a = document.createElement("a"); a.href = URL.createObjectURL(d); a.download = name || "download"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 60000); }
+  var downloads = { save: async function (o) { var d = o.data instanceof Blob ? o.data : new Blob([o.data]); var name = o.filename || "download";
+    try { var u = await window.joumDlUrl(d, name); var a = document.createElement("a"); a.href = u; a.rel = "noopener"; document.body.appendChild(a); a.click(); setTimeout(function () { a.remove(); }, 2000); }
+    catch (e) { blobDl(d, name); } } };
 
   /* ---------- KI ---------- */
   function b64(blob) { return new Promise(function (ok, no) { var fr = new FileReader(); fr.onload = function () { var s = String(fr.result); ok({ media_type: (s.match(/^data:([^;]+)/) || [])[1] || blob.type || "image/jpeg", data: s.split(",")[1] || "" }); }; fr.onerror = no; fr.readAsDataURL(blob); }); }

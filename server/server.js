@@ -187,6 +187,7 @@ const Q = {
   kiInc: db.prepare("INSERT INTO kilog(uid,tag,anzahl) VALUES(?,?,1) ON CONFLICT(uid,tag) DO UPDATE SET anzahl=anzahl+1"),
 };
 const jetzt = () => new Date().toISOString();
+const TMPDL = new Map(); // Downloads für Android (siehe /api/download)
 const neueId = (p = "") => p + Date.now().toString(36) + crypto.randomBytes(5).toString("hex");
 
 /* ---------- Rechte: dieselben Regeln wie in der Claude-Version (app.json → rechte) ----------
@@ -859,6 +860,15 @@ async function api(req, res, url) {
   }
 
   /* Dateien (Fotos, Belege, Verträge) */
+  /* Download über eine echte Adresse statt blob: – in der installierten App am Android-Handy schlägt der Blob-Download oft fehl
+     („Download fehlgeschlagen“, 13.12.). Datei liegt 15 Min. im Speicher, Adresse mit Zufallsschlüssel. */
+  if (p[0] === "download" && req.method === "POST") {
+    const b = await body(req, 60e6), name = String(url.searchParams.get("name") || "datei").replace(/[\\/:*?"<>|\r\n]+/g, "_").slice(0, 120) || "datei";
+    const typ = String(req.headers["content-type"] || "application/octet-stream").slice(0, 100), tok = crypto.randomBytes(18).toString("hex");
+    for (const [k, v] of TMPDL) if (Date.now() - v.t > 15 * 60e3) TMPDL.delete(k);
+    TMPDL.set(tok, { b, typ, name, t: Date.now() });
+    return json(res, 200, { url: "/dl/" + tok + "/" + encodeURIComponent(name) });
+  }
   if (p[0] === "datei") {
     if (req.method === "POST") {
       const b = await body(req, 60e6); let id = neueId("f_");
@@ -1030,6 +1040,10 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   try {
     const url = new URL(req.url, "http://x");
+    if (url.pathname.startsWith("/dl/") && req.method === "GET") { const tok = url.pathname.split("/")[2] || "", f = TMPDL.get(tok);
+      if (!f || Date.now() - f.t > 15 * 60e3) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("Download abgelaufen – bitte in der App nochmal tippen."); }
+      res.writeHead(200, { "Content-Type": f.typ, "Content-Length": f.b.length, "Cache-Control": "no-store", "Content-Disposition": (url.searchParams.get("inline") ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(f.name) });
+      return res.end(f.b); }
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     if (/\/(wn-server|server-modus)\.js$/.test(url.pathname)) return datei(res, path.join(HIER, "client.js"), { "Cache-Control": "no-cache" });
     if (url.pathname === "/sw.js") return datei(res, path.join(HIER, "sw.js"), { "Cache-Control": "no-cache" });

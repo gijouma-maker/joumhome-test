@@ -1684,7 +1684,7 @@ function vertragVorschau(){
 }
 async function vertragPdf(titel,txt,ort,dat,v,svB,smB,who){
   const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"}); let y=22;
-  jhLogo(d,170,14,18,20.6); if(d.__wmDone) y=42;
+  jhLogo(d,170,14,18,20.6); if(d.__wmDone) y=34;
   d.setFont("helvetica","bold"); d.setFontSize(15); d.text(titel,20,y); y+=10;
   d.setFont("helvetica","normal"); d.setFontSize(10.5);
   for(const para of txt.split("\n")){
@@ -3411,14 +3411,40 @@ function jhFooter(d){
     d.setTextColor(0); d.setDrawColor(0); }
   d.setPage(cur);
 }
-function jhLogo(d,x=172,y=10,w=16,h=18.3){ if(!st.logoDu) return; try{ const W=d.internal.pageSize.getWidth(); const big=y>=14, wm=big&&!d.__wmDone&&st.brM&&st.brJ; const lw=big?(wm?12:16):10.5, lh=big?(wm?13.7:18.3):12, ly=big?(wm?6:10):2.5; d.addImage(st.logoDu,"PNG",(W-lw)/2,ly,lw,lh); if(wm){ try{ d.__wmDone=true; const f=d.getFont(), fs=d.getFontSize(), tc=d.getTextColor(); if(!d.__brAdded){ d.addFileToVFS("JHM.ttf",st.brM); d.addFont("JHM.ttf","JHMarcellus","normal"); d.addFileToVFS("JHJ.ttf",st.brJ); d.addFont("JHJ.ttf","JHJost","normal"); d.__brAdded=true; } const put=(t,font,size,cs,yy)=>{ d.setFont(font,"normal"); d.setFontSize(size); const tw=d.getTextWidth(t)+cs*(t.length-1); d.text(t,(W-tw)/2,yy,{charSpace:cs}); }; const bn=String(st.brandName||"JOUMHOME").toUpperCase(), bs=String(st.brandSlogan??"SMART · SICHER · DIGITAL").toUpperCase(); let sz=15, cs=2.4; d.setFont("JHMarcellus","normal"); for(let k=0;k<12;k++){ d.setFontSize(sz); if(d.getTextWidth(bn)+cs*(bn.length-1)<=150) break; sz-=1; cs=Math.max(.6,cs-.2); } d.setTextColor(17); put(bn,"JHMarcellus",sz,cs,26.5); if(bs){ d.setTextColor(70); put(bs,"JHJost",6.5,1.6,31); } d.setFont(f.fontName,f.fontStyle); d.setFontSize(fs); d.setTextColor(tc); }catch(e){ console.warn("Schriftzug",e); } } (d.__logoPages=d.__logoPages||new Set()).add(d.getCurrentPageInfo().pageNumber); }catch(e){} }
+function jhLogo(d,x=172,y=10,w=16,h=18.3){ if(!st.logoDu) return; try{
+  /* Briefkopf (13.12., Giyan): Verträge & PDFs = Variante B (Logo links, Name+Slogan so hoch wie das Logo, Absender rechts, Linie);
+     Briefe an Mieter (d.__brief) = Variante F (DIN-Brief: Logo rechts oben, Anschrift im Kuvert-Fenster, Falzmarken). */
+  const W=d.internal.pageSize.getWidth(), c=st.cfg||{}, pg=d.getCurrentPageInfo().pageNumber; const big=y>=14;
+  const f0=d.getFont(), fs0=d.getFontSize(), tc0=d.getTextColor();
+  const fonts=()=>{ try{ if(!d.__brAdded&&st.brM&&st.brJ){ d.addFileToVFS("JHM.ttf",st.brM); d.addFont("JHM.ttf","JHMarcellus","normal"); d.addFileToVFS("JHJ.ttf",st.brJ); d.addFont("JHJ.ttf","JHJost","normal"); d.__brAdded=true; } }catch(e){} return !!d.__brAdded; };
+  const bn=String(st.brandName||"JOUMHOME").toUpperCase(), bs=String(st.brandSlogan??"SMART · SICHER · DIGITAL").toUpperCase();
+  const fx=t=>String(t||"").replace(/[−–]/g,"-");
+  const kachel=(bx,by,S)=>{ d.setDrawColor(170); d.setLineWidth(.3); d.roundedRect(bx,by,S,S,S*.22,S*.22,"S"); const w=S*.6, h=w*1.143; d.addImage(st.logoDu,"PNG",bx+(S-w)/2,by+(S-h)/2,w,h); };
+  if(d.__brief){
+    const lw=14, lh=14, lx=W-20-lw, ly=9; kachel(lx,ly,lw);
+    const F=fonts(); d.setFont(F?"JHMarcellus":"helvetica","normal"); d.setFontSize(8); d.setTextColor(17); d.text(bn,W-20,ly+lh+4,{align:"right",charSpace:1.2});
+    if(bs){ d.setFont(F?"JHJost":"helvetica","normal"); d.setFontSize(4.8); d.setTextColor(110); d.text(bs,W-20,ly+lh+7,{align:"right",charSpace:.8}); }
+    d.setDrawColor(150); d.setLineWidth(.2); d.line(3,105,7,105); d.line(3,210,7,210); d.line(3,148.5,6,148.5); d.line(20,61,105,61);
+  } else if(pg===1&&!d.__bandDone){
+    d.__bandDone=true; d.__wmDone=true;
+    const lw=big?12:9, lh=lw, ly=big?9:4, F=fonts();
+    kachel(20,ly,lw);
+    d.setFont(F?"JHMarcellus":"helvetica","normal"); d.setFontSize(big?11:8.5); d.setTextColor(17); d.text(bn,20+lw+3,ly+lh*.52,{charSpace:big?1.6:1.2});
+    if(bs){ d.setFont(F?"JHJost":"helvetica","normal"); d.setFontSize(big?5.2:4.4); d.setTextColor(110); d.text(bs,20+lw+3,ly+lh*.88,{charSpace:.9}); }
+    const ad=[c.name,...String(c.adresse||"").split(/\s*,\s*/),[c.telefon,c.email].filter(Boolean).join(" · ")].filter(Boolean).slice(0,4);
+    d.setFont("helvetica","normal"); d.setFontSize(big?6.8:5.6); d.setTextColor(90); const step=lh/Math.max(ad.length,3);
+    ad.forEach((t,i)=>d.text(fx(t),W-20,ly+step*(i+.75),{align:"right"}));
+    d.setDrawColor(17); d.setLineWidth(.25); d.line(20,ly+lh+2.5,W-20,ly+lh+2.5);
+  } else { kachel(20,3.5,7.5); d.setDrawColor(190); d.setLineWidth(.2); d.line(30,7.25,W-20,7.25); }
+  d.setFont(f0.fontName,f0.fontStyle); d.setFontSize(fs0); d.setTextColor(tc0); d.setDrawColor(0);
+  (d.__logoPages=d.__logoPages||new Set()).add(pg); }catch(e){ console.warn("Briefkopf",e); } }
 (function(){ const NS=window.jspdf, J=NS&&NS.jsPDF; if(!J||J.__jhLogoHook) return;
   const WIN=/[^\u0000-\u00FF\u20AC\u2013\u2014\u2018\u2019\u201A\u201C\u201D\u201E\u2020\u2021\u2022\u2026\u2030\u2039\u203A\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2122]/;
   function uniReady(d){ if(d.__uni!==undefined) return d.__uni; d.__uni=false; try{ if(st.uniF){ d.addFileToVFS("JHUni.ttf",st.uniF); d.addFont("JHUni.ttf","JHUni","normal"); if(st.uniFB){ d.addFileToVFS("JHUniB.ttf",st.uniFB); d.addFont("JHUniB.ttf","JHUni","bold"); } d.__uni=true; } }catch(e){ console.warn("Schrift",e); } return d.__uni; }
   function JH(){ const d=new J(...arguments); const out=d.output;
     const tx=d.text.bind(d);
     d.text=function(t,...a){ const s=Array.isArray(t)?t.join("\n"):String(t??""); if(WIN.test(s)&&uniReady(d)){ const f=d.getFont(); const bold=/bold/i.test(f.fontStyle||""); d.setFont("JHUni",bold&&st.uniFB?"bold":"normal"); try{ return tx(t,...a); }finally{ d.setFont(f.fontName,f.fontStyle); } } return tx(t,...a); };
-    d.output=function(){ try{ if(!d.__noLogo&&!d.__footDone){ d.__footDone=true; jhFooter(d); } }catch(e){ console.warn("Fußzeile",e); } try{ if(!d.__noLogo&&st.logoDu){ const n=d.getNumberOfPages(), cur=d.getCurrentPageInfo().pageNumber, done=d.__logoPages||new Set(); for(let i=1;i<=n;i++){ if(done.has(i)) continue; d.setPage(i); const W=d.internal.pageSize.getWidth(); d.addImage(st.logoDu,"PNG",(W-10.5)/2,2.5,10.5,12); done.add(i); } d.__logoPages=done; d.setPage(cur); } }catch(e){ console.warn("Logo",e); } return out.apply(d,arguments); };
+    d.output=function(){ try{ if(!d.__noLogo&&!d.__footDone){ d.__footDone=true; jhFooter(d); } }catch(e){ console.warn("Fußzeile",e); } try{ if(!d.__noLogo&&st.logoDu){ const n=d.getNumberOfPages(), cur=d.getCurrentPageInfo().pageNumber, done=d.__logoPages||new Set(); for(let i=1;i<=n;i++){ if(done.has(i)) continue; d.setPage(i); const W=d.internal.pageSize.getWidth(); d.setDrawColor(170); d.setLineWidth(.3); d.roundedRect(20,3.5,7.5,7.5,1.6,1.6,"S"); d.addImage(st.logoDu,"PNG",21.5,4.68,4.5,5.14); d.setDrawColor(190); d.setLineWidth(.2); d.line(30,7.25,W-20,7.25); d.setDrawColor(0); done.add(i); } d.__logoPages=done; d.setPage(cur); } }catch(e){ console.warn("Logo",e); } return out.apply(d,arguments); };
     return d; }
   Object.keys(J).forEach(k=>{ try{ JH[k]=J[k]; }catch(e){} }); JH.API=J.API; JH.prototype=J.prototype; JH.__jhLogoHook=true;
   try{ NS.jsPDF=JH; }catch(e){} if(NS.jsPDF!==JH){ try{ Object.defineProperty(NS,"jsPDF",{value:JH,configurable:true,writable:true}); }catch(e){} }
@@ -3706,13 +3732,13 @@ Bei Wasser: kalt meist blau, warm meist rot markiert.`,[blob]);
 /* Briefe */
 function letter({toLines,betreff,body,after}){
   const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"}); const c=st.cfg||{};
-  jhLogo(d,170,14,18,20.6);
-  d.setFont("helvetica","normal"); d.setFontSize(8.5); d.setTextColor(90);
-  d.text([c.name,c.adresse].filter(Boolean).join(" · ")||"Absender in den Einstellungen eintragen",20,40);
-  d.setTextColor(0); d.setFontSize(11); d.text(toLines,20,48);
-  d.text(`${c.ort||""}${c.ort?", ":""}${fmtDate(today())}`,190,80,{align:"right"});
-  d.setFont("helvetica","bold"); d.text(d.splitTextToSize(betreff,170),20,92); d.setFont("helvetica","normal");
-  const lines=d.splitTextToSize(body,170); d.text(lines,20,104,{lineHeightFactor:1.4});
+  d.__brief=true; jhLogo(d,170,14,18,20.6);
+  d.setFont("helvetica","normal"); d.setFontSize(7); d.setTextColor(90);
+  d.text([c.name,c.adresse].filter(Boolean).join(" · ")||"Absender in den Einstellungen eintragen",20,60);
+  d.setTextColor(0); d.setFontSize(11); d.text(toLines,20,66);
+  d.text(`${c.ort||""}${c.ort?", ":""}${fmtDate(today())}`,190,52,{align:"right"});
+  d.setFont("helvetica","bold"); d.text(d.splitTextToSize(betreff,170),20,98); d.setFont("helvetica","normal");
+  const lines=d.splitTextToSize(body,170); d.text(lines,20,110,{lineHeightFactor:1.4});
   const contact=[c.telefon,c.email].filter(Boolean).join(" · "); d.setFontSize(8.5); d.setTextColor(90); if(contact) void contact;
   if(typeof after==="function") after(d);
   return d.output("blob");
@@ -4773,13 +4799,13 @@ Falls Sie Schwierigkeiten haben, den Betrag auf einmal zu zahlen, melden Sie sic
 }
 function mhPdf({m,betreff,body,sigDu}){
   const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"}); const c=st.cfg||{};
-  jhLogo(d,170,14,18,20.6);
-  d.setFont("helvetica","normal"); d.setFontSize(8.5); d.setTextColor(90);
-  d.text([c.name,c.adresse].filter(Boolean).join(" · ")||"Absender im Profil eintragen",20,40);
-  d.setTextColor(0); d.setFontSize(11); d.text(addrLines(m),20,48);
-  d.text(`${c.ort||""}${c.ort?", ":""}${fmtDate(today())}`,190,80,{align:"right"});
-  d.setFont("helvetica","bold"); const bl=d.splitTextToSize(betreff,170); d.text(bl,20,92); d.setFont("helvetica","normal");
-  const LH=11*0.3528*1.4; let y=92+bl.length*LH+6;
+  d.__brief=true; jhLogo(d,170,14,18,20.6);
+  d.setFont("helvetica","normal"); d.setFontSize(7); d.setTextColor(90);
+  d.text([c.name,c.adresse].filter(Boolean).join(" · ")||"Absender im Profil eintragen",20,60);
+  d.setTextColor(0); d.setFontSize(11); d.text(addrLines(m),20,66);
+  d.text(`${c.ort||""}${c.ort?", ":""}${fmtDate(today())}`,190,52,{align:"right"});
+  d.setFont("helvetica","bold"); const bl=d.splitTextToSize(betreff,170); d.text(bl,20,98); d.setFont("helvetica","normal");
+  const LH=11*0.3528*1.4; let y=98+bl.length*LH+6;
   const foot=()=>{ const contact=[c.telefon,c.email].filter(Boolean).join(" · "); d.setFontSize(8.5); d.setTextColor(90); if(contact) void contact; d.setFontSize(11); d.setTextColor(0); };
   for(const ln of d.splitTextToSize(body+"\n\nMit freundlichen Grüßen",170)){ if(y>270){ foot(); d.addPage(); y=25; } d.text(ln,20,y); y+=LH; }
   if(y+26>275){ foot(); d.addPage(); y=25; }

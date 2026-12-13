@@ -195,12 +195,12 @@ function co2Card(R){
 function nkWa(r,y){ return `Hallo ${r.p.m.name},\n\nanbei die Betriebskostenabrechnung ${y} für Ihre Wohnung (${r.p.w.lage||""}).\n\nKosten: ${eur(r.summe)}\nIhre Vorauszahlungen: ${eur(r.vz)}\n${r.erg>0?`Nachzahlung: ${eur(r.erg)} – bitte innerhalb von 30 Tagen überweisen.`:`Guthaben: ${eur(-r.erg)} – ich überweise es Ihnen bzw. verrechne es mit der nächsten Miete.`}\n\nDie Abrechnung als PDF schicke ich Ihnen mit. Die Belege können Sie gern einsehen.\n\nViele Grüße\n${st.cfg?.name||""}`; }
 function nkPdfBlob(oid,y,r){
   const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"}); pdfSafe(d); const c=st.cfg||{}, o=st.data.objekte[oid]||{};
-  jhLogo(d,170,14,18,20.6);
-  d.setFont("helvetica","normal"); d.setFontSize(8.5); d.setTextColor(90); d.text([c.name,c.adresse].filter(Boolean).join(" · ")||"",20,40);
-  d.setTextColor(0); d.setFontSize(11); d.text(addrLines(r.p.m),20,48);
-  d.text(`${c.ort||""}${c.ort?", ":""}${fmtDate(today())}`,190,80,{align:"right"});
-  d.setFont("helvetica","bold"); d.text(`Betriebskostenabrechnung ${y}`,20,92); d.setFont("helvetica","normal"); d.setFontSize(10);
-  let yy=100; const line=(t,b,bold)=>{ if(yy>270){ d.addPage(); yy=20; } if(bold) d.setFont("helvetica","bold"); d.text(d.splitTextToSize(t,130),20,yy); if(b!=null) d.text(b,190,yy,{align:"right"}); if(bold) d.setFont("helvetica","normal"); yy+=Math.max(5.5,d.splitTextToSize(t,130).length*5); };
+  d.__brief=true; jhLogo(d,170,14,18,20.6);
+  d.setFont("helvetica","normal"); d.setFontSize(7); d.setTextColor(90); d.text([c.name,c.adresse].filter(Boolean).join(" · ")||"",20,60);
+  d.setTextColor(0); d.setFontSize(11); d.text(addrLines(r.p.m),20,66);
+  d.text(`${c.ort||""}${c.ort?", ":""}${fmtDate(today())}`,190,52,{align:"right"});
+  d.setFont("helvetica","bold"); d.text(`Betriebskostenabrechnung ${y}`,20,98); d.setFont("helvetica","normal"); d.setFontSize(10);
+  let yy=106; const line=(t,b,bold)=>{ if(yy>270){ d.addPage(); yy=20; } if(bold) d.setFont("helvetica","bold"); d.text(d.splitTextToSize(t,130),20,yy); if(b!=null) d.text(b,190,yy,{align:"right"}); if(bold) d.setFont("helvetica","normal"); yy+=Math.max(5.5,d.splitTextToSize(t,130).length*5); };
   d.text(d.splitTextToSize(`Sehr geehrte/r ${r.p.m.name}, für Ihre Wohnung ${[o.adresse,r.p.w.lage].filter(Boolean).join(", ")} rechne ich die Betriebskosten für den Zeitraum ${fmtDate(r.p.von)} bis ${fmtDate(r.p.bis)} (${r.p.tage} Tage) wie folgt ab:`,170),20,yy); yy+=14;
   d.setFontSize(9); d.setTextColor(90); d.text("Kostenart · Verteilung",20,yy); d.text("Ihr Anteil",190,yy,{align:"right"}); d.setTextColor(0); yy+=5; d.line(20,yy-3,190,yy-3);
   const R=nkCalc(oid,y);
@@ -1285,13 +1285,13 @@ function hkvPdf(oid,wids){
   wids.forEach((wid,i)=>{
     if(i) d.addPage();
     const {m,txt}=hkvText(oid,wid,A,A.w?.[wid]);
-    jhLogo(d,170,14,18,20.6);
-    d.setFont("helvetica","normal"); d.setFontSize(8.5); d.setTextColor(90); d.text([c.name,c.adresse].filter(Boolean).join(" · ")||"",20,40);
-    d.setTextColor(0); d.setFontSize(11); d.text(m?addrLines(m):[A.w?.[wid]?.mName||"Nutzer der Wohnung",wohn(wid)?.lage||""],20,48);
-    d.text(`${c.ort||""}${c.ort?", ":""}${fmtDate(A.versandt||today())}`,190,80,{align:"right"});
+    d.__brief=true; jhLogo(d,170,14,18,20.6);
+    d.setFont("helvetica","normal"); d.setFontSize(7); d.setTextColor(90); d.text([c.name,c.adresse].filter(Boolean).join(" · ")||"",20,60);
+    d.setTextColor(0); d.setFontSize(11); d.text(m?addrLines(m):[A.w?.[wid]?.mName||"Nutzer der Wohnung",wohn(wid)?.lage||""],20,66);
+    d.text(`${c.ort||""}${c.ort?", ":""}${fmtDate(A.versandt||today())}`,190,52,{align:"right"});
     const [titel,...rest]=txt.split("\n");
-    d.setFont("helvetica","bold"); d.text(d.splitTextToSize(titel,170),20,92); d.setFont("helvetica","normal"); d.setFontSize(10);
-    let y=104;
+    d.setFont("helvetica","bold"); d.text(d.splitTextToSize(titel,170),20,98); d.setFont("helvetica","normal"); d.setFontSize(10);
+    let y=110;
     rest.forEach(p=>{ const b=/^(Mietobjekt|Ihr Widerspruchsrecht|Datenschutz)/.test(p); d.setFont("helvetica",b?"bold":"normal"); (p?d.splitTextToSize(p,170):[""]).forEach(l=>{ if(y>280){ d.addPage(); y=20; } d.text(l,20,y); y+=4.9; }); });
     y+=10; if(y>280){ d.addPage(); y=24; } d.text(c.name||"",20,y);
   });

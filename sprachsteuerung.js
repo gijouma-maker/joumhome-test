@@ -22,11 +22,17 @@
           rec = new SR();
           var L = (opts && opts.language) || document.documentElement.lang || "de";
           rec.lang = LANGMAP[L] || L; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
-          var started = false;
+          var started = false, prevFin = "";
           rec.onstart = function(){ started = true; on = true; STA.forEach(function(f){ f({ state: "listening" }); }); res(); };
           rec.onresult = function(e){ var interim = "";
             for (var i = e.resultIndex; i < e.results.length; i++){ var r = e.results[i];
-              if (r.isFinal){ var t = r[0].transcript.trim(); if (t) FIN.forEach(function(f){ f({ text: t + " " }); }); }
+              if (r.isFinal){ var t = r[0].transcript.trim(); if (!t) continue;
+                /* Android liefert oft den ganzen Satz immer wieder („wie“, „wie ist“, „wie ist die …“) – nur das Neue anhängen (13.12.2026) */
+                var tl = t.toLowerCase(), pl = prevFin.toLowerCase(), neu = t;
+                if (pl && tl.indexOf(pl) === 0) neu = t.slice(prevFin.length).trim();
+                else if (pl && pl.indexOf(tl) === 0) neu = "";
+                prevFin = (pl && tl.indexOf(pl) === 0) || !pl || pl.indexOf(tl) !== 0 ? t : prevFin;
+                if (neu) FIN.forEach(function(f){ f({ text: neu + " " }); }); }
               else interim += r[0].transcript; }
             PAR.forEach(function(f){ f({ text: interim }); }); };
           rec.onerror = function(e){ var c = (e.error === "not-allowed" || e.error === "service-not-allowed") ? "not_granted" : (e.error === "no-speech" || e.error === "aborted") ? "stopped" : "unavailable"; if (!started) rej({ code: c }); };
@@ -525,6 +531,33 @@
     }
     return false;
   }
+  /* Fragen („Wie ist der Cashflow von Riestestraße?“) beantworten statt etwas anzulegen (13.12.2026) */
+  function hausAus(t){ var n = norm(t), best = null;
+    list("objekte").forEach(function(o){ norm((o.name || "") + " " + (o.adresse || "")).split(/[^a-z0-9]+/).forEach(function(w){ if (w.length >= 5 && !best){ var k = w.slice(0, 5); if (n.indexOf(k) >= 0) best = o; } }); });
+    if (!best){ var W = findeWohnung(t); if (W && W.objektId) best = st.data.objekte[W.objektId]; }
+    return best; }
+  function istFrageText(t){ return /\?\s*$/.test(t) || /^(wie|was|wieviel|wie viel|welche|welcher|welches|wer|wann|wo|warum|wieso|hat|haben|ist|sind|gibt|zeig|sag mir|erz(ä|ae)hl)\b/.test(t); }
+  function frageAntwort(orig){
+    var t = low(orig).trim();
+    if (!istFrageText(t)) return false;
+    if (/(kaputt|defekt|tropft|undicht|melden|anlegen|eintragen|gekauft|verstoss|verstoß|schimmel|leck)/.test(t)) return false;
+    if (/(cash ?flow|(ü|ue)brig|verdien|bringt|gewinn|ergebnis|plus|minus|rendite|einnahmen)/.test(t) && typeof cfIstMonat === "function"){
+      var ym = curYm(), y = ym.slice(0, 4), o = hausAus(orig), ids = o ? [o.id] : list("objekte").filter(function(x){ return !x.verkauft; }).map(function(x){ return x.id; });
+      if (!ids.length) return false;
+      var J = cfIst(ids, y + "-01", ym), M = J.M[J.M.length - 1];
+      var vz = function(v){ return (v >= 0 ? "plus " : "minus ") + euro(Math.abs(v)); };
+      var txt = (o ? (o.name || "Das Haus") : "Alle Häuser zusammen") + ": diesen Monat " + vz(M.erg) + ", im Jahr " + y + " bis jetzt " + vz(J.S.erg) + "."
+        + " Mieten " + euro(J.S.ein) + ", Bank " + euro(J.S.bank) + ", laufende Kosten " + euro(J.S.lfd) + ", Ausgaben " + euro(J.S.aus) + "."
+        + (J.S.erw > 0 ? " Davon " + euro(J.S.erw) + " Miete laut Vertrag, noch nicht als bezahlt gebucht." : "");
+      sag(txt);
+      var out = document.getElementById("vcOut"); if (out) out.insertAdjacentHTML("beforeend", '<div class="row" style="margin-top:8px"><button class="btn sm pri" data-act="finHaus" data-o="' + esc(o ? o.id : "") + '">Cashflow öffnen</button></div>');
+      return true;
+    }
+    /* Andere Fragen: an die eigene KI (mit den App-Daten) statt einen Schaden anzulegen */
+    if (st.sample){ closeSheet(); st.__sprichEinmal = true; openChat(); var cq = document.getElementById("chatTxt"); if (cq){ cq.value = orig; sendChat(); } return true; }
+    sag("Das ist eine Frage – dafür bitte den KI-Assistenten (✦) öffnen.");
+    return true;
+  }
   window.__vbNav = navAntwort;
   window.__vbSuche = vbSuche;
   async function los(){
@@ -537,6 +570,7 @@
       var jk = !isTenant() && appIntent(low(text)); if (jk){ clearInterval(watch); appZeigen(jk); busy = false; return; }
       if (!isTenant() && navAntwort(text)){ clearInterval(watch); busy = false; if (btn && document.body.contains(btn)){ btn.disabled = false; btn.textContent = "Ausführen"; } return; }
       if (!isTenant() && vbIntent(text)){ clearInterval(watch); vbZeigen(text, vbSuche(text)); busy = false; return; }
+      if (!isTenant() && frageAntwort(text)){ clearInterval(watch); busy = false; if (btn && document.body.contains(btn)){ btn.disabled = false; btn.textContent = "Ausführen"; } return; }
       var a = await perKi(text);
       if (!a || a.aktion === "unklar") { var r = regeln(text); if (r.aktion !== "unklar" || !a) a = r; }
       clearInterval(watch);

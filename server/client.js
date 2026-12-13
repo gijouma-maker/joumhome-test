@@ -131,9 +131,16 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
           var fehler = null; rec = new SR();
           var l = (opts && opts.language) || "de"; if (!opts || !opts.language) { try { l = localStorage.getItem("wn_ui_lang") || document.documentElement.lang || "de"; } catch (e) {} }
           rec.lang = LANG[l] || "de-DE"; rec.interimResults = true; rec.continuous = true;
+          var prevFin = "";
           rec.onresult = function (e) {
             var zw = "";
-            for (var i = e.resultIndex; i < e.results.length; i++) { var t = e.results[i][0].transcript; if (e.results[i].isFinal) { if (t.trim()) cbF.forEach(function (f) { f({ text: t.trim() + " " }); }); } else zw += t; }
+            for (var i = e.resultIndex; i < e.results.length; i++) { var t = e.results[i][0].transcript; if (e.results[i].isFinal) { t = t.trim(); if (!t) continue;
+              /* Android liefert den Satz oft immer wieder wachsend („wie“, „wie ist“ …) – nur das Neue anhängen (13.12.2026) */
+              var tl = t.toLowerCase(), pl = prevFin.toLowerCase(), neu = t;
+              if (pl && tl.indexOf(pl) === 0) { neu = t.slice(prevFin.length).trim(); prevFin = t; }
+              else if (pl && pl.indexOf(tl) === 0) neu = "";
+              else prevFin = t;
+              if (neu) cbF.forEach(function (f) { f({ text: neu + " " }); }); } else zw += t; }
             if (zw) cbP.forEach(function (f) { f({ text: zw.trim() }); });
           };
           rec.onerror = function (e) { fehler = Object.assign(new Error(e.error), { code: e.error === "not-allowed" || e.error === "service-not-allowed" ? "not_granted" : (e.error === "no-speech" || e.error === "aborted") ? "stopped" : "unavailable" }); };

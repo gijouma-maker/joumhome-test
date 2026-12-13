@@ -1040,10 +1040,10 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   try {
     const url = new URL(req.url, "http://x");
-    if (url.pathname.startsWith("/dl/") && req.method === "GET") { const tok = url.pathname.split("/")[2] || "", f = TMPDL.get(tok);
+    if (url.pathname.startsWith("/dl/") && (req.method === "GET" || req.method === "HEAD")) { /* HEAD: der Download-Manager von Android/Samsung fragt oft erst so nach */ const tok = url.pathname.split("/")[2] || "", f = TMPDL.get(tok);
       if (!f || Date.now() - f.t > 15 * 60e3) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("Download abgelaufen – bitte in der App nochmal tippen."); }
-      res.writeHead(200, { "Content-Type": f.typ, "Content-Length": f.b.length, "Cache-Control": "no-store", "Content-Disposition": (url.searchParams.get("inline") ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(f.name) });
-      return res.end(f.b); }
+      res.writeHead(200, { "Content-Type": f.typ, "Content-Length": f.b.length, "Cache-Control": "no-store", "Content-Disposition": (url.searchParams.get("inline") ? "inline" : "attachment") + '; filename="' + f.name.replace(/[^\x20-\x7e]/g, c => ({ "ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss" }[c] || "_")).replace(/"/g, "") + "\"; filename*=UTF-8''" + encodeURIComponent(f.name), "Accept-Ranges": "none" });
+      return res.end(req.method === "HEAD" ? undefined : f.b); }
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     if (/\/(wn-server|server-modus)\.js$/.test(url.pathname)) return datei(res, path.join(HIER, "client.js"), { "Cache-Control": "no-cache" });
     if (url.pathname === "/sw.js") return datei(res, path.join(HIER, "sw.js"), { "Cache-Control": "no-cache" });

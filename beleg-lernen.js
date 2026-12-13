@@ -259,5 +259,33 @@ ACT.stapelOpen=async()=>{ await laden();
   const so=document.getElementById("stapelObj"); if(so) so.onchange=()=>{ S.objekt=so.value||""; };
   const inp=document.getElementById("stapelIn"); if(inp) inp.onchange=async()=>{ const fs=[...inp.files].slice(0,200); if(!fs.length) return; if(so) S.objekt=so.value||""; S.start=Date.now(); fs.forEach((f,n)=>S.items.push({id:Date.now().toString(36)+n+Math.random().toString(36).slice(2,5),file:f,status:"warten"})); await sichern(); closeSheet(); st.tab="start"; render(); toast(`${fs.length} Bons übernommen – die KI liest im Hintergrund, du kannst weiterarbeiten`); arbeiten(); };
   if(S.items.some(i=>i.status==="warten")) arbeiten(); };
+
+/* „Teilen“ aus anderen Apps (13.12., Giyan): PDF-Rechnung/Foto/Screenshot in Adobe, Mail, WhatsApp … → Teilen → JoumHome.
+   Fenster „Für welches Haus?“ – meistgenutztes Haus zuerst (wie WhatsApp die häufigen Kontakte). Mit „Immer direkt“ geht es ohne Frage. */
+const TK="jh_teilen_haeufig", TI="jh_teilen_immer";
+const lsJ=(k,d)=>{ try{ return JSON.parse(localStorage.getItem(k))??d; }catch(e){ return d; } }, lsS=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
+async function teilenUebernehmen(files,oid,immer){ closeSheet(); await laden(); const h=lsJ(TK,{}); const k=oid||"_auto"; h[k]=(h[k]||0)+1; lsS(TK,h); if(immer) lsS(TI,oid||"_auto");
+  S.objekt=oid||""; const n=await hinzu(files); st.tab="start"; render();
+  toast(n?`✓ ${n} Beleg${n>1?"e":""} ${oid?"für "+(st.data.objekte[oid]?.name||"Haus"):""} übernommen – die KI liest im Hintergrund`:"Datei konnte nicht gelesen werden"); }
+async function teilenFenster(g){ const files=(g.files||[]).filter(f=>/^image\//.test(f.type)||f.type==="application/pdf"||/\.(pdf|jpe?g|png|heic|webp)$/i.test(f.name||""));
+  if(!files.length){ toast(g.fehlt?"Bitte nochmal teilen – die App war noch nicht bereit":g.text?"Nur Text geteilt – bitte die Datei (PDF/Foto) teilen":"Keine PDF oder Foto erhalten"); return; }
+  const obs=list("objekte").filter(o=>!o.verkauft), h=lsJ(TK,{}), immer=lsJ(TI,"");
+  const name=o=>o?(st.data.objekte[o]?.name||o):"KI erkennt das Haus";
+  if(immer&&(immer==="_auto"||st.data.objekte[immer])){ let t=3; const oid=immer==="_auto"?"":immer;
+    openSheet(`<h2>Beleg empfangen</h2><div class="small">${esc(files.map(f=>f.name).join(", "))}</div><div class="note" style="margin:10px 0">Geht direkt an <b>${esc(name(oid))}</b> … <span id="tlZ">${t}</span></div>
+      <div class="row"><button class="btn pri" data-act="teilenJetzt">Jetzt</button><button class="btn" data-act="teilenAnders">Anderes Haus</button></div>`);
+    const iv=setInterval(()=>{ t--; const z=document.getElementById("tlZ"); if(!z){ clearInterval(iv); return; } z.textContent=t; if(t<=0){ clearInterval(iv); teilenUebernehmen(files,oid); } },1000);
+    ACT.teilenJetzt=()=>{ clearInterval(iv); teilenUebernehmen(files,oid); };
+    ACT.teilenAnders=()=>{ clearInterval(iv); lsS(TI,""); teilenFenster(g); }; return; }
+  const ids=[...obs.map(o=>o.id),"_auto"].sort((a,b)=>(h[b]||0)-(h[a]||0));
+  openSheet(`<div class="spread"><h2>Beleg für …</h2><button class="btn sm ghost" data-act="close">Abbrechen</button></div>
+    <div class="small" style="margin-bottom:8px">${files.length>1?files.length+" Dateien":esc(files[0].name)}</div>
+    <div class="list">${ids.map((id,i)=>`<button class="item tap" style="width:100%;text-align:left;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;padding:14px" data-act="teilenZiel" data-id="${esc(id)}"><span class="tile" style="flex:none">${id==="_auto"?"✨":"🏠"}</span><span style="flex:1;text-align:left"><b>${esc(name(id==="_auto"?"":id))}</b>${i===0&&h[id]?`<div class="meta">zuletzt am häufigsten</div>`:""}</span><span style="flex:none;font-size:20px;opacity:.6">›</span></button>`).join("")}</div>
+    <label style="display:flex;margin-top:12px;gap:8px;align-items:center"><input type="checkbox" id="tlImmer"><span class="small">Nächstes Mal ohne Frage an dieses Ziel</span></label>`);
+  ACT.teilenZiel=d=>{ const im=document.getElementById("tlImmer")?.checked; teilenUebernehmen(files,d.id==="_auto"?"":d.id,im); }; }
+(async()=>{ if(typeof window.joumGeteilt!=="function"||!/[?&]geteilt=/.test(location.search)) return;
+  for(let i=0;i<60;i++){ try{ if(isAdmin()&&!isTenant()&&list("objekte").length) break; }catch(e){} await new Promise(r=>setTimeout(r,250)); }
+  try{ const g=await window.joumGeteilt(); if(g) teilenFenster(g); }catch(e){ toast("Teilen fehlgeschlagen: "+(e.message||e)); } })();
+window.__jhTeilenTest=teilenFenster;
 setTimeout(async()=>{ try{ if(isAdmin()&&!isTenant()){ await laden(); if(S.items.length){ toast(`${S.items.length} Bons warten noch – KI liest im Hintergrund weiter`); arbeiten(); } } }catch(e){} },5000);
 })();

@@ -1024,6 +1024,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     if (/\/(wn-server|server-modus)\.js$/.test(url.pathname)) return datei(res, path.join(HIER, "client.js"), { "Cache-Control": "no-cache" });
     if (url.pathname === "/sw.js") return datei(res, path.join(HIER, "sw.js"), { "Cache-Control": "no-cache" });
+    if (req.method === "POST" && /\/teilen\/?$/.test(url.pathname)) { req.resume(); res.writeHead(303, { Location: url.pathname.replace(/teilen\/?$/, "") + "?geteilt=x" }); return res.end(); } // „Teilen“ ohne Service Worker: App öffnen, sie bittet um nochmal teilen
     if (J4D && (url.pathname === "/j4d" || url.pathname.startsWith("/j4d/"))) { // Joum 4D Build
       if (url.pathname === "/j4d") { res.writeHead(302, { Location: "/j4d/" }); return res.end(); }
       let r = decodeURIComponent(url.pathname.slice(5)); if (r === "" || r.endsWith("/")) r += "index.html";

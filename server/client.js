@@ -72,6 +72,19 @@ try { var jiS = document.createElement("script"); jiS.src = "/app-installieren.j
     es.onopen = function () { if (warOffen) { Object.keys(cols).forEach(ladeCol); Object.keys(docs).forEach(function (k) { var a = k.split("/"); ladeDoc(a[0], a[1]); }); } warOffen = true; };
   }
 
+  /* ---------- „Teilen“ aus anderen Apps abholen (sw.js legt die Dateien in den Cache „joum-teilen“) ---------- */
+  window.joumGeteilt = async function () {
+    var q = new URLSearchParams(location.search).get("geteilt"); if (q == null) return null;
+    try { var u = new URL(location.href); u.searchParams.delete("geteilt"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); } catch (e) {}
+    var out = { files: [], text: "", fehlt: q === "x" };
+    try { var c = await caches.open("joum-teilen"), ks = await c.keys();
+      for (var i = 0; i < ks.length; i++) { var r = await c.match(ks[i]); if (!r) continue;
+        if (/\/text$/.test(ks[i].url)) out.text = await r.text();
+        else { var b = await r.blob(); out.files.push(new File([b], decodeURIComponent(r.headers.get("X-Name") || "datei"), { type: b.type || r.headers.get("Content-Type") || "" })); }
+        await c.delete(ks[i]); } } catch (e) {}
+    return out;
+  };
+
   /* ---------- Dateien ---------- */
   window.__wnBlob = function (id) { return id ? "/api/datei/" + encodeURIComponent(id) : ""; };
   window.__jhAsset = function (id) { if (!id) return ""; if (/^(blob:|data:|https?:|\/)/.test(id)) return id; return "/api/datei/" + encodeURIComponent(id); };

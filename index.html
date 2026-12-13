@@ -53,7 +53,7 @@ nav.tabs .in{pointer-events:auto;width:100%;max-width:560px;background:var(--gla
 nav.tabs button{background:none;border:0;padding:7px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--muted);cursor:pointer;border-radius:999px;position:relative}
 nav.tabs button svg{width:21px;height:21px}
 .cfist2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.cfblock{border:1px solid var(--line);border-radius:14px;padding:10px}.cfblock .cfv{font-size:22px;margin:2px 0 6px}
-.cfdet{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.cfdet summary{cursor:pointer;padding:6px 0;list-style:none}.cfdet summary::after{content:" ›";opacity:.6}.cfdet[open] summary::after{content:" ⌄"}.cfz.tap{cursor:pointer;border-bottom:1px solid var(--line);padding:8px 0}.cfz.tap:active{opacity:.6}
+.cfdet{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.cfdet summary{cursor:pointer;padding:6px 0;list-style:none}.cfdet summary::after{content:" ›";opacity:.6}.cfdet[open] summary::after{content:" ⌄"}.stx-r.tap,.kpi.tap{cursor:pointer}.cfz.tap{cursor:pointer;border-bottom:1px solid var(--line);padding:8px 0}.cfz.tap:active{opacity:.6}
 .cfz{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:3px 0}.cfz small{display:block;color:var(--muted);font-size:10.5px}.cfz b{font-weight:500;white-space:nowrap}.cfz b.neg,.cfv.neg{color:#e05a4f}
 .cfhaeuser{display:flex;flex-direction:column;gap:6px;margin-top:10px}.cfhaus{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer;margin-top:8px}.cfhaeuser .cfhaus{margin-top:0}.cfhaus span:first-child{flex:1;font-weight:600}.cfhaus b{font-weight:600;white-space:nowrap}.cfhaus b.neg{color:#e05a4f}.cfhaus .chev{color:var(--muted)}
 .cfbalk{display:flex;align-items:flex-end;gap:4px;height:76px;margin-top:6px}.cfbalk div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px}.cfbalk i{display:block;width:100%;max-width:18px;border-radius:4px;background:var(--gold)}.cfbalk i.neg{background:#e05a4f}.cfbalk small{font-size:9.5px;color:var(--muted)}
@@ -2225,6 +2225,26 @@ function cashflowCard(oid){
   ${c.fx.length?`<div class="list">${c.fx.sort((a,b)=>fixMonat(b)-fixMonat(a)).map(f=>`<div class="item tap" data-act="fixOpen" data-id="${esc(f.id)}" role="button" tabindex="0"><div class="head" style="align-items:center"><div style="flex:1;min-width:0"><b>${esc(f.kategorie)}</b><div class="meta">${esc(f.anbieter||"")}${f.intervall!=="monatlich"?` · ${esc(eur(f.betrag))} ${esc(f.intervall)}`:""}${f.dokAsset?" · Dokument":""}</div></div><b class="num">${esc(eur(fixMonat(f)))}</b></div></div>`).join("")}</div>`:`<div class="small">Noch keine laufenden Kosten. Lade Kreditrate, Stadtwerke, Wasser, Müll, Reinigung usw. per Foto oder Datei hoch – Claude liest Betrag und Zeitraum aus.</div>`}
   <div class="row"><button class="btn pri" data-act="fixScan" data-o="${esc(oid)}">${CAMSVG}<span>Kosten per Foto / Datei</span></button><button class="btn" data-act="fixNew" data-o="${esc(oid)}">Manuell</button></div></section>`;
 }
+/* ---------- Woher kommt diese Summe? (14.12., Giyan: „jede Summe antippen → dorthin, ändern, löschen“) ----------
+   data-act="quellen" data-q="ein|aus|lfd|bank" data-o="oid,oid" data-von="YYYY-MM" data-bis="YYYY-MM" data-f="umlage|nu|alle" */
+function quellenListe(q,oids,von,bis,f){ const inO=o=>!oids.length||oids.includes(o), inZ=ym=>(!von||ym>=von)&&(!bis||ym<=bis);
+  if(q==="ein") return list("zahlungen").filter(z=>inO(wohn(z.wohnungId)?.objektId)&&inZ(z.monat)).sort((a,b)=>b.monat.localeCompare(a.monat)).map(z=>({id:z.id,col:"zahlungen",t:`${fmtYm(z.monat)} · ${mieterOf(z.wohnungId)?.name||einhName(wohn(z.wohnungId)||{})}`,s:`${einhName(wohn(z.wohnungId)||{})} · Soll ${eur(Number(z.soll)||0)} · ${zStatus(z)}${z.eingang?" am "+fmtDate(z.eingang):""}`,b:Number(z.bezahlt)||0}));
+  if(q==="aus") return list("ausgaben").filter(a=>inO(a.objektId)&&inZ(String(a.datum||"").slice(0,7))&&(f==="umlage"?a.umlage&&!isMK(a):f==="nu"?!a.umlage&&!isMK(a):f==="alle"?true:!isMK(a))).sort((a,b)=>String(b.datum).localeCompare(String(a.datum))).map(a=>({id:a.id,col:"ausgaben",t:a.haendler||a.beschreibung||a.kategorie||"Beleg",s:`${fmtDate(a.datum)} · ${objName(a.objektId)} · ${a.kategorie||""}${a.umlage?" · umlagefähig":""}${isMK(a)?" · trägt Mieter":""}`,b:-(Number(a.betrag)||0)}));
+  const fx=list("fixkosten").filter(x=>inO(x.objektId)&&(q==="bank"?x.kategorie==="Kreditrate Bank":x.kategorie!=="Kreditrate Bank")&&(!x.bis||!von||x.bis>=von+"-01")&&(!x.seit||!bis||x.seit<=bis+"-31"));
+  return fx.map(x=>({id:x.id,col:"fixkosten",t:`${x.kategorie}${x.anbieter?" – "+x.anbieter:""}`,s:`${objName(x.objektId)} · ${eur(Number(x.betrag)||0)} ${x.intervall||"monatlich"}${x.seit?" · seit "+fmtDate(x.seit):""}`,b:-fixMonat(x),proMonat:1})); }
+const Q_TITEL={ein:"Mieteingänge",aus:"Belege / Ausgaben",lfd:"Laufende Kosten",bank:"Kreditrate Bank"};
+function qOpen(d){ const oids=String(d.o||"").split(",").filter(Boolean), L=quellenListe(d.q,oids,d.von||"",d.bis||"",d.f||""), sum=L.reduce((x,r)=>x+r.b,0);
+  const zeit=d.von&&d.bis?(d.von===d.bis?fmtYm(d.von):`${fmtYm(d.von)} – ${fmtYm(d.bis)}`):(d.von?"ab "+fmtYm(d.von):"");
+  openSheet(`<div class="spread"><h2>${esc(d.titel||Q_TITEL[d.q]||"Einträge")}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
+  <div class="small">${esc(zeit)}${oids.length===1?" · "+esc(objName(oids[0])):""} · ${L.length} Eintr${L.length===1?"ag":"äge"}${L.some(r=>r.proMonat)?" · Beträge pro Monat":""} · Summe <b>${esc(eur(sum))}</b>. Antippen = öffnen und ändern; 🗑 = löschen.</div>
+  <div class="list" style="margin-top:8px">${L.map(r=>`<div class="item"><div class="head" style="align-items:center"><div style="flex:1;min-width:0;cursor:pointer" data-act="quelleAuf" data-col="${r.col}" data-id="${esc(r.id)}" role="button" tabindex="0"><b>${esc(r.t)}</b><div class="meta">${esc(r.s)}</div></div><b class="num ${r.b<0?"neg":""}" style="white-space:nowrap">${esc(eur(r.b))}</b><button class="btn sm ghost" data-act="quelleWeg" data-col="${r.col}" data-id="${esc(r.id)}" data-back='${esc(JSON.stringify(d))}' aria-label="Löschen">🗑</button></div></div>`).join("")||emptyBox("Keine Einträge in diesem Zeitraum.")}</div>`); }
+function qAuf(d){ closeSheet(); setTimeout(()=>{ if(d.col==="fixkosten") openFix(null,d.id); else openForm(d.col,d.id); },200); }
+async function qWeg(d){ const x=st.data[d.col]?.[d.id]; if(!x) return; const nm=d.col==="ausgaben"?`Beleg „${x.haendler||x.beschreibung||x.kategorie||""}“ ${eur(Number(x.betrag)||0)}`:d.col==="fixkosten"?`„${x.kategorie}${x.anbieter?" – "+x.anbieter:""}“`:`Mieteingang ${fmtYm(x.monat)}`;
+  let back=null; try{ back=JSON.parse(d.back); }catch(e){}
+  if(!await ask(`${nm} wirklich löschen?`)){ if(back) qOpen(back); return; }
+  try{ await st.db.collection(d.col).doc(d.id).delete(); toast("Gelöscht"); }catch(e){ toast("Löschen fehlgeschlagen"); }
+  setTimeout(()=>{ if(back) qOpen(back); else closeSheet(); render(); },300); }
+const qAttr=(q,oids,von,bis,f,titel)=>`data-act="quellen" data-q="${q}" data-o="${esc(oids.join(","))}" data-von="${esc(von||"")}" data-bis="${esc(bis||"")}"${f?` data-f="${f}"`:""}${titel?` data-titel="${esc(titel)}"`:""} role="button" tabindex="0"`;
 /* Echter Cashflow (Ist) je Haus und Monat: was wirklich reinkam minus Bank, laufende Kosten und Ausgaben/Umbau (12.12.2026) */
 /* Beleg (z. B. Stadtwerke-Abschlag) ist schon als laufende Kosten eingetragen → im Cashflow nicht noch einmal abziehen (14.12.) */
 const fixKurz=x=>String(x||"").toLowerCase().replace(/ß/g,"ss").replace(/[^a-z0-9]/g,"").replace(/^(die|der|das)/,"").slice(0,6);
@@ -2237,7 +2257,7 @@ function cfIstMonat(oid,ym){
   const zm=list("zahlungen").filter(z=>z.monat===ym&&wohn(z.wohnungId)?.objektId===oid);
   const gebucht=zm.reduce((a,z)=>a+(Number(z.bezahlt)||0),0);
   /* Für Monate ohne gebuchten Mieteingang: Miete laut Vertrag als „erwartet“ mitrechnen (13.12.2026) */
-  let erw=0; if(ym<=curYm()) list("wohnungen").filter(w=>w.objektId===oid).forEach(w=>{ if(zm.some(z=>z.wohnungId===w.id)) return;
+  let erw=0; if(ym<=curYm()) list("wohnungen").filter(w=>w.objektId===oid).forEach(w=>{ if(zm.some(z=>z.wohnungId===w.id&&(Number(z.bezahlt)>0||ym<curYm()))) return; /* offener Datensatz im laufenden Monat → weiter „laut Vertrag“ (14.12.) */
     const m=list("mieter").filter(x=>x.wohnungId===w.id&&(!x.beginn||String(x.beginn).slice(0,7)<=ym)&&(!x.auszug||String(x.auszug).slice(0,7)>=ym)&&(x.aktiv!==false||x.auszug)).sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||"")))[0];
     const ab=m&&(m.beginn?String(m.beginn).slice(0,7):(list("zahlungen").filter(z=>z.wohnungId===w.id).map(z=>z.monat).sort()[0]||curYm())); /* ohne Mietbeginn nicht rückwirkend schätzen */
     if(m&&ym>=ab){ const t=mieteTeile(w.id,m); erw+=t.kalt+t.nk+t.extra+einhPlus(w.id); } });
@@ -2255,9 +2275,9 @@ function cfStart(oids){ let s=""; oids.forEach(o=>{ const b=kaufBasis(st.data.ob
 function cfIstCard(oids,titel){
   const ym=curYm(), y=ym.slice(0,4), J=cfIst(oids,y+"-01",ym), M=J.M[J.M.length-1], st0=cfStart(oids), G=st0&&st0<y+"-01"?cfIst(oids,st0,ym).S:null;
   const vz=v=>`${v>=0?"+":"−"}${eur(Math.abs(v))}`, mx=Math.max(1,...J.M.map(r=>Math.abs(r.erg)));
-  const zeile=(t,v,neg,sub)=>`<div class="cfz"><span>${esc(t)}${sub?`<small>${esc(sub)}</small>`:""}</span><b class="${neg&&v?"neg":""}">${neg&&v?"−":""}${esc(eur(Math.abs(v)))}</b></div>`;
-  const block=(S,t)=>`<div class="cfblock"><div class="small">${esc(t)}</div><div class="cfv ${S.erg<0?"neg":""}">${esc(vz(S.erg))}</div>
-    ${S.erw>0?zeile("Mieten (gebucht)",S.gebucht,0)+zeile("Mieten laut Vertrag (warm)",S.erw,0,"noch nicht als bezahlt gebucht"):zeile("Mieten eingegangen (warm)",S.ein,0)}${zeile("Bank (Zins + Tilgung)",S.bank,1,S.zins?`davon Zinsen ${eur(S.zins)}`:"")}${zeile("Laufende Kosten",S.lfd,1)}${zeile("Ausgaben & Umbau",S.aus,1,"Belege, Handwerker, Material")}</div>`;
+  const zeile=(t,v,neg,sub,q,von,bis)=>`<div class="cfz${q?" tap":""}"${q?" "+qAttr(q,oids,von,bis,"",t):""}><span>${esc(t)}${q?" ›":""}${sub?`<small>${esc(sub)}</small>`:""}</span><b class="${neg&&v?"neg":""}">${neg&&v?"−":""}${esc(eur(Math.abs(v)))}</b></div>`;
+  const block=(S,t,von,bis)=>`<div class="cfblock"><div class="small">${esc(t)}</div><div class="cfv ${S.erg<0?"neg":""}">${esc(vz(S.erg))}</div>
+    ${S.erw>0?zeile("Mieten (gebucht)",S.gebucht,0,"","ein",von,bis)+zeile("Mieten laut Vertrag (warm)",S.erw,0,"noch nicht als bezahlt gebucht"):zeile("Mieten eingegangen (warm)",S.ein,0,"","ein",von,bis)}${zeile("Bank (Zins + Tilgung)",S.bank,1,S.zins?`davon Zinsen ${eur(S.zins)}`:"","bank",von,bis)}${zeile("Laufende Kosten",S.lfd,1,"","lfd",von,bis)}${zeile("Ausgaben & Umbau",S.aus,1,"Belege, Handwerker, Material","aus",von,bis)}</div>`;
   /* Einzeln: jede Miete (warm = kalt + NK), jede laufende Kosten und jeder Beleg – antippen = ändern/löschen (14.12.) */
   const det=oids.map(o=>{ const x=cfIstMonat(o,ym), on=st.data.objekte[o]?.name||o, ws=list("wohnungen").filter(w=>w.objektId===o&&!w.gehoertZu&&mieterOf(w.id));
     const dop=fixDoppelt(o);
@@ -2271,7 +2291,7 @@ function cfIstCard(oids,titel){
       <div class="small" style="margin-top:6px">Laufende Kosten</div>${fxs||`<div class="small">Keine eingetragen</div>`}
       ${aus?`<div class="small" style="margin-top:6px">Belege diesen Monat</div>${aus}`:""}${gedeckt}`; }).join("");
   return `<section class="card cfist"><div class="spread"><h3>${esc(titel||"Was das Haus wirklich bringt")}</h3><span class="small">echtes Geld</span></div>
-  <div class="cfist2">${block(M,`Diesen Monat (${fmtYm(ym)})`)}${block(J.S,`Jahr ${y} bis jetzt`)}</div>
+  <div class="cfist2">${block(M,`Diesen Monat (${fmtYm(ym)})`,ym,ym)}${block(J.S,`Jahr ${y} bis jetzt`,y+"-01",ym)}</div>
   <details class="cfdet"${oids.some(o=>fixDoppelt(o).length)?" open":""}><summary><b>Einzeln ansehen, ändern oder löschen</b></summary>${det}</details>
   <div class="cfbalk" aria-label="Monate ${y}">${J.M.map(r=>`<div title="${esc(fmtYm(r.ym))}: ${esc(vz(r.erg))}"><i class="${r.erg<0?"neg":""}" style="height:${Math.max(3,Math.round(Math.abs(r.erg)/mx*56))}px"></i><small>${esc(r.ym.slice(5))}</small></div>`).join("")}</div>
   ${G?`<div class="cfz" style="margin-top:8px"><span><b>Seit Beginn (${esc(fmtYm(st0))})</b></span><b class="${G.erg<0?"neg":""}">${esc(vz(G.erg))}</b></div>`:""}
@@ -2306,6 +2326,19 @@ async function fixZuordnen(oid,pre,f){ const kand=list("fixkosten").filter(x=>x.
   await st.db.collection("fixkosten").doc(alt.id).set(r); closeSheet();
   toast(Object.keys(abw).length?`Dokument zu „${alt.kategorie}“ gelegt – Zahlen weichen ab, siehe „Heute“`:`✓ Dokument zu „${alt.kategorie}“ gelegt – alles stimmt${Object.keys(upd).length?", fehlende Angaben ergänzt":""}`); render(); return alt.id; }
 let FIX_GELESEN=null;
+/* Kreditvertrag / Darlehensunterlagen: feste Regeln statt KI (Sekunden, Lüfter bleibt ruhig) – 14.12. */
+function kreditRegeln(txt){ const t=String(txt||"").replace(/\s+/g," "), z=x=>{ if(x==null) return null; const n=Number(String(x).replace(/\./g,"").replace(",",".")); return isNaN(n)?null:n; }, d=x=>{ const m=String(x||"").match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/); return m?`${m[3]}-${String(m[2]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}`:""; };
+  const B="(\\d{1,3}(?:\\.\\d{3})*,\\d{2})", f=(re)=>{ const m=t.match(re); return m?m[m.length-1]:null; };
+  const v={};
+  const dar=f(new RegExp("(?:Nettodarlehensbetrag|Darlehensnennbetrag|Darlehensbetrag|Darlehenssumme|Kreditbetrag|Nennbetrag)[^0-9]{0,60}?"+B,"i")); if(dar) v.darlehen=z(dar);
+  const rest=f(new RegExp("(?:Restschuld|Darlehensstand|Saldo)[^0-9]{0,40}?"+B,"i")); if(!v.darlehen&&rest) v.darlehen=z(rest);
+  const zs=t.match(/Sollzins(?:satz)?(?![^%]{0,40}effektiv)[^0-9%]{0,60}?(\d{1,2},\d{1,3})\s*%/i)||t.match(/(?:gebundener|fester)\s+Sollzins[^0-9%]{0,40}?(\d{1,2},\d{1,3})\s*%/i)||t.match(/Zinssatz[^0-9%]{0,40}?(\d{1,2},\d{1,3})\s*%/i); if(zs) v.zinssatz=z(zs[1]);
+  const rate=f(new RegExp("(?:monatliche[nr]?\\s+)?(?:Rate|Annuit(?:ä|ae)t|Teilzahlung|Leistungsrate|Darlehensrate|Kreditrate)[^0-9]{0,50}?"+B,"i")); if(rate) v.betrag=z(rate);
+  const zb=t.match(/(?:Sollzinsbindung|Zinsbindung|Zinsfestschreibung|Festschreibung|fest\s*bis|gebunden\s*bis)[^0-9]{0,50}?(\d{1,2}\.\d{1,2}\.\d{4})/i); if(zb) v.zinsbindung=d(zb[1]);
+  const ab=t.match(/(?:erste Rate|Ratenbeginn|zahlbar ab|ab dem|beginnend am|Auszahlung(?:sdatum)?)[^0-9]{0,30}?(\d{1,2}\.\d{1,2}\.\d{4})/i); if(ab) v.seit=d(ab[1]);
+  const bank=t.match(/(Sparkasse(?:\s+[A-ZÄÖÜ][\wäöüß\-]+){1,2}|Volksbank[\wäöüß\s\-]{0,25}?(?=\s{1}[a-z]|\s+eG|$)|Raiffeisenbank[\wäöüß\s\-]{0,20}|Commerzbank|Deutsche Bank|Postbank|ING(?:-DiBa)?|DKB|Targobank|Santander|Hypovereinsbank|Bausparkasse\s+\w+|LBS\s*\w*|Wüstenrot|Schwäbisch Hall|BHW|Debeka|Allianz|Interhyp)/); if(bank) v.anbieter=bank[1].trim();
+  if(v.betrag!=null&&(v.darlehen!=null||v.zinssatz!=null)){ v.kategorie="Kreditrate Bank"; v.intervall="monatlich"; }
+  return v; }
 function fixGelesenHtml(){ const g=FIX_GELESEN; if(!g) return ""; FIX_GELESEN=null; const v=g.v||{}; const zeile=(l,x)=>x==null||x===""?"":`<div>${l}: <b>${esc(String(x))}</b></div>`;
   return `<details class="small" style="margin:4px 0 8px"><summary>Was die KI gelesen hat (${esc(g.quelle)}, ${g.seiten} Seite${g.seiten>1?"n":""})</summary><div style="margin-top:6px">${g.fehler?`<div class="note">${esc(g.fehler)}</div>`:""}
   ${zeile("Anbieter",v.anbieter)}${zeile("Art",v.kategorie)}${zeile("Rate/Betrag",v.betrag!=null?eur(num(v.betrag)):"")}${zeile("Zeitraum",v.intervall)}${zeile("Darlehen",v.darlehen!=null?eur(num(v.darlehen)):"")}${zeile("Sollzins %",v.zinssatz)}${zeile("Zinsbindung bis",v.zinsbindung)}${zeile("Seit",v.seit)}${zeile("Bis",v.bis)}
@@ -2321,7 +2354,9 @@ async function fixScan(oid){
     txt=txt.replace(/[ \t]+/g," ").trim(); /* Text aller Seiten (PDF-Text bzw. Joum-OCR) → die KI liest den TEXT statt 3 Bilder: schneller und genauer (14.12.) */
     let f=fs.length===1&&fs[0].type==="application/pdf"?fs[0]:new File([await imagesToPdf(pages)],"Dokument.pdf",{type:"application/pdf"});
     let img=pages[0]?await compress(pages[0]):null; stEl.textContent=`${pages.length} Seite(n) bereit`;
-    let v={}, kiFehler=""; if(img&&st.sample){ stEl.textContent="Claude liest die Kosten aus …"; const mitText=txt.length>200; const r=await aiJson(`Das Dokument ist eine Rechnung, ein Bescheid, ein Abschlagsplan oder ein Kreditvertrag zu laufenden Kosten eines Mietshauses in Deutschland. Antworte nur mit JSON:
+    let v={}, kiFehler=""; const KR=kreditRegeln(txt);
+    if(KR.betrag!=null&&(KR.darlehen!=null||KR.zinssatz!=null)){ v=KR; stEl.textContent="Schnell gelesen (ohne KI)"; }
+    else if(img&&st.sample){ stEl.textContent="Claude liest die Kosten aus … (höchstens 3 Minuten)"; const mitText=txt.length>200; const r=await Promise.race([new Promise(ok=>setTimeout(()=>ok({err:"Die KI braucht zu lange – bitte die Felder prüfen und ergänzen (das Gelesene steht unten)."}),180000)),aiJson(`Das Dokument ist eine Rechnung, ein Bescheid, ein Abschlagsplan oder ein Kreditvertrag zu laufenden Kosten eines Mietshauses in Deutschland. Antworte nur mit JSON:
 {"anbieter":"Firma/Behörde","kategorie":"genau einer aus ${JSON.stringify(FIXKAT)}","betrag":regelmäßiger Betrag in Euro als Zahl (Abschlag bzw. Rate, nicht Jahressumme, außer es gibt nur eine Jahressumme),"intervall":"genau einer aus ${JSON.stringify(Object.keys(FIXINT))}","seit":"YYYY-MM-DD oder null","bis":"YYYY-MM-DD oder null","umlage":true wenn nach Betriebskostenverordnung auf Mieter umlegbar (z. B. Wasser, Müll, Grundsteuer, Versicherung, Reinigung), sonst false,"notiz":"kurz, z. B. Vertrags- oder Kundennummer"}
 Bei einer Kreditrate: monatliche Rate (Zins + Tilgung). Bei Kreditvertrag oder Tilgungsplan zusätzlich: "darlehen":Darlehensbetrag bzw. Restschuld zum Datum "seit" als Zahl,"zinssatz":Sollzins in Prozent pro Jahr als Zahl,"zinsbindung":Ende der Sollzinsbindung YYYY-MM-DD oder null.
 Hinweise Kredit: Die Rate heißt oft „monatliche Rate“, „Annuität“, „Teilzahlung“ oder „Leistungsrate“; der Zins „Sollzinssatz (gebunden)“, nicht der Effektivzins; der Darlehensbetrag „Nettodarlehensbetrag“ oder „Darlehensnennbetrag“; Zinsbindung „Sollzinsbindung bis“ bzw. „Festschreibung bis“. Bei Bausparverträgen oder mehreren Darlehen: das Hauptdarlehen.${mitText?`
@@ -2329,8 +2364,9 @@ Hinweise Kredit: Die Rate heißt oft „monatliche Rate“, „Annuität“, „
 Text des Dokuments (alle Seiten, maschinell gelesen):
 """
 ${txt.slice(0,12000)}
-"""`:""}`,mitText?null:await Promise.all(pages.slice(0,3).map(p=>compress(p)))); v=r.v||{}; if(r.err){ kiFehler=r.err; toast(r.err); } }
-    FIX_GELESEN={v,txt:txt.slice(0,2500),seiten:pages.length,fehler:kiFehler,quelle:txt.length>200?"Text aller Seiten":"Bilder der ersten 3 Seiten"};
+"""`:""}`,mitText?null:await Promise.all(pages.slice(0,3).map(p=>compress(p))))]); v={...KR,...Object.fromEntries(Object.entries(r.v||{}).filter(([k,x])=>x!=null&&x!==""))}; if(r.err){ kiFehler=r.err; toast(r.err); } }
+    else v=KR;
+    FIX_GELESEN={v,txt:txt.slice(0,2500),seiten:pages.length,fehler:kiFehler,quelle:v===KR?"schnell, ohne KI – aus dem Text":(txt.length>200?"Text aller Seiten":"Bilder der ersten 3 Seiten")};
     const pre={anbieter:v.anbieter||"",kategorie:FIXKAT.includes(v.kategorie)?v.kategorie:"Sonstiges",betrag:num(v.betrag),intervall:FIXINT[v.intervall]?v.intervall:"monatlich",seit:v.seit||"",bis:v.bis||"",umlage:!!v.umlage,notiz:v.notiz||"",darlehen:num(v.darlehen),zinssatz:num(v.zinssatz),zinsbindung:v.zinsbindung||""};
     if(v.betrag!=null){ const zid=await fixZuordnen(oid,pre,f); if(zid){ setTimeout(()=>openFix(oid,zid),400); return; } }
     openFix(oid,null,pre,f);
@@ -2435,12 +2471,13 @@ function grenzeBox(oid){
 function steuerCard(oid){
   const o=st.data.objekte[oid]; const y=st.styear||today().slice(0,4); const c=steuerCalc(oid,y), b=c.b;
   const docs=(o?.kauf?.docs||[]);
-  const row=(l,v,cls="")=>`<div class="stx-r ${cls}"><span>${l}</span><b class="num">${v}</b></div>`;
+  const row=(l,v,cls="",qa="")=>`<div class="stx-r ${cls}${qa?" tap":""}"${qa?" "+qa:""}><span>${l}${qa?" ›":""}</span><b class="num">${v}</b></div>`;
+  const qY=(q,f,t)=>qAttr(q,[oid],y+"-01",y+"-12",f,t);
   if(!hat("steuer")) return `<section class="card stx"><div class="spread"><h3>Abschreibung & 15-%-Grenze</h3><span class="row" style="gap:4px"><button class="btn sm ghost" data-act="stYear" data-d="-1" aria-label="Vorjahr">‹</button><b>${esc(y)}</b><button class="btn sm ghost" data-act="stYear" data-d="1" aria-label="Folgejahr">›</button></span></div>
   ${b?"":`<div class="note info">Für die Abschreibung (AfA) fehlen die Kaufdaten – Kaufpreis, Übergabe und Baujahr eintragen.</div>`}
   <div class="stx-list">${row(b?`Abschreibung (AfA) ${esc(pctF(b.satz))} von ${esc(eur(b.gebAK))}${b.geschaetzt?" · Bodenwert geschätzt":""}`:"Abschreibung (AfA) – Kaufdaten fehlen",esc(eur(c.afa)))}
    ${row(`Kreditzinsen ${esc(y)} <button class="lnk" data-act="kaufZins" data-o="${esc(oid)}" data-y="${esc(y)}">${c.zins==null?"eintragen":"ändern"}</button>`,c.zins==null?"–":esc(eur(c.z)))}
-   ${row("Nicht umlagefähige Kosten",esc(eur(c.nu)))}${row(c.erg<0?"Ergebnis Vermietung (Verlust)":"Ergebnis Vermietung",esc(eur(c.erg)),"sum")}</div>
+   ${row("Nicht umlagefähige Kosten",esc(eur(c.nu)),"",qY("aus","nu","Nicht umlagefähige Kosten "+y))}${row(c.erg<0?"Ergebnis Vermietung (Verlust)":"Ergebnis Vermietung",esc(eur(c.erg)),"sum")}</div>
   ${grenzeBox(oid)}
   <div class="note info">${PKLOCK} Wie viel Steuern du dadurch sparst, Kaufvertrag per Foto, Gehalt & Erstattung: <b>Premium</b> oder <b>Steuer-Plus</b>. <button class="btn sm" data-act="pakete">Ansehen</button></div>
   <div class="row"><button class="btn pri" data-act="kaufOpen" data-o="${esc(oid)}">Kaufdaten ${b?"ansehen":"eintragen"}</button><button class="btn" data-act="scanKauf" data-o="${esc(oid)}">${CAMSVG}<span>Kaufvertrag scannen</span></button>${docs.map(d=>`<a class="btn sm ghost" href="${esc(assetUrl(d.asset))}" target="_blank" rel="noopener">${esc(d.typ||"Dokument")}</a>`).join("")}</div></section>`;
@@ -2451,13 +2488,13 @@ function steuerCard(oid){
   <div class="stx-list">
    ${row(b?`Abschreibung (AfA) ${esc(pctF(b.satz))} von ${esc(eur(b.gebAK))}${b.geschaetzt?" · Bodenwert geschätzt":""}`:"Abschreibung (AfA) – Kaufdaten fehlen",esc(eur(c.afa)))}
    ${row(`Kreditzinsen ${esc(y)} ${c.zins==null?`<button class="btn sm" data-act="kaufZins" data-o="${esc(oid)}" data-y="${esc(y)}">eintragen / scannen</button>`:`<button class="lnk" data-act="kaufZins" data-o="${esc(oid)}" data-y="${esc(y)}">ändern</button>`}`,c.zins==null?"–":esc(eur(c.z)))}
-   ${row("Nicht umlagefähige Kosten (Reparaturen, Material …)",esc(eur(c.nu)))}
+   ${row("Nicht umlagefähige Kosten (Reparaturen, Material …)",esc(eur(c.nu)),"",qY("aus","nu","Nicht umlagefähige Kosten "+y))}
    ${row(c.exakt?"= Steuerwirkung mit deinem Einkommen":`= Abzüge × ${esc(pctF(c.satz))} Steuersatz`,esc(eur(c.gespart)),"sum")}
   </div>
   <details class="stx-det"><summary>Ergebnis Vermietung (Anlage V) ${esc(y)}</summary><div class="stx-list">
-   ${row(`Mieteinnahmen inkl. NK${c.einGesch?" (geschätzt aus Soll-Miete)":" (erfasste Eingänge)"}`,esc(eur(c.ein)))}
+   ${row(`Mieteinnahmen inkl. NK${c.einGesch?" (geschätzt aus Soll-Miete)":" (erfasste Eingänge)"}`,esc(eur(c.ein)),"",qY("ein","","Mieteingänge "+y))}
    ${c.er?row("Vom Mieter erstattet",esc(eur(c.er))):""}
-   ${row(`− Kosten gesamt (davon ${esc(eur(c.u))} umlagefähig = durchlaufend)`,"− "+esc(eur(c.k)))}
+   ${row(`− Kosten gesamt (davon <span data-act="quellen" data-q="aus" data-f="umlage" data-o="${esc(oid)}" data-von="${y}-01" data-bis="${y}-12" data-titel="Umlagefähige Kosten ${y}" style="text-decoration:underline">${esc(eur(c.u))} umlagefähig</span> = durchlaufend)`,"− "+esc(eur(c.k)),"",qY("aus","","Kosten "+y))}
    ${row("− AfA","− "+esc(eur(c.afa)))}${row("− Zinsen","− "+esc(eur(c.z)))}
    ${row(c.erg<0?"= Verlust":"= Gewinn",esc(eur(c.erg)),"sum")}
   </div><div class="small">${c.erg<0?`Der Verlust senkt deine Steuer auf das übrige Einkommen um ca. <b>${esc(eur(-c.steuer))}</b>.`:`Darauf ca. <b>${esc(eur(c.steuer))}</b> Steuer – ohne AfA, Zinsen und Kosten wären es ca. ${esc(eur(c.ohneAbz))}.`}</div></details>
@@ -4317,7 +4354,7 @@ function vGeld(){
   const byK={}; vmA.forEach(a=>byK[a.kategorie||"Sonstiges"]=(byK[a.kategorie||"Sonstiges"]||0)+(Number(a.betrag)||0));
   const ks=Object.entries(byK).sort((a,b)=>b[1]-a[1]), mx=ks[0]?.[1]||1;
   return `${finBack(st.sub.geld)}${filt}
-  <div class="kpis"><div class="kpi"><div class="v">${eur(sum)}</div><div class="l">Ausgaben ${esc(st.year)}</div></div><div class="kpi"><div class="v">${eur(uml)}</div><div class="l">umlagefähig</div></div><div class="kpi"><div class="v">${eur(sum-uml)}</div><div class="l">nicht umlagefähig</div></div><div class="kpi ${mkOpen?"warn":""}"><div class="v">${eur(mkOpen)}</div><div class="l">Vom Mieter zu erstatten</div></div></div>
+  <div class="kpis"><div class="kpi tap" ${qAttr("aus",st.fObj?[st.fObj]:[],st.year+"-01",st.year+"-12","alle","Ausgaben "+st.year)}><div class="v">${eur(sum)}</div><div class="l">Ausgaben ${esc(st.year)} ›</div></div><div class="kpi tap" ${qAttr("aus",st.fObj?[st.fObj]:[],st.year+"-01",st.year+"-12","umlage","Umlagefähig "+st.year)}><div class="v">${eur(uml)}</div><div class="l">umlagefähig ›</div></div><div class="kpi tap" ${qAttr("aus",st.fObj?[st.fObj]:[],st.year+"-01",st.year+"-12","nu","Nicht umlagefähig "+st.year)}><div class="v">${eur(sum-uml)}</div><div class="l">nicht umlagefähig ›</div></div><div class="kpi ${mkOpen?"warn":""}"><div class="v">${eur(mkOpen)}</div><div class="l">Vom Mieter zu erstatten</div></div></div>
   <div class="row"><button class="btn pri" data-act="belegeNeu">+ Belege & Rechnungen</button><button class="btn" data-act="new" data-col="ausgaben">Von Hand</button></div>
   ${ks.length?`<div class="card bars">${ks.map(([k,v])=>`<div class="bar"><span>${esc(k)}</span><div class="track"><div class="fill" style="width:${Math.max(2,v/mx*100)}%"></div></div><span class="amt num">${eur(v)}</span></div>`).join("")}</div>`:""}
   <div class="list">${as.length?as.map(a=>`<div class="item s-${a.umlage?"ok":"neutral"}"><div class="head"><div><b>${esc(a.beschreibung||a.haendler||a.kategorie)}</b><div class="meta">${esc(fmtDate(a.datum))} · ${esc(objName(a.objektId))}${a.wohnungId?` · ${esc(wohn(a.wohnungId)?.lage||a.wohnungId)}`:" · ganzes Haus"}${a.haendler?` · ${esc(a.haendler)}`:""}</div></div><b class="num">${eur(a.betrag)}</b></div>
@@ -4503,7 +4540,7 @@ function plusSheet(items,titel){
   openSheet(`<div class="spread"><h2>${esc(titel)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="card mehrg">${items.map((x,i)=>`<button class="mehr-row" data-act="plusGo" data-i="${i}"><span><b>${esc(x[0])}</b>${x[1]?`<small>${esc(x[1])}</small>`:""}</span><span class="chev">›</span></button>`).join("")}</div>`);
   window.__plusItems=items;
 }
-const ACT={
+const ACT={ quellen:d=>qOpen(d), quelleAuf:d=>qAuf(d), quelleWeg:d=>qWeg(d),
   mehrGo:d=>{ const f=MEHR[+d.g]?.[1]?.[+d.i]; if(f){ closeSheet(); f[2](); } },
   einstellungen:()=>plusSheet(einstellItems(),"Einstellungen"),
   profi:()=>{ const an=!PROFI(); try{ localStorage.setItem("jh_profi",an?"1":"0"); }catch(e){} closeSheet(); render(); toast(an?"Alle Funktionen werden gezeigt":"Einfache Ansicht – weniger Knöpfe"); },
@@ -4614,7 +4651,7 @@ const ACT={
   zNew:d=>openForm("zaehler",null,{art:ZKAT[d.k].arten[0]}),
   zRead:d=>scanZaehler(zKat(d.a),{wohnungId:d.w,art:d.a,nummer:d.n,objektId:wohn(d.w)?.objektId}),
   vertragFor:async d=>{ const m=st.data.mieter[d.id]; const files=await scanPages({multi:true,title:"Mietvertrag scannen",tip:"Jede Seite einzeln fotografieren, danach „Fertig“."}); if(!files.length) return; toast("PDF wird erstellt …"); const imgs=await Promise.all(files.map(f=>compress(f))); const pdf=await imagesToPdf(imgs); try{ const r=await st.assets.upload(pdf); await st.db.collection("mieter").doc(d.id).update({vertragAsset:r.id}); toast("Mietvertrag gespeichert"); }catch(e){ toast("Speichern fehlgeschlagen"); } },
-  paid:async d=>{ const z=st.data.zahlungen[d.id]; if(!z) return; try{ await st.db.collection("zahlungen").doc(d.id).update({bezahlt:Number(z.soll)||0,eingang:today()}); toast("Als bezahlt markiert"); }catch(e){ toast("Speichern fehlgeschlagen"); } },
+  paid:async d=>{ const z=st.data.zahlungen[d.id]; if(!z) return; try{ const s=Math.max(Number(z.soll)||0,z.monat>=curYm()?sollOf(z.wohnungId):0); await st.db.collection("zahlungen").doc(d.id).update({soll:s,bezahlt:s,eingang:today()}); toast("Als bezahlt markiert"); }catch(e){ toast("Speichern fehlgeschlagen"); } },
   mahnung:d=>mahnungPdf(d.id), abmahnung:d=>abmahnungPdf(d.id), csv:()=>exportCsv(), stb:d=>openStb(d.o||""),
   sollMonat:async()=>{ const ym=curYm(); const ws=list("wohnungen").filter(w=>mieterOf(w.id) && sollOf(w.id)>0 && !list("zahlungen").some(z=>z.wohnungId===w.id&&z.monat===ym));
     if(!ws.length){ toast("Für diesen Monat ist schon alles angelegt (oder Mieten fehlen)"); return; }

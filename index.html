@@ -2370,6 +2370,10 @@ async function loadPdfJs(){
   if(!window.pdfjsLib){ await new Promise(res=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"; s.onload=res; s.onerror=res; document.head.appendChild(s); setTimeout(res,8000); }); if(window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; }
   return !!window.pdfjsLib;
 }
+/* Mehrere Dateien → Seitenbilder (13.12.): PDFs aufgeteilt, Fotos gerade gerückt */
+const istPdf=f=>f&&(f.type==="application/pdf"||/\.pdf$/i.test(f.name||""));
+async function seitenAus(files,max=30,st){ const out=[]; for(const f of files){ if(out.length>=max) break; try{ if(istPdf(f)) (await pdfPages(f,max-out.length)).forEach(b=>out.push(b)); else out.push(await compress((await docFix(f)).blob)); }catch(e){ console.warn("seitenAus",e); } if(st) st.textContent=`Datei ${files.indexOf(f)+1} von ${files.length} gelesen …`; } return out; }
+async function alsEinPdf(files,imgs){ if(files.length===1&&istPdf(files[0])) return files[0]; if(files.length===1&&imgs.length===1) return imgs[0]; return window.bilderZuPdf?await window.bilderZuPdf(imgs):await imagesToPdf(imgs); }
 async function pdfPages(file,max=20,onPage){
   if(!await loadPdfJs()) return [];
   try{ const doc=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise; const out=[], n=Math.min(doc.numPages,max);
@@ -2431,7 +2435,7 @@ function openKauf(oid,pre={},file=null,opt={}){
   </div>
   <div class="note info" id="k_prev"></div>
   <div class="small">Bodenwert: Steht oft im Vertrag (Kaufpreisaufteilung). Sonst Bodenrichtwert × Grundstücksfläche (BORIS NRW) oder Arbeitshilfe des BMF. Neubau mit Baubeginn 10/2023–9/2029: ggf. 5 % degressive AfA – mit Steuerberater klären.</div>
-  <div class="row"><label class="btn sm" for="k_nkF">${CAMSVG}<span>Notar-/Grunderwerbsteuer-Rechnung scannen</span></label><input id="k_nkF" class="hide" type="file" accept="image/*,application/pdf"><span class="small" id="k_nkSt"></span></div>
+  <div class="row"><label class="btn sm" for="k_nkF">${CAMSVG}<span>Notar-/Grunderwerbsteuer-Rechnung scannen</span></label><input id="k_nkF" class="hide" type="file" accept="image/*,application/pdf,.pdf" multiple><span class="small" id="k_nkSt"></span></div>
   <div class="row" id="k_docs">${(k.docs||[]).map(d=>`<a class="btn sm ghost" href="${esc(assetUrl(d.asset))}" target="_blank" rel="noopener">${esc(d.typ||"Dokument")}${d.datum?" · "+esc(fmtDate(d.datum)):""}</a>`).join("")}${file?`<span class="pill neutral">Kaufvertrag (neu, wird gespeichert)</span>`:""}</div>
   <div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="k_save">Speichern</button></div>`);
   const V=id=>$("#k_"+id)?.value?.trim()??""; const N=id=>{ const x=V(id).replace(",","."); return x===""?null:Number(x); };
@@ -2441,7 +2445,7 @@ function openKauf(oid,pre={},file=null,opt={}){
     const neu=(V("vertragDatum")||"")>="2027-01-01";
     el.innerHTML=`Gebäude-Anschaffungskosten: <b>${esc(eur(b.gebAK))}</b>${b.geschaetzt?" (Bodenwert geschätzt)":""} · AfA ${esc(pctF(b.satz))} = <b>${esc(eur(b.gebAK*b.satz/100))}</b> pro Jahr${b.start?` · 15-%-Grenze bis ${esc(fmtDate(plus3J(b.start)))}: ${esc(eur(b.gebAK*0.15))} netto`:" · Übergabedatum fehlt"}${neu?"<br>Hinweis: Für Kaufverträge nach Inkrafttreten des Jahressteuergesetzes 2026 soll eine gesetzliche Kaufpreisaufteilung gelten (§ 6f EStG) – Aufteilung mit Steuerberater abstimmen.":""}`; };
   document.querySelectorAll("#sheet input").forEach(i=>i.addEventListener("input",prev)); prev();
-  $("#k_nkF").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; if(!f) return;
+  const nkEine=async f=>{
     const s=$("#k_nkSt"); if(s) s.textContent="Claude liest den Betrag …"; const img=f.type==="application/pdf"?(await pdfPages(f,2))[0]:await compress((await docFix(f)).blob); if(!img){ if(s) s.textContent="Datei konnte nicht gelesen werden."; return; }
     const r=await aiJson(`Das Foto zeigt eine Rechnung oder einen Bescheid zum Kauf einer Immobilie in Deutschland. Antworte nur mit JSON:
 {"typ":"genau einer aus [\\"Grunderwerbsteuer\\",\\"Notar\\",\\"Grundbuch\\",\\"Makler\\",\\"Sonstiges\\"]","betrag":zu zahlender Gesamtbetrag brutto in Euro als Zahl oder null,"datum":"YYYY-MM-DD oder null"}`,[img]);
@@ -2449,6 +2453,7 @@ function openKauf(oid,pre={},file=null,opt={}){
     pend.push({blob:img,typ:v.typ||"Kaufnebenkosten",datum:v.datum||""});
     const el=$("#k_"+fk), b=num(v.betrag); if(el&&b!=null){ el.value=Math.round(((Number(String(el.value).replace(",","."))||0)+b)*100)/100; }
     if(s) s.textContent=r.err?r.err:(b!=null?`${v.typ||"Kosten"}: ${eur(b)} übernommen.`:"Betrag nicht erkannt – bitte selbst eintragen."); prev(); };
+  $("#k_nkF").onchange=async e=>{ const fs=[...e.target.files]; e.target.value=""; for(const f of fs) await nkEine(f); if(fs.length>1) toast(`${fs.length} Rechnungen gelesen`); };
   $("#k_save").onclick=async()=>{
     if(N("kaufpreis")==null){ toast("Bitte Kaufpreis eintragen"); return; }
     const btn=$("#k_save"); btn.disabled=true; btn.textContent="Speichert …";
@@ -2475,14 +2480,14 @@ function openZins(oid,y){
   const o=st.data.objekte[oid]; if(!o) return; y=String(y||today().slice(0,4)); const cur=o.kauf?.zinsen?.[y];
   openSheet(`<div class="spread"><h2>Kreditzinsen ${esc(y)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="small">Nur die Zinsen zählen als Werbungskosten, nicht die Tilgung. Steht in der Zinsbescheinigung bzw. dem Jahreskontoauszug des Darlehens.</div>
-  <div class="row"><button type="button" class="btn pri upl" data-upl-cam="zCam" data-upl-gal="zFile">${UPLSVG}<span>Hochladen</span></button><input id="zCam" class="hide" type="file" accept="image/*" capture="environment"><input id="zFile" class="hide" type="file" accept="image/*,application/pdf"></div>
+  <div class="row"><button type="button" class="btn pri upl" data-upl-cam="zCam" data-upl-gal="zFile">${UPLSVG}<span>Hochladen</span></button><input id="zCam" class="hide" type="file" accept="image/*" capture="environment"><input id="zFile" class="hide" type="file" accept="image/*,application/pdf,.pdf" multiple></div>
   <div class="fields"><div class="field full"><label for="z_v">Zinsen ${esc(y)} € (alle Darlehen dieses Hauses)</label><input id="z_v" type="number" step="any" inputmode="decimal" value="${cur==null?"":esc(cur)}"></div></div>
   <div class="small" id="z_st"></div>
   <div class="row end"><button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="z_save">Speichern</button></div>`);
-  const go=async inp=>{ const f=inp.files[0]; inp.value=""; if(!f) return; const s=$("#z_st"); s.textContent="Claude liest die Zinsen …";
-    const img=f.type==="application/pdf"?(await pdfPages(f,3))[0]:await compress((await docFix(f)).blob); if(!img){ s.textContent="Datei konnte nicht gelesen werden."; return; }
+  const go=async inp=>{ const fs=[...inp.files]; inp.value=""; if(!fs.length) return; const s=$("#z_st"); s.textContent="Claude liest die Zinsen …";
+    const imgs=(await seitenAus(fs,6)); const img=imgs[0]; if(!img){ s.textContent="Datei konnte nicht gelesen werden."; return; }
     const r=await aiJson(`Das Dokument ist eine Zinsbescheinigung, ein Jahreskontoauszug oder ein Tilgungsplan eines Immobiliendarlehens in Deutschland. Antworte nur mit JSON:
-{"jahr":Kalenderjahr als Zahl oder null,"zinsen":im Jahr gezahlte Sollzinsen in Euro als Zahl (keine Tilgung, keine Rate) oder null,"bank":"Name der Bank oder null"}`,[img]);
+{"jahr":Kalenderjahr als Zahl oder null,"zinsen":im Jahr gezahlte Sollzinsen in Euro als Zahl (keine Tilgung, keine Rate; bei mehreren Darlehen oder Dokumenten die SUMME) oder null,"bank":"Name der Bank oder null"}`,imgs);
     const v=r.v||{}; if(r.err){ s.textContent=r.err; return; }
     if(num(v.zinsen)!=null){ const el=$("#z_v"); el.value=Math.round(((Number(el.value)||0)+(String(v.jahr||y)===y?Number(v.zinsen):0))*100)/100; s.textContent=String(v.jahr||y)===y?`${v.bank||"Darlehen"}: ${eur(v.zinsen)} hinzugefügt (bei mehreren Darlehen einfach das nächste scannen).`:`Achtung: Das Dokument gilt für ${v.jahr} (${eur(v.zinsen)}), nicht für ${y} – nicht übernommen.`; } else s.textContent="Zinsen nicht erkannt – bitte selbst eintragen."; };
   $("#zCam").onchange=e=>go(e.target); $("#zFile").onchange=e=>go(e.target);
@@ -2597,22 +2602,21 @@ let F_EK_PEND=null;
 function ekScan(p="ich"){
   openSheet(`<div class="spread"><h2>Verdienst hochladen</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="small">Lohnsteuerbescheinigung (Jahreswerte) oder Gehaltsabrechnung – am besten die letzte des Jahres mit den aufgelaufenen Jahreswerten. Claude liest Brutto, Lohnsteuer, Soli, Kirchensteuer und die Sozialversicherung aus.</div>
-  <div class="row"><button type="button" class="btn pri upl" data-upl-cam="ekCam" data-upl-gal="ekFile">${UPLSVG}<span>Hochladen</span></button><input id="ekCam" class="hide" type="file" accept="image/*" capture="environment"><input id="ekFile" class="hide" type="file" accept="image/*,application/pdf"></div>
+  <div class="row"><button type="button" class="btn pri upl" data-upl-cam="ekCam" data-upl-gal="ekFile">${UPLSVG}<span>Hochladen</span></button><input id="ekCam" class="hide" type="file" accept="image/*" capture="environment"><input id="ekFile" class="hide" type="file" accept="image/*,application/pdf,.pdf" multiple></div>
   <div class="small" id="ekSt"></div>`);
-  const go=async inp=>{ const f=inp.files[0]; inp.value=""; if(!f) return; const s=$("#ekSt"); s.textContent="Datei wird gelesen …";
-    const imgs=f.type==="application/pdf"?await pdfPages(f,3):[await compress((await docFix(f)).blob)]; if(!imgs.length||!imgs[0]){ s.textContent="Datei konnte nicht gelesen werden."; return; }
+  const go=async inp=>{ const fs=[...inp.files]; inp.value=""; if(!fs.length) return; const f=fs[0]; const s=$("#ekSt"); s.textContent=fs.length>1?`${fs.length} Dateien werden gelesen …`:"Datei wird gelesen …";
+    const alle=await seitenAus(fs,30,s); const imgs=alle.slice(-6); if(!imgs.length||!imgs[0]){ s.textContent="Datei konnte nicht gelesen werden."; return; }
     s.textContent="Claude liest die Werte …";
     const r=await aiJson(`Das Dokument ist eine deutsche Lohnsteuerbescheinigung oder eine Gehalts-/Lohnabrechnung eines Arbeitnehmers. Antworte nur mit JSON:
 {"art":"Lohnsteuerbescheinigung oder Gehaltsabrechnung","jahr":Zahl oder null,"monat":Abrechnungsmonat 1-12 oder null,"kumuliert":true wenn die Werte Jahressummen bzw. aufgelaufene Werte seit Januar sind (Lohnsteuerbescheinigung immer true; bei Abrechnung nur die Spalte 'Jahr'/'kumuliert'),"brutto":steuerpflichtiger Bruttoarbeitslohn als Zahl,"lst":Lohnsteuer,"soli":Solidaritätszuschlag,"kist":Kirchensteuer (Arbeitnehmer + ggf. Ehegatte),"rv":Arbeitnehmeranteil Rentenversicherung,"kv":Arbeitnehmeranteil Krankenversicherung,"pv":Arbeitnehmeranteil Pflegeversicherung,"av":Arbeitnehmeranteil Arbeitslosenversicherung,"steuerklasse":Zahl oder null,"kirche":true wenn Kirchensteuer abgezogen wird oder eine Konfession (rk, ev …) eingetragen ist,"arbeitgeber":"Name oder null"}
-Alle Beträge in Euro als Zahl, fehlende Werte null. Bei Lohnsteuerbescheinigung: Zeile 3 Brutto, 4 Lohnsteuer, 5 Soli, 6 und 7 Kirchensteuer, 23a RV, 25 KV, 26 PV, 27 AV (jeweils Arbeitnehmeranteil).`,imgs);
+Alle Beträge in Euro als Zahl, fehlende Werte null. Sind es mehrere Seiten oder mehrere Abrechnungen: nimm die NEUESTE Abrechnung mit den aufgelaufenen Jahreswerten. Bei Lohnsteuerbescheinigung: Zeile 3 Brutto, 4 Lohnsteuer, 5 Soli, 6 und 7 Kirchensteuer, 23a RV, 25 KV, 26 PV, 27 AV (jeweils Arbeitnehmeranteil).`,imgs);
     if(r.err){ s.textContent=r.err; return; } const v=r.v||{};
     const y=String(st.year); let fak=1, hoch=false, mon=num(v.monat);
     if(v.jahr&&String(v.jahr)!==y){ if(!await ask(`Das Dokument gilt für ${v.jahr}, angezeigt ist ${y}. Zum Jahr ${v.jahr} wechseln?`,"Wechseln")){ s.textContent="Nicht übernommen."; return; } st.year=String(v.jahr); }
     const isLStB=/lohnsteuerbescheinigung/i.test(v.art||"");
     if(!isLStB){ if(v.kumuliert&&mon&&mon<12){ fak=12/mon; hoch=true; } else if(!v.kumuliert){ fak=12; hoch=true; } }
     const pre={hoch}; ["brutto","lst","soli","kist","rv","kv","pv","av"].forEach(k=>{ const x=num(v[k]); if(x!=null) pre[k]=Math.round(x*fak*100)/100; });
-    F_EK_PEND=[{blob:imgs[0],typ:isLStB?"Lohnsteuerbescheinigung":"Gehaltsabrechnung",p,monat:mon}];
-    if(f.type==="application/pdf") F_EK_PEND[0].blob=f;
+    F_EK_PEND=[{blob:await alsEinPdf(fs,alle),typ:isLStB?"Lohnsteuerbescheinigung":"Gehaltsabrechnung",p,monat:mon}];
     const cur=ekJahr(st.year)||{}; if(v.kirche!=null&&cur.kirche==null) setTimeout(()=>{ const c=$("#ek_kir"); if(c) c.checked=!!v.kirche; },0);
     openEink(pre,p,`${isLStB?"Lohnsteuerbescheinigung":"Gehaltsabrechnung"} ausgelesen${v.arbeitgeber?" ("+v.arbeitgeber+")":""}${hoch?` – auf 12 Monate hochgerechnet (${mon?"bis "+MONATE[mon-1]:"Monatswerte × 12"})`:""}. Bitte prüfen und speichern.`);
   };
@@ -3324,11 +3328,25 @@ document.addEventListener("click",e=>{ const b=e.target.closest(".upl"); const a
   if(!b) return; e.preventDefault(); e.stopPropagation();
   const cam=document.getElementById(b.dataset.uplCam), gal=document.getElementById(b.dataset.uplGal), r=b.getBoundingClientRect(), pdf=/pdf/.test(gal?.accept||""), mehr=!!gal?.multiple;
   const m=document.createElement("div"); m.id="uplMenu"; m.setAttribute("role","menu");
-  m.style.cssText=`position:fixed;z-index:2147483000;left:${Math.max(8,Math.min(r.left,innerWidth-248))}px;top:${r.bottom+6+180>innerHeight?r.top-6-120:r.bottom+6}px;width:240px;background:var(--card,#16181d);color:var(--ink,#f5f5f5);border:1px solid var(--line,#333);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.4)`;
+  m.style.cssText=`position:fixed;z-index:2147483000;left:${Math.max(8,Math.min(r.left,innerWidth-248))}px;top:${r.bottom+6+180>innerHeight?r.top-6-120:r.bottom+6}px;width:240px;background:var(--surface,#16181d);color:var(--ink,#f5f5f5);border:1px solid var(--line,#333);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.4)`;
   const it=(ic,t,sub,fn)=>{ const x=document.createElement("button"); x.type="button"; x.setAttribute("role","menuitem"); x.style.cssText="display:flex;gap:10px;align-items:center;width:100%;background:none;border:0;color:inherit;padding:10px;border-radius:10px;text-align:left;font:inherit;cursor:pointer"; x.innerHTML=`${ic}<span><b style="display:block">${t}</b><small style="opacity:.7">${sub}</small></span>`; x.onclick=()=>{ m.remove(); fn(); }; m.appendChild(x); };
-  if(cam) it(CAMSVG,"Kamera",mehr?"Seite für Seite fotografieren":"Foto aufnehmen",()=>cam.click());
+  if(cam) it(CAMSVG,"Kamera",mehr?"Seite für Seite fotografieren":"Foto aufnehmen",()=>{ cam.__jhGal=mehr?gal:null; cam.click(); });
   if(gal) it(GALSVG,pdf?"Fotos oder PDF wählen":"Foto wählen",mehr?(pdf?"Mehrere Fotos werden ein PDF":"Auch mehrere auf einmal"):"Aus Galerie oder Dateien",()=>gal.click());
   document.body.appendChild(m); },true);
+/* Kamera mit mehreren Seiten (13.12.): jedes Foto wird gesammelt, „Weitere Seite“ / „Fertig“ – dann gehen alle zusammen an die Auswahl */
+document.addEventListener("change",e=>{ const cam=e.target, gal=cam&&cam.__jhGal; if(!gal||!cam.files||!cam.files.length) return;
+  try{ new DataTransfer(); }catch(x){ return; }
+  e.stopImmediatePropagation(); (cam.__jhSeiten=cam.__jhSeiten||[]).push(...cam.files); cam.value=""; seitenLeiste(cam,gal); },true);
+function seitenLeiste(cam,gal){ let L=document.getElementById("seitenLeiste"); if(!L){ L=document.createElement("div"); L.id="seitenLeiste"; document.body.appendChild(L); }
+  const n=cam.__jhSeiten.length;
+  L.style.cssText="position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:2147483001;display:flex;gap:8px;align-items:center;background:var(--surface,#16181d);color:var(--ink,#f5f5f5);border:1px solid var(--line,#333);border-radius:16px;padding:10px;box-shadow:0 10px 30px rgba(0,0,0,.45)";
+  L.innerHTML=`<b style="flex:1">${n} ${n>1?"Seiten":"Seite"} fotografiert</b><button type="button" class="btn sm" data-sl="weg" aria-label="Verwerfen">✕</button><button type="button" class="btn sm" data-sl="mehr">${CAMSVG}<span>Weitere Seite</span></button><button type="button" class="btn sm pri" data-sl="ok">Fertig</button>`;
+  L.onclick=ev=>{ const k=ev.target.closest("[data-sl]")?.dataset.sl; if(!k) return;
+    if(k==="mehr"){ cam.click(); return; }
+    const fs=cam.__jhSeiten||[]; cam.__jhSeiten=[]; cam.__jhGal=null; L.remove(); if(k==="weg"||!fs.length) return;
+    if(!gal.isConnected){ toast("Das Fenster wurde geschlossen – bitte noch einmal hochladen"); return; }
+    const dt=new DataTransfer(); fs.forEach((f,i)=>dt.items.add(f instanceof File&&f.name?new File([f],`Seite_${i+1}.jpg`,{type:f.type||"image/jpeg"}):new File([f],`Seite_${i+1}.jpg`,{type:"image/jpeg"})));
+    gal.files=dt.files; gal.dispatchEvent(new Event("change",{bubbles:true})); }; }
 const GALSVG='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
 const CAMSVG='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="4"/></svg>';
 let SCAN_RES=null;
@@ -5378,7 +5396,7 @@ function openDokAdd(oid,kat,pre){
   if(!st.assets){ toast("Dateien können hier nicht gespeichert werden"); return; }
   openSheet(`<div class="spread"><h2>Dokument – ${esc(o.name||oid)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="small">Fotografiere die Seiten (werden gerade gerückt) oder lade eine PDF hoch. Claude erkennt die Art des Dokuments und sortiert es in den passenden Ordner.</div>
-  <div class="row"><button class="btn pri" id="dkCam">${CAMSVG}<span>Seiten fotografieren</span></button><label class="btn" for="dkFile">${GALSVG}<span>PDF / Datei wählen</span></label><input id="dkFile" class="hide" type="file" accept="application/pdf,image/*"></div>
+  <div class="row"><button type="button" class="btn pri upl" data-upl-cam="dkCamI" data-upl-gal="dkFile">${UPLSVG}<span>Hochladen</span></button><input id="dkCamI" class="hide" type="file" accept="image/*" capture="environment"><input id="dkFile" class="hide" type="file" accept="application/pdf,.pdf,image/*" multiple></div>
   <div id="dkBody"></div>`);
   let blob=null, prev=null;
   const step2=async()=>{
@@ -5408,8 +5426,8 @@ function openDokAdd(oid,kat,pre){
       }catch(x){ console.error(x); toast("Speichern fehlgeschlagen"); $("#dk_s").disabled=false; $("#dk_s").textContent="Speichern"; }
     };
   };
-  $("#dkCam").onclick=async()=>{ const pages=await scanPages({multi:true,title:"Dokument fotografieren",tip:"Alle Seiten nacheinander fotografieren, dann „Fertig“."}); if(!pages.length) return; openDokAdd(oid,kat,{blob:await imagesToPdf(pages),prev:await compress(pages[0],1600)}); };
-  $("#dkFile").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; if(f.type.startsWith("image/")){ prev=await compress(f,1600); blob=await imagesToPdf([prev]); } else { blob=f; prev=await pdfFirstPage(f); } await step2(); };
+  if($("#dkCam")) $("#dkCam").onclick=async()=>{ const pages=await scanPages({multi:true,title:"Dokument fotografieren",tip:"Alle Seiten nacheinander fotografieren, dann „Fertig“."}); if(!pages.length) return; openDokAdd(oid,kat,{blob:await imagesToPdf(pages),prev:await compress(pages[0],1600)}); };
+  $("#dkFile").onchange=async e=>{ const fs=[...e.target.files]; e.target.value=""; if(!fs.length) return; if(fs.length===1&&istPdf(fs[0])){ blob=fs[0]; prev=await pdfFirstPage(fs[0]); } else { if(fs.length>1) toast(`${fs.length} Dateien werden zu einem PDF zusammengefügt …`); const imgs=await seitenAus(fs,40); if(!imgs.length){ toast("Datei konnte nicht gelesen werden"); return; } prev=await compress(imgs[0],1600); blob=await alsEinPdf(fs,imgs); } await step2(); };
   if(pre){ blob=pre.blob; prev=pre.prev; step2(); }
 }
 function energieFields(e={}){

@@ -53,6 +53,7 @@ nav.tabs .in{pointer-events:auto;width:100%;max-width:560px;background:var(--gla
 nav.tabs button{background:none;border:0;padding:7px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--muted);cursor:pointer;border-radius:999px;position:relative}
 nav.tabs button svg{width:21px;height:21px}
 .cfist2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.cfblock{border:1px solid var(--line);border-radius:14px;padding:10px}.cfblock .cfv{font-size:22px;margin:2px 0 6px}
+.cfdet{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.cfdet summary{cursor:pointer;padding:6px 0;list-style:none}.cfdet summary::after{content:" ›";opacity:.6}.cfdet[open] summary::after{content:" ⌄"}.cfz.tap{cursor:pointer;border-bottom:1px solid var(--line);padding:8px 0}.cfz.tap:active{opacity:.6}
 .cfz{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:3px 0}.cfz small{display:block;color:var(--muted);font-size:10.5px}.cfz b{font-weight:500;white-space:nowrap}.cfz b.neg,.cfv.neg{color:#e05a4f}
 .cfhaeuser{display:flex;flex-direction:column;gap:6px;margin-top:10px}.cfhaus{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer;margin-top:8px}.cfhaeuser .cfhaus{margin-top:0}.cfhaus span:first-child{flex:1;font-weight:600}.cfhaus b{font-weight:600;white-space:nowrap}.cfhaus b.neg{color:#e05a4f}.cfhaus .chev{color:var(--muted)}
 .cfbalk{display:flex;align-items:flex-end;gap:4px;height:76px;margin-top:6px}.cfbalk div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px}.cfbalk i{display:block;width:100%;max-width:18px;border-radius:4px;background:var(--gold)}.cfbalk i.neg{background:#e05a4f}.cfbalk small{font-size:9.5px;color:var(--muted)}
@@ -2186,13 +2187,20 @@ function cashflowCard(oid){
   const mx=Math.max(c.soll,c.kosten,1);
   return `<section class="card cfcard"><div class="spread"><h3>Cashflow</h3><span class="small">pro Monat</span></div>
   <div class="cfgrid"><div class="cfg">${gaugeSvg(c.score,"Cashflow "+c.score)}<div class="cfv ${c.plus<0?"neg":""}">${c.plus>=0?"+":"−"}${esc(eur(Math.abs(c.plus)))}</div><div class="small">${esc(c.lvl)} · Cashflow-Score ${c.score}</div></div>
-   <div class="cfbars"><div><span>Mieteinnahmen (Soll)</span><b>${esc(eur(c.soll))}</b><i style="width:${(c.soll/mx*100).toFixed(0)}%"></i></div>
+   <div class="cfbars"><div><span>Mieteinnahmen warm (Soll)</span><b>${esc(eur(c.soll))}</b><i style="width:${(c.soll/mx*100).toFixed(0)}%"></i></div>
    <div><span>Laufende Kosten</span><b>${esc(eur(c.kosten))}</b><i class="k" style="width:${(c.kosten/mx*100).toFixed(0)}%"></i></div>
    <div class="small">Tatsächlich eingegangen Ø 3 Monate: ${esc(eur(c.ist))}</div></div></div>
   ${c.fx.length?`<div class="list">${c.fx.sort((a,b)=>fixMonat(b)-fixMonat(a)).map(f=>`<div class="item tap" data-act="fixOpen" data-id="${esc(f.id)}" role="button" tabindex="0"><div class="head" style="align-items:center"><div style="flex:1;min-width:0"><b>${esc(f.kategorie)}</b><div class="meta">${esc(f.anbieter||"")}${f.intervall!=="monatlich"?` · ${esc(eur(f.betrag))} ${esc(f.intervall)}`:""}${f.dokAsset?" · Dokument":""}</div></div><b class="num">${esc(eur(fixMonat(f)))}</b></div></div>`).join("")}</div>`:`<div class="small">Noch keine laufenden Kosten. Lade Kreditrate, Stadtwerke, Wasser, Müll, Reinigung usw. per Foto oder Datei hoch – Claude liest Betrag und Zeitraum aus.</div>`}
   <div class="row"><button class="btn pri" data-act="fixScan" data-o="${esc(oid)}">${CAMSVG}<span>Kosten per Foto / Datei</span></button><button class="btn" data-act="fixNew" data-o="${esc(oid)}">Manuell</button></div></section>`;
 }
 /* Echter Cashflow (Ist) je Haus und Monat: was wirklich reinkam minus Bank, laufende Kosten und Ausgaben/Umbau (12.12.2026) */
+/* Beleg (z. B. Stadtwerke-Abschlag) ist schon als laufende Kosten eingetragen → im Cashflow nicht noch einmal abziehen (14.12.) */
+const fixKurz=x=>String(x||"").toLowerCase().replace(/ß/g,"ss").replace(/[^a-z0-9]/g,"").replace(/^(die|der|das)/,"").slice(0,6);
+function fixDeckt(a,fx){ const h=fixKurz(a.haendler||a.beschreibung), b=Math.abs(Number(a.betrag)||0); if(!h||!b) return false;
+  return fx.some(f=>{ const an=fixKurz(f.anbieter||f.kategorie); return an&&(h.startsWith(an.slice(0,5))||an.startsWith(h.slice(0,5)))&&Math.abs(b-(Number(f.betrag)||0))<=Math.max(1,(Number(f.betrag)||0)*0.05); }); }
+/* gleiche laufende Kosten doppelt eingetragen? (gleiches Haus, gleiche Art, gleicher Anbieter, beide aktiv) */
+function fixDoppelt(oid){ const fx=list("fixkosten").filter(f=>f.objektId===oid&&fixAktiv(f)), out=[];
+  fx.forEach((f,i)=>fx.slice(i+1).forEach(g=>{ if(f.kategorie===g.kategorie&&(!f.anbieter||!g.anbieter||fixKurz(f.anbieter)===fixKurz(g.anbieter))) out.push([f,g]); })); return out; }
 function cfIstMonat(oid,ym){
   const zm=list("zahlungen").filter(z=>z.monat===ym&&wohn(z.wohnungId)?.objektId===oid);
   const gebucht=zm.reduce((a,z)=>a+(Number(z.bezahlt)||0),0);
@@ -2206,8 +2214,9 @@ function cfIstMonat(oid,ym){
   const fx=list("fixkosten").filter(an), bankF=fx.filter(f=>f.kategorie==="Kreditrate Bank");
   const bank=bankF.reduce((a,f)=>a+fixMonat(f),0), lfd=fx.filter(f=>f.kategorie!=="Kreditrate Bank").reduce((a,f)=>a+fixMonat(f),0);
   const zins=window.kreditZinsMonat?kreditZinsMonat(oid,ym):null;
-  const aus=list("ausgaben").filter(a=>a.objektId===oid&&!isMK(a)&&String(a.datum||"").startsWith(ym)).reduce((a,x)=>a+(Number(x.betrag)||0),0);
-  return {ym,ein,gebucht,erw,bank,zins,lfd,aus,erg:ein-bank-lfd-aus};
+  const ausL=list("ausgaben").filter(a=>a.objektId===oid&&!isMK(a)&&String(a.datum||"").startsWith(ym));
+  const ausD=ausL.filter(a=>!fixDeckt(a,fx)), aus=ausD.reduce((a,x)=>a+(Number(x.betrag)||0),0);
+  return {ym,ein,gebucht,erw,bank,zins,lfd,aus,erg:ein-bank-lfd-aus,fx,ausD,ausDoppelt:ausL.filter(a=>fixDeckt(a,fx))};
 }
 function cfIst(oids,ymVon,ymBis){ const M=[]; for(let m=ymVon;m<=ymBis;m=ymAdd(m,1)){ const r={ym:m,ein:0,gebucht:0,erw:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; oids.forEach(o=>{ const x=cfIstMonat(o,m); ["ein","gebucht","erw","bank","lfd","aus","erg"].forEach(k=>r[k]+=x[k]); r.zins+=x.zins||0; }); M.push(r); if(M.length>480) break; } const S={ein:0,gebucht:0,erw:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; M.forEach(r=>Object.keys(S).forEach(k=>S[k]+=r[k])); return {M,S}; }
 function cfStart(oids){ let s=""; oids.forEach(o=>{ const b=kaufBasis(st.data.objekte[o]); const k=b?.start?String(b.start).slice(0,7):""; const z=list("zahlungen").filter(x=>wohn(x.wohnungId)?.objektId===o).map(x=>x.monat).sort()[0]||""; const v=[k,z].filter(Boolean).sort()[0]||""; if(v&&(!s||v<s)) s=v; }); return s; }
@@ -2216,14 +2225,27 @@ function cfIstCard(oids,titel){
   const vz=v=>`${v>=0?"+":"−"}${eur(Math.abs(v))}`, mx=Math.max(1,...J.M.map(r=>Math.abs(r.erg)));
   const zeile=(t,v,neg,sub)=>`<div class="cfz"><span>${esc(t)}${sub?`<small>${esc(sub)}</small>`:""}</span><b class="${neg&&v?"neg":""}">${neg&&v?"−":""}${esc(eur(Math.abs(v)))}</b></div>`;
   const block=(S,t)=>`<div class="cfblock"><div class="small">${esc(t)}</div><div class="cfv ${S.erg<0?"neg":""}">${esc(vz(S.erg))}</div>
-    ${S.erw>0?zeile("Mieten (gebucht)",S.gebucht,0)+zeile("Mieten laut Vertrag",S.erw,0,"noch nicht als bezahlt gebucht"):zeile("Mieten eingegangen",S.ein,0)}${zeile("Bank (Zins + Tilgung)",S.bank,1,S.zins?`davon Zinsen ${eur(S.zins)}`:"")}${zeile("Laufende Kosten",S.lfd,1)}${zeile("Ausgaben & Umbau",S.aus,1,"Belege, Handwerker, Material")}</div>`;
+    ${S.erw>0?zeile("Mieten (gebucht)",S.gebucht,0)+zeile("Mieten laut Vertrag (warm)",S.erw,0,"noch nicht als bezahlt gebucht"):zeile("Mieten eingegangen (warm)",S.ein,0)}${zeile("Bank (Zins + Tilgung)",S.bank,1,S.zins?`davon Zinsen ${eur(S.zins)}`:"")}${zeile("Laufende Kosten",S.lfd,1)}${zeile("Ausgaben & Umbau",S.aus,1,"Belege, Handwerker, Material")}</div>`;
+  /* Einzeln: jede Miete (warm = kalt + NK), jede laufende Kosten und jeder Beleg – antippen = ändern/löschen (14.12.) */
+  const det=oids.map(o=>{ const x=cfIstMonat(o,ym), on=st.data.objekte[o]?.name||o, ws=list("wohnungen").filter(w=>w.objektId===o&&!w.gehoertZu&&mieterOf(w.id));
+    const dop=fixDoppelt(o);
+    const miet=ws.map(w=>{ const m=mieterOf(w.id), k=Number(w.kalt)||Number(m?.kalt)||0, nk=Number(w.nk)||Number(m?.nk)||0, ex=(Number(w.extra)||0)+einhPlus(w.id);
+      return `<div class="cfz tap" data-act="edit" data-col="wohnungen" data-id="${esc(w.id)}" role="button"><span>${esc(m?.name||einhName(w))}<small>${esc(einhName(w))} · kalt ${esc(eur(k))} + NK ${esc(eur(nk))}${ex?` + ${esc(eur(ex))}`:""}${nk?"":" · NK fehlt – antippen und eintragen"}</small></span><b>${esc(eur(k+nk+ex))}</b></div>`; }).join("");
+    const fxs=x.fx.map(f=>{ const d=dop.some(p=>p.includes(f)); return `<div class="cfz tap" data-act="fixOpen" data-id="${esc(f.id)}" role="button"><span>${esc(f.kategorie)}<small>${esc(f.anbieter||"")}${f.intervall!=="monatlich"?` · ${esc(eur(f.betrag))} ${esc(f.intervall)}`:""}${d?" · doppelt? antippen → löschen":""}</small></span><b class="neg">−${esc(eur(fixMonat(f)))}</b></div>`; }).join("");
+    const aus=x.ausD.map(a=>`<div class="cfz tap" data-act="edit" data-col="ausgaben" data-id="${esc(a.id)}" role="button"><span>${esc(a.haendler||a.beschreibung||a.kategorie||"Beleg")}<small>${esc(fmtDate(a.datum))}</small></span><b class="neg">−${esc(eur(Number(a.betrag)||0))}</b></div>`).join("");
+    const gedeckt=x.ausDoppelt.length?`<div class="small" style="margin-top:4px">Nicht doppelt abgezogen (schon in laufenden Kosten): ${x.ausDoppelt.map(a=>esc((a.haendler||a.beschreibung||"Beleg")+" "+eur(Number(a.betrag)||0))).join(", ")}</div>`:"";
+    return `${oids.length>1?`<div class="small" style="margin-top:10px"><b>${esc(on)}</b></div>`:""}${dop.length?`<div class="note warn" style="margin:6px 0">${dop.length===1?"Eine laufende Kosten ist":`${dop.length} laufende Kosten sind`} doppelt eingetragen (${esc(dop.map(p=>p[0].kategorie).join(", "))}) – unten antippen und den doppelten löschen.</div>`:""}
+      <div class="small" style="margin-top:6px">Mieten warm (kalt + Nebenkosten)</div>${miet||`<div class="small">Keine vermietete Wohnung</div>`}
+      <div class="small" style="margin-top:6px">Laufende Kosten</div>${fxs||`<div class="small">Keine eingetragen</div>`}
+      ${aus?`<div class="small" style="margin-top:6px">Belege diesen Monat</div>${aus}`:""}${gedeckt}`; }).join("");
   return `<section class="card cfist"><div class="spread"><h3>${esc(titel||"Was das Haus wirklich bringt")}</h3><span class="small">echtes Geld</span></div>
   <div class="cfist2">${block(M,`Diesen Monat (${fmtYm(ym)})`)}${block(J.S,`Jahr ${y} bis jetzt`)}</div>
+  <details class="cfdet"${oids.some(o=>fixDoppelt(o).length)?" open":""}><summary><b>Einzeln ansehen, ändern oder löschen</b></summary>${det}</details>
   <div class="cfbalk" aria-label="Monate ${y}">${J.M.map(r=>`<div title="${esc(fmtYm(r.ym))}: ${esc(vz(r.erg))}"><i class="${r.erg<0?"neg":""}" style="height:${Math.max(3,Math.round(Math.abs(r.erg)/mx*56))}px"></i><small>${esc(r.ym.slice(5))}</small></div>`).join("")}</div>
   ${G?`<div class="cfz" style="margin-top:8px"><span><b>Seit Beginn (${esc(fmtYm(st0))})</b></span><b class="${G.erg<0?"neg":""}">${esc(vz(G.erg))}</b></div>`:""}
   ${oids.length>1?`<div class="cfhaeuser">${oids.map(o=>{ const x=cfIstMonat(o,ym); return `<button class="cfhaus" data-act="finHaus" data-o="${esc(o)}"><span>${esc(st.data.objekte[o]?.name||o)}</span><b class="${x.erg<0?"neg":""}">${esc(vz(x.erg))}</b><span class="chev">›</span></button>`; }).join("")}</div>`:`<button class="cfhaus" data-act="openObjekt" data-id="${esc(oids[0])}"><span>Zum Haus: ${esc(st.data.objekte[oids[0]]?.name||oids[0])}</span><span class="chev">›</span></button>`}
   <div class="row" style="margin-top:8px">${oids.length===1?`<button class="btn pri" data-act="fixNew" data-o="${esc(oids[0])}">+ Kreditrate / Kosten eintragen</button><button class="btn" data-act="fixScan" data-o="${esc(oids[0])}">Rechnung fotografieren</button>`:`<button class="btn pri" data-act="finSub" data-v="haus">Kreditrate & Kosten je Haus eintragen ›</button>`}</div>
-  <p class="small">Mieten (gebuchte Eingänge – wo für einen Monat noch nichts gebucht ist, die Miete laut Vertrag) minus Kreditrate, laufende Kosten und alle Ausgaben/Umbauten (ohne Kosten, die der Mieter erstattet). Ein Monat mit großem Umbau kann im Minus sein – entscheidend ist das Jahr. Eingetragene Kosten änderst du unten in der Karte „Cashflow“ durch Antippen.</p></section>`;
+  <p class="small">Mieten (gebuchte Eingänge – wo für einen Monat noch nichts gebucht ist, die Miete laut Vertrag) minus Kreditrate, laufende Kosten und alle Ausgaben/Umbauten (ohne Kosten, die der Mieter erstattet). Mieten zählen warm (Kaltmiete + Nebenkosten-Vorauszahlung), weil die Mieter die Nebenkosten mitbezahlen; dafür werden Stadtwerke, Wasser usw. abgezogen. Ein Beleg, der schon als laufende Kosten eingetragen ist, wird nicht noch einmal abgezogen. Ein Monat mit großem Umbau kann im Minus sein – entscheidend ist das Jahr.</p></section>`;
 }
 /* PDF → Bilder (alle Seiten, max n) – für „Vertrag scannen“, Belege usw.; Screenshots gehen direkt als Bild */
 async function pdfFirstPage(file){
@@ -2690,6 +2712,7 @@ const finObjs=()=>list("objekte").filter(o=>inMyObj(o.id)).sort((a,b)=>a.id.loca
 function finBack(sub){ const par=["jahr","nk","anlv","steuer","export"].includes(sub)?"steuerall":"hub"; return `<div class="spread"><button class="back" data-act="finSub" data-v="${par}">‹ ${par==="hub"?"Geld":"Steuer"}</button><span class="small">${esc(FIN_SUB[sub]||"")}</span></div>`; }
 function finAtt(y){
   const att=[];
+  finObjs().forEach(o=>{ const d=fixDoppelt(o.id); if(d.length) att.push({c:"warn",t:"Laufende Kosten doppelt eingetragen",s:`${o.name} · ${d.map(p=>p[0].kategorie+(p[0].anbieter?" ("+p[0].anbieter+")":"")).join(", ")}`,a:`<button class="btn sm" data-act="fixOpen" data-id="${esc(d[0][1].id)}">Doppelten ansehen</button>`}); });
   if(!hat("afa")) return att;
   finObjs().forEach(o=>{ const g=grenze15(o.id); if(g&&g.aktiv&&g.r>=0.8) att.push({c:g.r>1?"bad":"warn",t:g.r>1?"15-%-Grenze überschritten":"15-%-Grenze fast erreicht",s:`${o.name} · ${eur(g.netto)} von ${eur(g.lim)} netto bis ${fmtDate(g.ende)}`,a:`<button class="btn sm" data-act="finHaus" data-o="${esc(o.id)}">Ansehen</button>`}); });
   const ok=finObjs().filter(o=>!o.kauf?.kaufpreis); if(ok.length) att.push({c:"neutral",t:`Kaufdaten fehlen bei ${ok.length} Haus${ok.length>1?"/Häusern":""}`,s:ok.map(o=>o.name).join(", ")+" – Kaufvertrag fotografieren, dann rechnet die App die Abschreibung.",a:hat("steuer")?`<button class="btn sm" data-act="scanKauf">Kaufvertrag scannen</button>`:`<button class="btn sm" data-act="kaufOpen" data-o="${esc(ok[0].id)}">Kaufdaten eintragen</button>`});

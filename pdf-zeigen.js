@@ -22,17 +22,28 @@
     var f=new File([blob],name,{type:"application/pdf"}), titel=opt.titel||name.replace(/\.pdf$/i,"").replace(/_/g," ");
     var data={files:[f],title:titel,text:opt.text||titel}, kannTeilen=!!(navigator.canShare&&navigator.canShare({files:[f]}));
     openSheet('<div class="spread"><h2 style="margin:0">'+ex(titel)+'</h2></div>'
-      +'<div class="small" style="margin:4px 0 10px">'+ex(name)+'</div>'
+      +'<div class="small" style="margin:4px 0 10px">'+ex(name)+' · v3</div>'
       +'<div style="display:grid;gap:8px;margin-bottom:12px">'
       +'<button class="btn pri" id="pzSend" style="width:100%">Senden – WhatsApp, E-Mail …</button>'
       +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" id="pzSave">Speichern</button><button class="btn" id="pzOpen">Groß öffnen</button></div></div>'
-      +'<div id="pzBox" style="max-height:60vh;overflow:auto"><div class="small">Vorschau wird geladen …</div></div>');
+      +'<div id="pzDl" style="margin-bottom:10px"></div><div id="pzBox" style="max-height:60vh;overflow:auto"><div class="small">Vorschau wird geladen …</div></div>');
     var url=URL.createObjectURL(f);
     document.getElementById("pzSend").onclick=async function(){
       if(kannTeilen){ try{ await navigator.share(data); if(opt.gesendet) opt.gesendet(); return; }catch(e){ if(e&&e.name==="AbortError") return; } }
       await speichern(f); var m=opt.mail||""; window.open("mailto:"+encodeURIComponent(m)+"?subject="+encodeURIComponent(titel)+"&body="+encodeURIComponent((opt.text||"")+"\n\n(Anhang: "+name+")"),"_blank");
       meldung("PDF gespeichert – bitte an die E-Mail bzw. WhatsApp anhängen"); };
-    document.getElementById("pzSave").onclick=function(){ speichern(f).then(function(){ meldung("PDF gespeichert"); }); };
+    document.getElementById("pzSave").onclick=async function(){
+      /* Eigener Server: erst Adresse holen, dann ECHTER Link zum Antippen (Samsung/Android laden so am zuverlässigsten) + Anzeige, ob das Handy die Datei abgeholt hat */
+      if(window.joumDlUrl){ var b=this; b.disabled=true; b.textContent="Wird vorbereitet …";
+        try{ var u=await window.joumDlUrl(f,name), tok=u.split("/")[2], box=document.getElementById("pzDl");
+          box.innerHTML='<a class="btn pri" style="width:100%;display:block;text-align:center" href="'+ex(u)+'" download="'+ex(name)+'">PDF jetzt herunterladen</a>'
+            +'<a class="btn" style="width:100%;display:block;text-align:center;margin-top:8px" href="'+ex(u)+'?inline=1" target="_blank" rel="noopener">Im Browser öffnen</a><div class="small" id="pzDiag" style="margin-top:6px">Tippe auf „PDF jetzt herunterladen“.</div>';
+          b.textContent="Speichern"; b.disabled=false;
+          var n=0, iv=setInterval(async function(){ if(++n>40||!document.getElementById("pzDiag")){ clearInterval(iv); return; }
+            try{ var r=await fetch("/api/download/"+tok,{credentials:"same-origin",headers:{"x-wn":"1"}}), j=await r.json(), h=j.hits||[];
+              if(h.length) document.getElementById("pzDiag").textContent="Server: "+h.map(function(x){ return x.m+" "+x.st+(x.r?" ("+x.r+")":""); }).join(" · ")+" · "+(h[h.length-1].ua||""); }catch(e){} },1500);
+          return; }catch(e){ b.textContent="Speichern"; b.disabled=false; } }
+      speichern(f).then(function(){ meldung("PDF gespeichert"); }); };
     document.getElementById("pzOpen").onclick=async function(){ if(window.joumDlUrl){ try{ var w=await window.joumDlUrl(f,name,true); window.open(w,"_blank")||(location.href=w); return; }catch(e){} } window.open(url,"_blank"); };
     vorschau(f,document.getElementById("pzBox")); };
 })();

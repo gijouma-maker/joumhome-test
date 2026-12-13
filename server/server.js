@@ -862,6 +862,7 @@ async function api(req, res, url) {
   /* Dateien (Fotos, Belege, Verträge) */
   /* Download über eine echte Adresse statt blob: – in der installierten App am Android-Handy schlägt der Blob-Download oft fehl
      („Download fehlgeschlagen“, 13.12.). Datei liegt 15 Min. im Speicher, Adresse mit Zufallsschlüssel. */
+  if (p[0] === "download" && req.method === "GET" && p[1]) { const f = TMPDL.get(p[1]); return json(res, 200, { da: !!f, hits: (f && f.hits) || [] }); }
   if (p[0] === "download" && req.method === "POST") {
     const b = await body(req, 60e6), name = String(url.searchParams.get("name") || "datei").replace(/[\\/:*?"<>|\r\n]+/g, "_").slice(0, 120) || "datei";
     const typ = String(req.headers["content-type"] || "application/octet-stream").slice(0, 100), tok = crypto.randomBytes(18).toString("hex");
@@ -1040,10 +1041,17 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   try {
     const url = new URL(req.url, "http://x");
-    if (url.pathname.startsWith("/dl/") && (req.method === "GET" || req.method === "HEAD")) { /* HEAD: der Download-Manager von Android/Samsung fragt oft erst so nach */ const tok = url.pathname.split("/")[2] || "", f = TMPDL.get(tok);
+    if (url.pathname.startsWith("/dl/") && (req.method === "GET" || req.method === "HEAD")) { /* HEAD + Range: der Download-Manager von Android/Samsung fragt erst nach und lädt oft in Stücken (Download-Booster) */
+      const tok = url.pathname.split("/")[2] || "", f = TMPDL.get(tok), rg = String(req.headers.range || "");
+      const merk = st => { if (f) { f.hits = f.hits || []; if (f.hits.length < 20) f.hits.push({ m: req.method, st, r: rg.slice(0, 30), ua: String(req.headers["user-agent"] || "").replace(/^Mozilla\/5\.0 /, "").slice(0, 60), t: Date.now() }); } };
       if (!f || Date.now() - f.t > 15 * 60e3) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("Download abgelaufen – bitte in der App nochmal tippen."); }
-      res.writeHead(200, { "Content-Type": f.typ, "Content-Length": f.b.length, "Cache-Control": "no-store", "Content-Disposition": (url.searchParams.get("inline") ? "inline" : "attachment") + '; filename="' + f.name.replace(/[^\x20-\x7e]/g, c => ({ "ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss" }[c] || "_")).replace(/"/g, "") + "\"; filename*=UTF-8''" + encodeURIComponent(f.name), "Accept-Ranges": "none" });
-      return res.end(req.method === "HEAD" ? undefined : f.b); }
+      const n = f.b.length, name = f.name, ascii = name.replace(/[^\x20-\x7e]/g, c => ({ "ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss" }[c] || "_")).replace(/"/g, "");
+      const h = { "Content-Type": f.typ, "Cache-Control": "no-store", "Accept-Ranges": "bytes", "Content-Disposition": (url.searchParams.get("inline") ? "inline" : "attachment") + '; filename="' + ascii + "\"; filename*=UTF-8''" + encodeURIComponent(name) };
+      const m = rg.match(/^bytes=(\d*)-(\d*)$/);
+      if (m && (m[1] || m[2])) { let von = m[1] ? +m[1] : Math.max(0, n - +m[2]), bis = m[1] && m[2] ? Math.min(+m[2], n - 1) : n - 1;
+        if (von >= n || von > bis) { merk(416); res.writeHead(416, { "Content-Range": "bytes */" + n }); return res.end(); }
+        merk(206); res.writeHead(206, { ...h, "Content-Range": `bytes ${von}-${bis}/${n}`, "Content-Length": bis - von + 1 }); return res.end(req.method === "HEAD" ? undefined : f.b.subarray(von, bis + 1)); }
+      merk(200); res.writeHead(200, { ...h, "Content-Length": n }); return res.end(req.method === "HEAD" ? undefined : f.b); }
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     if (/\/(wn-server|server-modus)\.js$/.test(url.pathname)) return datei(res, path.join(HIER, "client.js"), { "Cache-Control": "no-cache" });
     if (url.pathname === "/sw.js") return datei(res, path.join(HIER, "sw.js"), { "Cache-Control": "no-cache" });

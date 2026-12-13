@@ -333,6 +333,7 @@ function dsZaehler(mikroEuro) { try { db.exec("CREATE TABLE IF NOT EXISTS zaehle
   if (mikroEuro) { add("deepseek-eur-" + m, Math.round(mikroEuro)); add("deepseek-n-" + m, 1); } const g = k => db.prepare("SELECT n FROM zaehler WHERE k=?").get(k)?.n || 0;
   return { euro: Math.round(g("deepseek-eur-" + m) / 1e3) / 1e3, bons: g("deepseek-n-" + m), grenze: CFG.dsLimit }; } catch (e) { return { euro: 0, bons: 0, grenze: CFG.dsLimit }; } }
 /* Personendaten aus Bon-Text und Auftrag entfernen, bevor etwas den Lenovo verlässt */
+const DSLOG = []; // zuletzt an DeepSeek gesendeter Bon-Text (nur zur Kontrolle für den Chef, nur im Arbeitsspeicher)
 function personenSchwaerzen(t) {
   let x = zahlungSchwaerzen(t)
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[E-Mail]")
@@ -348,7 +349,10 @@ function personenSchwaerzen(t) {
 async function deepseekEU({ prompt, json: alsJson }) {
   const st = dsZaehler(0); if (!CFG.dsKey || st.euro >= CFG.dsLimit) return null;
   const t0 = Date.now(); if (KISTAT.jetzt) Object.assign(KISTAT.jetzt, { schritt: "deepseek", phase: "lesen", schrittSeit: t0 });
-  const inhalt = personenSchwaerzen(String(prompt || "").replace(/(Tickets:)[^\n]*/g, "$1 (nicht übermittelt)")) + (alsJson ? "\n\nAntworte ausschließlich mit gültigem JSON, ohne Erklärung und ohne Codeblock." : "");
+  const roh = String(prompt || "").replace(/(Tickets:)[^\n]*/g, "$1 (nicht übermittelt)"), geschw = personenSchwaerzen(roh);
+  { const bon = (geschw.split("per OCR gelesen")[1] || geschw).replace(/^[^\n]*\n---\n?/, "").slice(0, 1500), n = (geschw.match(/\[(?:Name|Telefon|E-Mail|geschwärzt|IBAN geschwärzt|Karte geschwärzt|Nummer geschwärzt)\]/g) || []).length;
+    DSLOG.push({ zeit: jetzt(), stellen: n, text: bon }); if (DSLOG.length > 5) DSLOG.shift(); }
+  const inhalt = geschw + (alsJson ? "\n\nAntworte ausschließlich mit gültigem JSON, ohne Erklärung und ohne Codeblock." : "");
   const fehler = f => { console.error("DeepSeek EU:", f); KIFEHLER.push({ art: "deepseek", fehler: String(f).slice(0, 200), zeit: jetzt() }); if (KIFEHLER.length > 30) KIFEHLER.shift(); };
   /* Versuche nacheinander (13.12.: TextCortex meldete „Model generation failed“): 1) mit JSON-Modus, 2) ohne JSON-Modus/Denk-Schalter, 3) zusätzlich kurze System-Anweisung + Antwortgrenze */
   const versuche = [
@@ -604,7 +608,7 @@ async function api(req, res, url) {
   if (req.method !== "GET" && req.headers["x-wn"] !== "1") return json(res, 403, { fehler: "Ungültige Anfrage." }); // Schutz gegen fremde Seiten (CSRF)
 
   if (p[0] === "logout") { Q.sDel.run(u.token); res.setHeader("Set-Cookie", "wn_sitzung=; Path=/; Max-Age=0"); return json(res, 200, { ok: true }); }
-  if (p[0] === "ich") return json(res, 200, { updateHinweis: istChef(u) ? UPDATE_HINWEIS : "", claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, deepseek: istChef(u) && CFG.dsKey ? { ...dsZaehler(0), joumOcr: RAPID.ok, fehler: (KIFEHLER.filter(f => f.art === "deepseek").at(-1) || null), letzte: (KIMESS.filter(m => m.art !== "text").slice(-4).map(m => m.art + " " + m.gesamt + "s")) } : null, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), pwNeu: !!Q.nGet.get(u.id)?.pwneu, stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
+  if (p[0] === "ich") return json(res, 200, { updateHinweis: istChef(u) ? UPDATE_HINWEIS : "", claude: darfClaude(u), claudeSchluessel: !!CFG.kiKey, deepseek: istChef(u) && CFG.dsKey ? { ...dsZaehler(0), joumOcr: RAPID.ok, fehler: (KIFEHLER.filter(f => f.art === "deepseek").at(-1) || null), letzte: (KIMESS.filter(m => m.art !== "text").slice(-4).map(m => m.art + " " + m.gesamt + "s")), gesendet: DSLOG.at(-1) || null } : null, stand: STAND, ohneKi: !!APP.ohneKi, master: !!u.master, chef: istChef(u), mandanten: !!APP.mandanten, mandant: u.m, mandantName: mandantName(u.m), pwNeu: !!Q.nGet.get(u.id)?.pwneu, stamm: u.master ? (Q.nGet.get(u.id)?.stamm ?? (u.eigen !== undefined ? u.eigen : null)) : null, gewaehlt: !!u.gewaehlt, id: u.id, name: u.name, rolle: u.rolle, rolleName: APP.rollen[u.rolle] || u.rolle, login: u.login, ki: kiAn(), kiArt: CFG.kiArt, app: APP.name, start: APP.start, rollen: APP.rollen, zugangsRollen: APP.zugangsRollen || ROLLEN, importKarte: !!APP.importKarte });
   /* ---------- Home Assistant (echte Geräte für JoumLive) – Token bleibt auf dem Server (.env: HA_URL, HA_TOKEN) ---------- */
   if (p[0] === "ha") {
     if (!(u.master || u.rolle === "master" || ["owner", "admin"].includes(normRolle(u.rolle)))) return json(res, 403, { fehler: "Nur Master und Familie." });

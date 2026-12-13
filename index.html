@@ -350,6 +350,7 @@ input[type=range]{accent-color:var(--hi);width:100%}
 .sc-mini{width:50px;height:50px;border-radius:50%;border:2px solid var(--line);background:transparent;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;font:inherit;line-height:1}
 .sc-mini b{font-size:16px}.sc-mini small{font-size:10px;color:var(--muted)}
 .lnk-haus{background:none;border:0;padding:0;color:var(--hi);font:inherit;cursor:pointer;text-align:left}
+.gk3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0 6px}.gk{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:14px;border-radius:18px;border:1px solid var(--line,rgba(128,128,128,.25));background:var(--card,#141414);color:inherit;text-align:start;min-height:120px;cursor:pointer}.gk.wide{grid-column:1/3;min-height:0}.gk .tile{margin-bottom:4px}.gk .gkt{font-size:13px;color:var(--muted)}.gk b{font-size:clamp(16px,5vw,21px);white-space:nowrap}.gk b.neg{color:#e05a4f}.gk small{font-size:12px;color:var(--muted);line-height:1.3}
 .cf-zahl{min-width:64px;height:50px;padding:0 8px;border-radius:25px;border:2px solid var(--hi);color:var(--hi);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;flex:none}.cf-zahl b{font-size:15px;white-space:nowrap}.cf-zahl small{font-size:9.5px;color:var(--muted)}.cf-zahl.neg{border-color:#e05a4f;color:#e05a4f}
 .sc-mini.low{background:var(--hi);color:var(--hi-ink);border-color:var(--hi)}.sc-mini.low small{color:var(--hi-muted)}
 .ofun{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -591,7 +592,7 @@ var iv=setInterval(function(){n++;if((typeof st!=="undefined"&&st.loaded)||n>45)
   <button data-act="tab" data-tab="haeuser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3"/></svg>Häuser</button>
   <button class="navplus hide" data-act="plus" aria-label="Neu anlegen" title="Neu anlegen"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></i></button>
   <button data-act="tab" data-tab="hw"><svg class="dual" viewBox="0 0 46 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 12.5l-7.8 7.8a2 2 0 0 1-2.8-2.8l7.8-7.8"/><path d="M16.3 15.2l4-4-7.9-7.9-4 4z"/><g transform="translate(23 0)"><path d="M11 3v18M5 21h12M6 7h10"/><path d="M6 7l-3 7a3 3 0 0 0 6 0zM16 7l-3 7a3 3 0 0 0 6 0z"/></g></svg>Aufträge</button>
-  <button data-act="tab" data-tab="geld"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M4 15l4-6 4 2 4-5 4 4"/></svg>Finanzen</button>
+  <button data-act="tab" data-tab="geld"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M4 15l4-6 4 2 4-5 4 4"/></svg>Geld</button>
   <button data-act="tab" data-tab="tickets" style="position:relative"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M15 5v2M15 11v2M15 17v2"/></svg>Tickets<span class="badge hide" id="tBadge"></span></button>
   <button data-act="tab" data-tab="gemein"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c3 0 6 1.8 6 5"/></svg>Gemeinschaft</button>
   <button data-act="tab" data-tab="mehr" class="hide" style="position:relative" data-hint="Mehr: Belege, Tickets, Gemeinschaft und App-Einstellungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>Mehr<span class="badge hide" id="mBadge"></span></button>
@@ -2590,7 +2591,7 @@ Alle Beträge in Euro als Zahl, fehlende Werte null. Bei Lohnsteuerbescheinigung
 }
 
 /* ---------- Finanzen: ein Bereich für Geld, Steuer, Kauf, Finanzierung, Steuerberater (20.11.2026) ---------- */
-const FIN_SUB={ausgaben:"Ausgaben & Belege",miete:"Mieteingänge",haus:"Finanzierung, Kauf & Steuer je Haus",steuer:"Einkommen & Steuer",jahr:"Jahresabschluss",nk:"Nebenkostenabrechnung",mietanp:"Miete anpassen",anlv:"Anlage V & Grundsteuer",rendite:"Rendite je Wohnung"};
+const FIN_SUB={cashflow:"Cashflow",steuerall:"Steuer",ausgaben:"Ausgaben & Belege",miete:"Mieteingänge",haus:"Finanzierung, Kauf & Steuer je Haus",steuer:"Einkommen & Steuer",jahr:"Jahresabschluss",nk:"Nebenkostenabrechnung",mietanp:"Miete anpassen",anlv:"Anlage V & Grundsteuer",rendite:"Rendite je Wohnung"};
 const FSVG={
  euro:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M4 15l4-6 4 2 4-5 4 4"/></svg>`,
  lohn:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/></svg>`,
@@ -2602,7 +2603,7 @@ const FSVG={
  miete:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v14M7 12l5 5 5-5"/><path d="M4 21h16"/></svg>`
 };
 const finObjs=()=>list("objekte").filter(o=>inMyObj(o.id)).sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}));
-function finBack(sub){ return `<div class="spread"><button class="back" data-act="finSub" data-v="hub">‹ Finanzen</button><span class="small">${esc(FIN_SUB[sub]||"")}</span></div>`; }
+function finBack(sub){ const par=["jahr","nk","anlv","steuer","export"].includes(sub)?"steuerall":"hub"; return `<div class="spread"><button class="back" data-act="finSub" data-v="${par}">‹ ${par==="hub"?"Geld":"Steuer"}</button><span class="small">${esc(FIN_SUB[sub]||"")}</span></div>`; }
 function finAtt(y){
   const att=[];
   if(!hat("afa")) return att;
@@ -2618,31 +2619,35 @@ function vFinHub(){
   const B=st.role==="master"?ekBasis(y):null; const att=finAtt(y);
   const istM=list("zahlungen").filter(z=>String(z.monat).startsWith(y)).reduce((s,z)=>s+(Number(z.bezahlt)||0),0);
   const P=PROFI(); const row=(sub,ic,t,s,pf)=>pf&&!P?"":`<button class="vrow" data-act="finSub" data-v="${sub}"><span class="tile">${ic}</span><span class="vt"><b>${esc(t)}</b><small class="vk">${s}</small></span><span class="chev">›</span></button>`;
-  return `<div class="spread"><span class="small">Übersicht für das Jahr</span><select data-change="year" aria-label="Jahr">${yearOpts()}</select></div>
-  <section class="card stx">${!hat("steuer")?`<div class="stx-big"><span class="small">Ergebnis Vermietung ${esc(y)}</span><div>${esc(eur(os.reduce((s,o)=>s+steuerCalc(o.id,y,true).erg,0)))}</div><span class="small">${PKLOCK} Steuerersparnis in Euro: Premium oder Steuer-Plus</span></div>`:`<div class="stx-big"><span class="small">${B?`Deine Vermietung ${B.effekt>=0?"spart dir":"kostet dich"} ${esc(y)} ca.`:`Deine Häuser sparen dir ${esc(y)} ca.`}</span><div>${esc(eur(B?Math.abs(B.effekt):ges))}</div><span class="small">Steuern${B?(B.einbeh?` · voraussichtlich ${B.erstattung>=0?"Erstattung":"Nachzahlung"} ${esc(eur(Math.abs(B.erstattung)))}`:""):" (geschätzt – Gehalt hochladen für genaue Zahl)"}</span></div>`}
-  <div class="kpis"><div class="kpi"><div class="v">${eur(ein)}</div><div class="l">Mieteinnahmen ${esc(y)}</div></div><div class="kpi"><div class="v">${eur(aus)}</div><div class="l">Ausgaben ${esc(y)}</div></div><div class="kpi ${cf<0?"bad":""}"><div class="v">${cf>=0?"+":"−"}${eur(Math.abs(cf))}</div><div class="l">Cashflow / Monat</div></div><div class="kpi"><div class="v">${os.filter(o=>o.kauf?.kaufpreis).length}/${os.length}</div><div class="l">Kaufdaten erfasst</div></div></div></section>
-  ${os.length?cfIstCard(os.map(o=>o.id),os.length>1?`Alle ${os.length} Häuser: was wirklich übrig bleibt`:"Was das Haus wirklich bringt"):""}
-  ${att.length?`<section class="list"><div class="sec-title"><h2>Zu erledigen</h2><span>${att.length}</span></div>${att.map(x=>`<div class="item s-${x.c}"><div class="head"><div><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div></div><div class="row">${x.a}</div></div>`).join("")}</section>`:""}
-  <section class="list"><div class="sec-title"><h2>Laufend</h2></div><div class="card mehrg">
-   ${row("ausgaben",IC.beleg,"Ausgaben & Belege",`${esc(eur(aus))} in ${esc(y)} · nach Kategorie, umlagefähig`)}
+  const gsp=hat("steuer")?(B?B.effekt:ges):null;
+  return `<div class="spread"><span class="small">Jahr</span><select data-change="year" aria-label="Jahr">${yearOpts()}</select></div>
+  <div class="gk3">
+   <button class="gk" data-act="finSub" data-v="cashflow"><span class="tile">${FSVG.haus}</span><span class="gkt">Cashflow</span><b class="${cf<0?"neg":""}">${cf>=0?"+":"−"}${esc(Math.round(Math.abs(cf)).toLocaleString("de-DE"))} €/Mon.</b><small>Was wirklich übrig bleibt</small></button>
+   <button class="gk" data-act="finSub" data-v="ausgaben"><span class="tile">${IC.beleg}</span><span class="gkt">Belege</span><b>${esc(eur(aus))}</b><small>Fotografieren · Liste</small></button>
+   <button class="gk wide" data-act="finSub" data-v="steuerall"><span class="tile">${FSVG.jahr}</span><span class="gkt">Steuer ${esc(y)}</span><b>${gsp!=null?`spart ca. ${esc(eur(Math.abs(gsp)))}`:esc(eur(os.reduce((s,o)=>s+steuerCalc(o.id,y,true).erg,0)))}</b><small>Steuer-Check · PDF für Steuerberater · Jahresabschluss · Nebenkosten</small></button>
+  </div>
+  ${att.length?`<section class="list"><div class="sec-title"><h2>Zu erledigen</h2><span>${att.length}</span></div>${att.map(x=>`<div class="item s-${x.c}"><div class="head"><div><b>${esc(x.t)}</b><div class="meta">${esc(x.s)}</div></div></div><div class="row">${x.a||""}</div></div>`).join("")}</section>`:""}
+  <section class="list"><div class="sec-title"><h2>Weitere</h2></div><div class="card mehrg">
    ${row("miete",FSVG.miete,"Mieteingänge",`${esc(eur(istM))} eingegangen · Rückstände, Bankabgleich`)}
+   ${row("haus",FSVG.haus,"Finanzierung & Kauf je Haus",`Kredite, Kaufvertrag, Abschreibung, 15-%-Grenze`)}
    ${row("sepa",FSVG.miete,"Miete per Lastschrift (SEPA)",`Mandate · Monatsdatei für die Bank`,1)}
-  </div></section>
-  <section class="list"><div class="sec-title"><h2>${P?"Häuser & Vermögen":"Häuser"}</h2></div><div class="card mehrg">
-   ${row("haus",FSVG.haus,"Finanzierung, Kauf & Steuer je Haus",`Cashflow, Kredite, Kaufvertrag, Abschreibung, 15-%-Grenze`)}
-   ${row("rendite",FSVG.haus,"Rendite je Wohnung",`Welche Wohnung lohnt sich · Leerstand · Cashflow`,1)}
-   ${row("wert",FSVG.haus,"Wert & Vermögen",`Wert, Restschuld und Eigenkapital je Haus`,1)}
-  </div></section>
-  <section class="list"><div class="sec-title"><h2>Einmal im Jahr</h2></div><div class="card mehrg">
-   ${row("nk",FSVG.haus,"Nebenkostenabrechnung",`Je Haus und Jahr · Verteilerschlüssel · PDF je Mieter`)}
    ${row("mietanp",FSVG.miete,"Miete anpassen",`Mietspiegel, Kappungsgrenze, Indexmiete · Brief`,1)}
-   ${row("jahr",FSVG.jahr,"Jahresabschluss",`Ergebnis je Haus, Anlage V, Steuer-Effekt`)}
-   <button class="vrow" onclick="steuerCheckOpen()"><span class="tile">${FSVG.jahr}</span><span class="vt"><b>Steuer-Check: absetzbar?</b><small class="vk">Sicher absetzbar · Steuerberater soll prüfen (PDF)</small></span><span class="chev">›</span></button>
-   ${row("anlv",FSVG.stb,"Anlage V & Grundsteuer",`Werte für ELSTER je Haus · Grundsteuerbescheid`,1)}
-   ${st.role==="master"?row("steuer",FSVG.lohn,"Einkommen & Steuer",B?`Grenzsteuersatz ${esc(pctF(B.grenz))} · Steuer mit Vermietung ${esc(eur(B.mit.sum))}`:"Gehalt hochladen → echte Steuer und Erstattung"):""}
-  </div></section>
-  <section class="list"><div class="sec-title"><h2>Steuerberater</h2></div><div class="card mehrg">
-   <button class="vrow" data-act="stb"><span class="tile">${FSVG.stb}</span><span class="vt"><b>Unterlagen senden</b><small class="vk">PDF mit Übersicht, Mieten, Ausgaben, AfA und Belegen + Excel per E-Mail</small></span><span class="chev">›</span></button>
+   ${row("rendite",FSVG.haus,"Rendite je Wohnung",`Welche Wohnung lohnt sich · Leerstand`,1)}
+   ${row("wert",FSVG.haus,"Wert & Vermögen",`Wert, Restschuld und Eigenkapital je Haus`,1)}
+  </div></section>`;
+}
+function vFinSteuer(){
+  const y=st.year, os=finObjs(); let ges=0; os.forEach(o=>{ ges+=steuerCalc(o.id,y).gespart; }); const B=st.role==="master"?ekBasis(y):null;
+  const P=PROFI(); const row=(sub,ic,t,s,pf)=>pf&&!P?"":`<button class="vrow" data-act="finSub" data-v="${sub}"><span class="tile">${ic}</span><span class="vt"><b>${esc(t)}</b><small class="vk">${s}</small></span><span class="chev">›</span></button>`;
+  return `${finBack("steuerall")}<div class="spread"><span class="small">Jahr</span><select data-change="year" aria-label="Jahr">${yearOpts()}</select></div>
+  <section class="card stx">${!hat("steuer")?`<div class="stx-big"><span class="small">Ergebnis Vermietung ${esc(y)}</span><div>${esc(eur(os.reduce((s,o)=>s+steuerCalc(o.id,y,true).erg,0)))}</div><span class="small">${PKLOCK} Steuerersparnis in Euro: Premium oder Steuer-Plus</span></div>`:`<div class="stx-big"><span class="small">${B?`Deine Vermietung ${B.effekt>=0?"spart dir":"kostet dich"} ${esc(y)} ca.`:`Deine Häuser sparen dir ${esc(y)} ca.`}</span><div>${esc(eur(B?Math.abs(B.effekt):ges))}</div><span class="small">Steuern${B?(B.einbeh?` · voraussichtlich ${B.erstattung>=0?"Erstattung":"Nachzahlung"} ${esc(eur(Math.abs(B.erstattung)))}`:""):" (geschätzt – Gehalt hochladen für genaue Zahl)"}</span></div>`}
+  </section>
+  <section class="list"><div class="card mehrg">
+   <button class="vrow" data-act="finSub" data-v="jahr"><span class="tile">${FSVG.jahr}</span><span class="vt"><b>Steuer ${esc(y)}: Ergebnis &amp; absetzbar</b><small class="vk">Jahresabschluss je Haus · Steuer-Check · PDF für Steuerberater</small></span><span class="chev">›</span></button>
+   ${row("nk",FSVG.haus,"Nebenkostenabrechnung",`Je Haus und Jahr · PDF je Mieter`)}
+   ${st.role==="master"?row("steuer",FSVG.lohn,"Einkommen & Steuer",B?`Grenzsteuersatz ${esc(pctF(B.grenz))}`:"Gehalt hochladen → echte Steuer und Erstattung"):""}
+   ${row("anlv",FSVG.stb,"Anlage V & Grundsteuer",`Werte für ELSTER je Haus`,1)}
+   <button class="vrow" data-act="stb"><span class="tile">${FSVG.stb}</span><span class="vt"><b>Alle Unterlagen an Steuerberater</b><small class="vk">PDF mit Mieten, Ausgaben, AfA und Belegen + Excel per E-Mail</small></span><span class="chev">›</span></button>
    ${row("export",FSVG.stb,"Export als CSV",`Buchungsliste und Einnahmen-Überschuss`,1)}
   </div></section>
   <p class="small">Alle Steuerzahlen sind Schätzungen, keine Steuerberatung.</p>`;
@@ -4083,13 +4088,15 @@ const GELD_SEG=[["ausgaben","Ausgaben"],["miete","Mieteingänge"],["jahr","Jahre
 function vGeld(){
   if(!FIN_SUB[st.sub.geld]) return vFinHub();
   if(st.sub.geld==="haus") return vFinHaus();
+  if(st.sub.geld==="steuerall") return vFinSteuer();
+  if(st.sub.geld==="cashflow"){ const os=finObjs(); return `${finBack("cashflow")}${os.length?cfIstCard(os.map(o=>o.id),os.length>1?`Alle ${os.length} Häuser: was wirklich übrig bleibt`:"Was das Haus wirklich bringt"):emptyBox("Noch keine Häuser angelegt.")}`; }
   if(st.sub.geld==="nk") return vNK();
   if(st.sub.geld==="mietanp") return vMietanp();
   if(st.sub.geld==="anlv") return vAnlV();
   if(st.sub.geld==="rendite") return vRendite();
   if(typeof window["vFin_"+st.sub.geld]==="function") return window["vFin_"+st.sub.geld]();
   const filt=`<div class="filters"><select data-change="year" aria-label="Jahr">${yearOpts()}</select><select data-change="fObj" aria-label="Objekt"><option value="">Alle Objekte</option>${objOptions(st.fObj)}</select><button class="btn sm" data-act="stb">An Steuerberater</button></div>`;
-  if(st.sub.geld==="jahr") return `${finBack(st.sub.geld)}${filt}${vJahr()}`;
+  if(st.sub.geld==="jahr") return `${finBack(st.sub.geld)}<button class="btn pri big" style="width:100%;margin:6px 0 10px" onclick="steuerCheckOpen()">Steuer-Check: was ist absetzbar? · PDF für Steuerberater</button>${filt}${vJahr()}`;
   if(st.sub.geld==="steuer") return `${finBack(st.sub.geld)}<div class="filters"><select data-change="year" aria-label="Jahr">${yearOpts()}</select></div>${vSteuer()}`;
   if(st.sub.geld==="miete"){
     const zs=list("zahlungen").filter(z=>z.monat.startsWith(st.year) && (!st.fObj||wohn(z.wohnungId)?.objektId===st.fObj)).sort((a,b)=>b.monat.localeCompare(a.monat)||a.wohnungId.localeCompare(b.wohnungId));
@@ -4202,7 +4209,7 @@ function vTickets(){
   <div class="list">${sel.length?sel.map(t=>tItem(t.col,t.d)).join(""):emptyBox(f==="offen"?"Keine offenen Tickets.":"Keine Tickets.")}</div>`;
 }
 
-const TITLES={start:["JoumHome","Überblick und schnelle Aktionen"],haeuser:["Häuser & Mieter","Objekte, Wohnungen, Verträge, Zähler"],geld:["Finanzen","Geld, Steuer, Kaufverträge und Steuerberater"],tickets:["Tickets","Schäden und Verstöße gegen die Hausordnung"],gemein:["Gemeinschaft","Kehrwoche, Garten, Schwarzes Brett"],hw:["Aufträge","Handwerker und Anwalt"],mehr:["Mehr","Alle weiteren Bereiche"]};
+const TITLES={start:["JoumHome","Überblick und schnelle Aktionen"],haeuser:["Häuser & Mieter","Objekte, Wohnungen, Verträge, Zähler"],geld:["Geld","Geld, Steuer, Kaufverträge und Steuerberater"],tickets:["Tickets","Schäden und Verstöße gegen die Hausordnung"],gemein:["Gemeinschaft","Kehrwoche, Garten, Schwarzes Brett"],hw:["Aufträge","Handwerker und Anwalt"],mehr:["Mehr","Alle weiteren Bereiche"]};
 const MTITLES={start:["JoumHome","Meine Wohnung"],haeuser:["Nachrichten","Mit deinem Vermieter"],tickets:["Meldungen","Schäden und Hinweise"],gemein:["Gemeinschaft","Schwarzes Brett, Garten, Kehrwoche"]};
 function render(){
   const navEl=document.querySelector("nav.tabs");
@@ -5074,7 +5081,8 @@ function goObj(oid){ closeSheet(); st.tab="haeuser"; st.mieter=null; st.objekt=o
 const S_FN=[
  ["Beleg scannen","Kassenbon oder Rechnung fotografieren","beleg kassenbon quittung rechnung scannen kosten foto",()=>ACT.scanBeleg()],
  ["Pakete","Mein Paket ansehen, upgraden, Steuer-Plus","paket pakete abo upgrade preis tarif premium pro plus start",()=>openPakete()],
- ["Finanzen","Geld, Steuer, Kaufverträge, Kredite, Steuerberater an einem Ort","finanzen geld finanzierung kredit darlehen steuer steuerberater",()=>goView("geld","hub")],
+ ["Steuer-Check & PDF für Steuerberater","Was ist absetzbar? PDF zum Prüfen","steuer check absetzbar steuerberater pdf jahresabschluss",()=>steuerCheckOpen()],
+ ["Geld","Geld, Steuer, Kaufverträge, Kredite, Steuerberater an einem Ort","finanzen geld finanzierung kredit darlehen steuer steuerberater",()=>goView("geld","hub")],
  ["Kredit & laufende Kosten","Kreditvertrag, Stadtwerke, Versicherung hochladen","kredit darlehen rate bank finanzierung stadtwerke versicherung laufende kosten fixkosten",()=>ACT.finKosten()],
  ["WLAN je Mieter","Eigenes WLAN-Passwort pro Wohnung, Sperre bei Rückstand","wlan wifi passwort internet router sperren ppsk unifi qr",()=>{ const o=list("objekte")[0]; if(o){ closeSheet(); st.tab="haeuser"; st.objekt=o.id; st.osub="wlan"; render(); } }],
  ["Lastschrift (SEPA)","Miete per Lastschrift einziehen, Mandat, Bankdatei","sepa lastschrift einzug mandat gläubiger bank datei",()=>goView("geld","sepa")],

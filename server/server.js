@@ -80,7 +80,9 @@ let UPDATE_HINWEIS = ""; // wird dem Chef einmal in der App angezeigt
         if (st && !/No local changes/i.test(st) && (await git(REPO, ["pull", "--ff-only", "--quiet"])) !== null) {
           UPDATE_HINWEIS = "Beim Update wurden lokale Änderungen an Programmdateien gesichert („" + name + "“). Zurückholen: git stash pop";
           console.log(new Date().toISOString(), UPDATE_HINWEIS);
-        } else console.log(new Date().toISOString(), "Update konnte nicht geholt werden (git pull). Bitte aktualisieren.cmd ausführen und Meldung prüfen.");
+        } else if ((await git(REPO, ["reset", "--keep", "@{u}"])) !== null) { /* Verlauf passt nicht (z. B. nach Absturz) → sicher auf GitHub-Stand setzen; --keep bricht ab, statt Änderungen zu überschreiben (14.12.) */
+          UPDATE_HINWEIS = "Update war hängen geblieben und wurde repariert – neue Version ist da."; console.log(new Date().toISOString(), UPDATE_HINWEIS);
+        } else { UPDATE_HINWEIS = "Update konnte nicht geholt werden. Bitte am Lenovo PowerShell (Administrator) öffnen und den Update-Check ausführen (siehe Nachricht von Claude)."; console.log(new Date().toISOString(), "Update konnte nicht geholt werden (git pull). Bitte aktualisieren.cmd ausführen und Meldung prüfen."); }
       }
       // neu starten, sobald auf der Platte eine neuere Version liegt (auch wenn eine andere App im selben Ordner sie geholt hat)
       const jetzt = await git(REPO, ["rev-parse", "--short=7", "HEAD"]);

@@ -1,8 +1,10 @@
-# Joum: Prüfen, ob die neueste App-Version auf dem Lenovo ist – und sie wenn nötig holen.
+﻿# Joum: Prüfen, ob die neueste App-Version auf dem Lenovo ist – und sie wenn nötig holen.
 # Ausführen: PowerShell als Administrator →
 #   irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/update-pruefen.ps1 | iex
 # Löscht nichts. Eigene Änderungen an Programmdateien werden beiseitegelegt (git stash), Daten und .env bleiben unberührt.
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Host "STOPP: Bitte PowerShell mit Rechtsklick 'Als Administrator ausführen' öffnen und den Befehl nochmal einfügen." -ForegroundColor Red; return }
+# Git schreibt Fortschritt („From https://github.com …“) auf den Fehlerkanal – das darf das Skript nicht abbrechen (14.12.: brach in Fenstern ab, in denen vorher ein Skript „Stop“ gesetzt hatte)
+$ErrorActionPreference = "Continue"; $PSNativeCommandUseErrorActionPreference = $false
 $t = @("=== Joum Update-Check $(Get-Date -Format 'dd.MM.yyyy HH:mm') ===")
 # Nach Abstürzen (Bluescreen) bleiben in .git oft leere/kaputte Hilfsdateien liegen → Update scheitert („reference broken“, „cannot lock“). Die werden hier entfernt; sie sind nur Zwischenstände, keine Daten.
 function Heile($r) {

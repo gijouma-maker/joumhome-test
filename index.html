@@ -1229,6 +1229,9 @@ function openBank(){
 }
 /* Kontoauszug direkt aus „Hochladen“/„Teilen“ (14.12.) */
 window.openBankTx=function(tx){ if(!isAdmin()) return;
+  /* Abbuchung Darlehen/Kredit im Kontoauszug → als Kreditrate anbieten (14.12.) */
+  const kr=(tx||[]).filter(t=>t.betrag<0&&/darlehen|kredit|annuit|tilgung|baufinanz|zins/i.test((t.zweck||"")+" "+(t.name||"")));
+  if(kr.length&&!list("fixkosten").some(istKredit)){ const t=kr[0], kreditTx={anbieter:(t.name||"").slice(0,40),betrag:Math.abs(t.betrag),seit:t.datum,kategorie:"Kreditrate Bank",intervall:"monatlich"}; window.__kreditTx=kreditTx; setTimeout(()=>{ const o=$("#bankOut"); if(o) o.insertAdjacentHTML("beforebegin",`<div class="note warn" style="margin:8px 0"><b>Kreditrate im Kontoauszug gefunden:</b> ${esc(eur(kreditTx.betrag))} an ${esc(kreditTx.anbieter||"Bank")} am ${esc(fmtDate(t.datum))}. <button class="btn sm" data-act="kreditAusTx">Als Kreditrate übernehmen</button></div>`); },300); }
   if(!bankOk()&&st.role!=="master"){ toast("Bankabgleich ist noch nicht freigegeben"); return; }
   openSheet(`<div class="spread"><h2>Kontoauszug – Mieteingänge</h2><button class="btn sm ghost" data-act="close">Schließen</button></div>
   <div class="small">Gelesen aus deinem Kontoauszug (bleibt auf deinem Server). Haken = wird als Miete gebucht. Bitte kurz prüfen.</div><div id="bankOut"></div>`);
@@ -2815,6 +2818,18 @@ const FSVG={
 };
 const finObjs=()=>list("objekte").filter(o=>inMyObj(o.id)).sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}));
 function finBack(sub){ const par=["jahr","nk","anlv","steuer","export"].includes(sub)?"steuerall":"hub"; return `<div class="spread"><button class="back" data-act="finSub" data-v="${par}">‹ ${par==="hub"?"Geld":"Steuer"}</button><span class="small">${esc(FIN_SUB[sub]||"")}</span></div>`; }
+/* Diagnose für Claude (14.12.): Zahlen hinter Cashflow/Bank-PDF ohne Mieternamen – zum Kopieren in den Chat */
+async function diagGeld(){ const ym=curYm(), L=[`JoumHome Diagnose ${new Date().toLocaleString("de-DE")} · App-Stand ${window.JH_STAND||"?"}`];
+  for(const o of finObjs()){ L.push(`\n## Haus ${o.name}`);
+    list("wohnungen").filter(w=>w.objektId===o.id).forEach(w=>{ const ms=list("mieter").filter(m=>m.wohnungId===w.id); L.push(`W ${einhName(w)}: kalt ${w.kalt||"-"} nk ${w.nk||"-"} art ${w.art||"Wohnung"}${w.gehoertZu?" gehoertZu":""} | Mieter: ${ms.map(m=>`[beginn ${m.beginn||"-"} auszug ${m.auszug||"-"} aktiv ${m.aktiv!==false} kalt ${m.kalt||"-"} nk ${m.nk||"-"}]`).join(" ")||"-"} | sollOf ${sollOf(w.id)}`); });
+    for(let k=-3;k<=0;k++){ const m=ymAdd(ym,k), x=cfIstMonat(o.id,m); L.push(`${m}: ein ${x.ein} (gebucht ${x.gebucht}, erw ${x.erw}) bank ${x.bank} lfd ${x.lfd} | Zahlungen: ${list("zahlungen").filter(z=>z.monat===m&&wohn(z.wohnungId)?.objektId===o.id).map(z=>`${einhName(wohn(z.wohnungId))} soll ${z.soll} bez ${z.bezahlt??"-"}`).join("; ")||"-"}`); }
+    list("fixkosten").filter(f=>f.objektId===o.id).forEach(f=>L.push(`Kosten: ${f.kategorie} | ${f.anbieter||"-"} | ${f.betrag} ${f.intervall||""} | seit ${f.seit||"-"} bis ${f.bis||"-"} | darlehen ${f.darlehen||"-"} zins ${f.zinssatz??"-"} | kredit ${istKredit(f)}`)); }
+  const D=list("dokumente").filter(x=>/finanz|kredit|darlehen|bank|zins/i.test((x.kat||"")+" "+(x.titel||""))||String(x.erstellt||"")>=ymAdd(ym,-1));
+  L.push(`\n## Dokumente (${D.length})`);
+  for(const x of D.slice(0,6)){ let info=""; try{ if(/pdf/.test(x.mime||"pdf")){ const b=await (await fetch(assetUrl(x.asset))).blob(); const t=(await pdfZeilen(new File([b],"d.pdf",{type:"application/pdf"}))).join(" ").replace(/\s+/g," "); info=` | gelesen: ${JSON.stringify(kreditRegeln(t))} | Text: ${t.replace(/DE\d{2}[\d ]{12,30}/g,"DE…").slice(0,500)}`; } }catch(e){ info=" | nicht lesbar: "+e.message; } L.push(`Dok: ${x.kat} | ${x.titel||""} | Haus ${objName(x.objektId)||"-"} | ${String(x.erstellt||"").slice(0,10)}${info}`); }
+  const txt=L.join("\n");
+  openSheet(`<div class="spread"><h2>Diagnose für Claude</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="small">Ohne Mieternamen. „Kopieren“ tippen und im Claude-Chat einfügen.</div><textarea id="dgT" style="width:100%;height:300px;font-size:11px;margin-top:8px">${esc(txt)}</textarea><button class="btn pri" id="dgK" style="width:100%;margin-top:8px">Kopieren</button>`);
+  $("#dgK").onclick=async()=>{ try{ await navigator.clipboard.writeText(txt); toast("Kopiert – jetzt im Chat einfügen"); }catch(e){ $("#dgT").select(); document.execCommand("copy"); toast("Kopiert"); } }; }
 function finAtt(y){
   const att=[];
   /* Kredit da, aber im laufenden Monat 0 € in der Spalte „Bank“ (Beginn in der Zukunft, beendet, Rate 0) → sagen warum (14.12.) */
@@ -4585,10 +4600,12 @@ function plusSheet(items,titel){
   openSheet(`<div class="spread"><h2>${esc(titel)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="card mehrg">${items.map((x,i)=>`<button class="mehr-row" data-act="plusGo" data-i="${i}"><span><b>${esc(x[0])}</b>${x[1]?`<small>${esc(x[1])}</small>`:""}</span><span class="chev">›</span></button>`).join("")}</div>`);
   window.__plusItems=items;
 }
-const ACT={ alsKredit:async d=>{ try{ await st.db.collection("fixkosten").doc(d.id).update({kategorie:"Kreditrate Bank",geaendert:new Date().toISOString()}); toast("Als Kreditrate eingetragen – Spalte „Bank“ ist jetzt gefüllt"); render(); }catch(e){ toast("Speichern fehlgeschlagen"); } },
+const ACT={ kreditAusTx:()=>{ const v=window.__kreditTx; if(!v) return; const o=finObjs(); closeSheet(); setTimeout(()=>openFix(o.length===1?o[0].id:(st.fObj||o[0]?.id),null,v),250); },
+  diagGeld:()=>diagGeld(), alsKredit:async d=>{ try{ await st.db.collection("fixkosten").doc(d.id).update({kategorie:"Kreditrate Bank",geaendert:new Date().toISOString()}); toast("Als Kreditrate eingetragen – Spalte „Bank“ ist jetzt gefüllt"); render(); }catch(e){ toast("Speichern fehlgeschlagen"); } },
   kreditAusDok:async d=>{ const doc=st.data.dokumente?.[d.id]; if(!doc) return; toast("Kreditvertrag wird gelesen …");
     try{ const r=await fetch(assetUrl(doc.asset)); const b=await r.blob(); const f=new File([b],(doc.titel||"Kreditvertrag")+".pdf",{type:"application/pdf"});
-      const txt=(await pdfZeilen(f)).join("\n"), KR=kreditRegeln(txt);
+      const txt=(await pdfZeilen(f)).join("\n"); let KR=kreditRegeln(txt);
+      if(KR.betrag==null&&txt.length>100&&st.sample){ toast("Die KI liest den Kredit … (max. 3 Min.)"); const r=await Promise.race([new Promise(ok=>setTimeout(()=>ok({}),180000)),aiJson(`Kreditvertrag/Darlehensunterlage. Antworte NUR mit JSON: {"anbieter":Bank,"betrag":monatliche Rate in Euro (Zins+Tilgung) oder null,"darlehen":Darlehensbetrag oder null,"zinssatz":Sollzins in % oder null,"zinsbindung":"YYYY-MM-DD" oder null,"seit":"YYYY-MM-DD" erste Rate oder null}. Text:\n"""\n${txt.slice(0,12000)}\n"""`,null)]); const v=r.v||{}; KR={...KR,...Object.fromEntries(Object.entries(v).filter(([k,x])=>x!=null&&x!==""))}; }
       FIX_GELESEN={v:KR,txt:txt.slice(0,2500),seiten:1,fehler:KR.betrag==null?"Rate nicht gefunden – bitte eintippen.":"",quelle:"aus dem hochgeladenen Dokument, ohne KI"};
       openFix(doc.objektId,null,{...KR,kategorie:"Kreditrate Bank",intervall:KR.intervall||"monatlich"},f); }catch(e){ toast("Dokument konnte nicht gelesen werden – bitte Kreditrate eintippen"); openFix(doc.objektId,null,{kategorie:"Kreditrate Bank"}); } },
   quellen:d=>qOpen(d), quelleAuf:d=>qAuf(d), quelleWeg:d=>qWeg(d),

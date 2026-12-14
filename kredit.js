@@ -10,7 +10,7 @@ function plan(f){
   if(!D||!p||!rate||!f.seit) return null;
   const out=[]; let rest=D, [y,m]=String(f.seit).slice(0,7).split("-").map(Number); if(!y||!m) return null;
   for(let i=0;i<600&&rest>0.005;i++){
-    const ym=`${y}-${String(m).padStart(2,"0")}`; if(f.bis&&ym>String(f.bis).slice(0,7)) break;
+    const ym=`${y}-${String(m).padStart(2,"0")}`; if(f.bis&&!(f.seit&&f.bis<f.seit)&&ym>String(f.bis).slice(0,7)) break;
     const zins=rest*p/100/12, tilg=Math.min(rest,rate-zins);
     if(tilg<=0){ out.push({ym,zins:r2(zins),tilg:0,rest:r2(rest),fehler:"Rate deckt die Zinsen nicht"}); break; }
     rest-=tilg; out.push({ym,zins:r2(zins),tilg:r2(tilg),rest:r2(Math.max(0,rest))});

@@ -1,4 +1,4 @@
-﻿# Joum: Prüfen, ob die neueste App-Version auf dem Lenovo ist – und sie wenn nötig holen.
+# Joum: Prüfen, ob die neueste App-Version auf dem Lenovo ist – und sie wenn nötig holen.
 # Ausführen: PowerShell als Administrator →
 #   irm https://raw.githubusercontent.com/gijouma-maker/joumhome-test/main/server/update-pruefen.ps1 | iex
 # Löscht nichts. Eigene Änderungen an Programmdateien werden beiseitegelegt (git stash), Daten und .env bleiben unberührt.

@@ -64,6 +64,8 @@
     /* Kreditvertrag / Darlehen (14.12.): nicht nur ablegen – Rate, Darlehen, Zins sofort als „Kreditrate Bank“ eintragen (ohne KI, aus dem Text) */
     if(kat==="Finanzierung & Kredit"&&typeof kreditRegeln==="function"){ const KR=kreditRegeln(g.text);
       if(KR.betrag!=null||KR.darlehen!=null||KR.zinssatz!=null||/kreditvertrag|darlehensvertrag/i.test(String(g.text||""))){
+        if(KR.zinsenJahr&&KR.zinsJahr){ try{ const o=st.data.objekte[oid]; const zz={...(o?.kauf?.zinsen||{}),[KR.zinsJahr]:KR.zinsenJahr}; await st.db.collection("objekte").doc(oid).update({kauf:{...(o?.kauf||{}),zinsen:zz}}); toast(`Zinsen ${KR.zinsJahr}: ${eur(KR.zinsenJahr)} für den Steuerberater übernommen`); }catch(e){} }
+        if(KR.betrag==null&&KR.zinsenJahr) return 1; /* reine Zinsbescheinigung: kein Kredit-Formular */
         const pre={...KR,kategorie:"Kreditrate Bank",intervall:KR.intervall||"monatlich"};
         FIX_GELESEN={v:KR,txt:String(g.text||"").slice(0,2500),seiten:g.pages.length,fehler:"",quelle:"schnell, ohne KI – aus dem Text"};
         let zid=null; if(KR.betrag!=null){ try{ zid=await fixZuordnen(oid,pre,blob); }catch(e){} }

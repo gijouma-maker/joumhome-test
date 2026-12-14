@@ -2104,9 +2104,13 @@ async function invPdf(oid){
 }
 /* ---------- Steuerberater-Paket ---------- */
 function loadXlsx(){ if(window.XLSX) return Promise.resolve(window.XLSX); return new Promise(res=>{ const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; s.onload=()=>res(window.XLSX||null); s.onerror=()=>res(null); document.head.appendChild(s); setTimeout(()=>res(window.XLSX||null),8000); }); }
+/* Steuer (14.12.): eingetragene laufende Kosten eines Jahres (ohne Kredit) – nur Arten, für die es keine Belege im Jahr gibt */
+function laufendJahr(oid,y,belegKats){ const out=[]; list("fixkosten").filter(f=>f.objektId===oid&&!istKredit(f)).forEach(f=>{ const kn=(window.FIX2KAT&&window.FIX2KAT[f.kategorie])||f.kategorie; const b=window.fixJahr?window.fixJahr(f,y):0; if(!b||(belegKats&&belegKats.has(kn))) return; out.push({f,kat:kn,betrag:b,umlage:UMLAGE_KAT.includes(kn)}); }); return out; }
+const zahlungIstMiete=z=>!(Number(z.bezahlt)>0&&typeof mieterImMonat==="function"&&!mieterImMonat(z.wohnungId,z.monat));
 function stbData(y,oid){
   const inObj=w=>!oid||wohn(w)?.objektId===oid;
-  const ein=list("zahlungen").filter(z=>String(z.monat).startsWith(y)&&inObj(z.wohnungId)).sort((a,b)=>(a.monat+a.wohnungId).localeCompare(b.monat+b.wohnungId))
+  const nichtMiete=list("zahlungen").filter(z=>String(z.monat).startsWith(y)&&inObj(z.wohnungId)&&!zahlungIstMiete(z));
+  const ein=list("zahlungen").filter(z=>String(z.monat).startsWith(y)&&inObj(z.wohnungId)&&zahlungIstMiete(z)).sort((a,b)=>(a.monat+a.wohnungId).localeCompare(b.monat+b.wohnungId))
     .map(z=>({monat:z.monat,objekt:objName(wohn(z.wohnungId)?.objektId),wohnung:wohn(z.wohnungId)?.lage||z.wohnungId,mieter:mieterOf(z.wohnungId)?.name||"",soll:Number(z.soll)||sollOf(z.wohnungId),bezahlt:Number(z.bezahlt)||0,eingang:z.eingang||"",status:zStatus(z)}));
   const aus=list("ausgaben").filter(a=>String(a.datum||"").startsWith(y)&&(!oid||a.objektId===oid)).sort((a,b)=>String(a.datum).localeCompare(String(b.datum)))
     .map((a,i)=>({nr:"B"+String(i+1).padStart(3,"0"),datum:a.datum,objekt:objName(a.objektId),wohnung:a.wohnungId?(wohn(a.wohnungId)?.lage||a.wohnungId):"ganzes Haus",kategorie:a.kategorie||"",haendler:a.haendler||"",beschreibung:a.beschreibung||"",betrag:Number(a.betrag)||0,mwst:a.mwst==null?"":Number(a.mwst),umlage:a.umlage?"ja":"nein",traeger:a.kostentraeger||"Vermieter",erstattet:isMK(a)?(a.erstattet?"ja":"nein"):"",beleg:a.belegAsset||""}));
@@ -2114,12 +2118,12 @@ function stbData(y,oid){
   const pro=os.map(o=>{ const e=ein.filter(x=>x.objekt===o.name).reduce((s,x)=>s+x.bezahlt,0); const k=aus.filter(x=>x.objekt===o.name&&x.traeger!=="Mieter (verursacht)"); const kat={}; k.forEach(x=>kat[x.kategorie]=(kat[x.kategorie]||0)+x.betrag); let kos=k.reduce((s,x)=>s+x.betrag,0); const er=aus.filter(x=>x.objekt===o.name&&x.traeger==="Mieter (verursacht)"&&x.erstattet==="ja").reduce((s,x)=>s+x.betrag,0);
     /* Steuerberater (14.12.): eingetragene laufende Kosten (Stadtwerke, Wasser, Grundsteuer, Versicherung …) als Werbungskosten mit Jahresbetrag –
        nur wenn dafür keine Belege derselben Art im Jahr da sind (sonst doppelt). Kreditrate nicht: davon zählen nur die Schuldzinsen (unten). */
-    list("fixkosten").filter(f=>f.objektId===o.id&&!istKredit(f)).forEach(f=>{ const kn=(window.FIX2KAT&&window.FIX2KAT[f.kategorie])||f.kategorie; const b=window.fixJahr?window.fixJahr(f,y):0; if(!b||kat[kn]!=null) return; const key=kn+" (laufend, "+(f.anbieter||"eingetragen")+")"; kat[key]=(kat[key]||0)+b; kos+=b; });
-    return {o,ein:e,kat,kos,er,erg:e+er-kos}; }).filter(r=>r.ein||r.kos||r.er);
-  return {ein,aus,pro};
+    const lfdL=laufendJahr(o.id,y,new Set(Object.keys(kat))); lfdL.forEach(x=>{ const key=x.kat+" (laufend, "+(x.f.anbieter||"eingetragen")+")"; kat[key]=(kat[key]||0)+x.betrag; kos+=x.betrag; });
+    return {o,ein:e,kat,kos,er,erg:e+er-kos,lfdL}; }).filter(r=>r.ein||r.kos||r.er);
+  return {ein,aus,pro,nichtMiete};
 }
 async function stbPdf(y,oid,mitBelegen){
-  const {ein,aus,pro}=stbData(y,oid), cf=st.cfg||{}; const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"}); const E=n=>eur(n).replace("€","EUR");
+  const {ein,aus,pro,nichtMiete}=stbData(y,oid), cf=st.cfg||{}; const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"mm",format:"a4"}); const E=n=>eur(n).replace("€","EUR");
   let pg=1; const foot=()=>{ d.setFontSize(7.5); d.setTextColor(120); d.__footNote=`Unterlagen Vermietung ${y}`; d.setTextColor(0); };
   const np=()=>{ foot(); d.addPage(); pg++; return 20; };
   jhLogo(d,172,10,16,18.3);
@@ -2132,7 +2136,10 @@ async function stbPdf(y,oid,mitBelegen){
     Object.keys(r.kat).sort().forEach(k=>line(`Kosten: ${k||"ohne Kategorie"}`,"– "+E(r.kat[k])));
     if(r.er) line("Vom Mieter erstattete Schadenskosten",E(r.er));
     line("Überschuss / Verlust (vor AfA und Zinsen)",E(r.erg),1);
-    { const sc=steuerCalc(r.o.id,y); if(sc.afa||sc.z){ if(sc.afa) line(`AfA Gebäude ${pctF(sc.b.satz)} von ${E(sc.b.gebAK)}${sc.b.geschaetzt?" (Bodenanteil geschätzt 20 %)":""}`,"– "+E(sc.afa)); if(sc.z) line("Schuldzinsen","– "+E(sc.z)); line("Ergebnis inkl. AfA und Zinsen",E(r.erg-sc.afa-sc.z),1); }
+    { const sc=steuerCalc(r.o.id,y); const zq=num(r.o?.kauf?.zinsen?.[y])!=null?"laut Zinsbescheinigung/Eingabe":"berechnet aus Kreditvertrag";
+      if(sc.afa) line(`AfA Gebäude ${pctF(sc.b.satz)} von ${E(sc.b.gebAK)}${sc.b.geschaetzt?" (Bodenanteil geschätzt 20 %)":""}`,"– "+E(sc.afa)); else line("AfA Gebäude: Kaufdaten fehlen – bitte ergänzen","");
+      if(sc.z) line(`Schuldzinsen (${zq}, ohne Tilgung)`,"– "+E(sc.z)); else line("Schuldzinsen: nicht erfasst – Kreditvertrag oder Zinsbescheinigung fehlt","");
+      line("Ergebnis inkl. AfA und Zinsen",E(r.erg-sc.afa-sc.z),1);
       const kf=r.o.kauf; if(kf?.kaufpreis) line(`Kauf: ${E(kf.kaufpreis)}${kf.vertragDatum?", beurkundet "+fmtDate(kf.vertragDatum):""}${sc.b?.start?", Übergang "+fmtDate(sc.b.start):""}${kf.baujahr?", Baujahr "+kf.baujahr:""}`,""); }
     yy+=3; }
   if(!pro.length){ d.setFontSize(10); d.text("Keine Einnahmen oder Ausgaben in diesem Jahr erfasst.",20,yy); yy+=6; }
@@ -2141,8 +2148,12 @@ async function stbPdf(y,oid,mitBelegen){
     head(); for(const r of rows){ if(yy>276){ yy=np(); head(); } let x=20; cols.forEach((c,i)=>{ const t=String(r[i]??""); const s=d.splitTextToSize(t,c[1]-2)[0]||""; d.text(s,c[2]?x+c[1]-1:x,yy,c[2]?{align:"right"}:undefined); x+=c[1]; }); yy+=4.6; } };
   table("2. Mieteinnahmen",[["Monat",20],["Objekt",32],["Wohnung",18],["Mieter",34],["Soll",24,1],["Gezahlt",24,1],["Eingang",18]],ein.map(z=>[fmtYm(z.monat,"de"),z.objekt,z.wohnung,z.mieter,E(z.soll),E(z.bezahlt),z.eingang?fmtDate(z.eingang):z.status]));
   if(yy>270) yy=np(); yy+=2; d.setFont("helvetica","bold"); d.text(`Summe gezahlt: ${E(ein.reduce((s,z)=>s+z.bezahlt,0))}`,190,yy+2,{align:"right"});
+  if(nichtMiete.length){ if(yy>262) yy=np(); yy+=3; d.setFont("helvetica","normal"); d.setFontSize(8.5); d.text(d.splitTextToSize(`Nicht als Miete gezählt (Zahlung vor Einzug, z. B. Kaution): ${nichtMiete.map(z=>`${fmtYm(z.monat,"de")} ${wohn(z.wohnungId)?.lage||""} ${E(Number(z.bezahlt)||0)}`).join(", ")}`,170),20,yy+3); yy+=8; }
   table("3. Ausgaben",[["Beleg",12],["Datum",18],["Objekt",26],["Kategorie",30],["Händler / Zweck",39],["Betrag",24,1],["Umlage",12],["Träger",6]],aus.map(a=>[a.nr,fmtDate(a.datum),a.objekt,a.kategorie,[a.haendler,a.beschreibung].filter(Boolean).join(" – "),E(a.betrag),a.umlage,a.traeger.startsWith("Mieter")?"M":"V"]));
   if(yy>270) yy=np(); yy+=2; d.setFont("helvetica","bold"); d.text(`Summe Kosten Vermieter: ${E(aus.filter(a=>!a.traeger.startsWith("Mieter")).reduce((s,a)=>s+a.betrag,0))}`,190,yy+2,{align:"right"}); yy+=7; d.setFont("helvetica","normal"); d.setFontSize(8); d.text("Träger: V = Vermieter, M = vom Mieter verursacht (Forderung an Mieter). Umlage = umlagefähig nach BetrKV.",20,yy);
+  { const L=pro.flatMap(r=>(r.lfdL||[]).map(x=>[r.o.name,x.kat,x.f.anbieter||"",`${E(Number(x.f.betrag)||0)} ${x.f.intervall||"monatlich"}`,x.umlage?"ja":"nein",E(x.betrag)]));
+    if(L.length){ table("3b. Laufende Kosten ohne Einzelbeleg (Jahresbetrag aus Vertrag/Abschlag)",[["Objekt",30],["Kategorie",34],["Anbieter",34],["Abschlag",30],["Umlage",14],["Jahr",28,1]],L);
+      if(yy>270) yy=np(); yy+=2; d.setFont("helvetica","bold"); d.text(`Summe laufende Kosten: ${E(pro.reduce((s,r)=>s+(r.lfdL||[]).reduce((a,x)=>a+x.betrag,0),0))}`,190,yy+2,{align:"right"}); yy+=4; } }
   if(mitBelegen){ const mitB=aus.filter(a=>a.beleg); if(mitB.length){ yy=np(); d.setFont("helvetica","bold"); d.setFontSize(12); d.text("4. Belege",20,yy); yy+=6; let col=0;
     for(const a of mitB){ const du=await urlToDataUrl(assetUrl(a.beleg)); if(!du) continue; let w=80,h=100; try{ const im=await new Promise((r,j)=>{ const i=new Image(); i.onload=()=>r(i); i.onerror=j; i.src=du; }); const k=Math.min(80/im.width,100/im.height); w=im.width*k; h=im.height*k; }catch(e){}
       if(yy+h+8>279){ if(col===0){ col=1; yy=yy; } } const x=col?108:20; if(yy+h+8>279){ yy=np(); col=0; }
@@ -2155,10 +2166,11 @@ async function stbTabelle(y,oid){
   const {ein,aus,pro}=stbData(y,oid); const X=await loadXlsx();
   const sheetEin=[["Monat","Objekt","Wohnung","Mieter","Soll €","Gezahlt €","Eingang","Status"],...ein.map(z=>[z.monat,z.objekt,z.wohnung,z.mieter,z.soll,z.bezahlt,z.eingang,z.status])];
   const sheetAus=[["Beleg-Nr.","Datum","Objekt","Wohnung","Kategorie","Händler","Beschreibung","Betrag €","davon MwSt €","umlagefähig","Kostenträger","vom Mieter erstattet"],...aus.map(a=>[a.nr,a.datum,a.objekt,a.wohnung,a.kategorie,a.haendler,a.beschreibung,a.betrag,a.mwst,a.umlage,a.traeger,a.erstattet])];
-  const sheetUeb=[["Objekt","Mieteinnahmen €","Kosten Vermieter €","vom Mieter erstattet €","Überschuss €"],...pro.map(r=>[r.o.name,r.ein,r.kos,r.er,r.erg])];
-  if(X){ const wb=X.utils.book_new(); [["Übersicht",sheetUeb],["Einnahmen",sheetEin],["Ausgaben",sheetAus]].forEach(([n,a])=>{ const ws=X.utils.aoa_to_sheet(a); ws["!cols"]=a[0].map(h=>({wch:Math.max(10,String(h).length+2)})); X.utils.book_append_sheet(wb,ws,n); });
+  const sheetUeb=[["Objekt","Mieteinnahmen €","Kosten Vermieter €","vom Mieter erstattet €","Überschuss €","AfA €","Schuldzinsen €","Ergebnis €"],...pro.map(r=>{ const sc=steuerCalc(r.o.id,y); return [r.o.name,r.ein,r.kos,r.er,r.erg,sc.afa||0,sc.z||0,r.erg-(sc.afa||0)-(sc.z||0)]; })];
+  const sheetLfd=[["Objekt","Kategorie","Anbieter","Abschlag €","Intervall","umlagefähig","Jahresbetrag €"],...pro.flatMap(r=>(r.lfdL||[]).map(x=>[r.o.name,x.kat,x.f.anbieter||"",Number(x.f.betrag)||0,x.f.intervall||"monatlich",x.umlage?"ja":"nein",x.betrag]))];
+  if(X){ const wb=X.utils.book_new(); [["Übersicht",sheetUeb],["Einnahmen",sheetEin],["Ausgaben",sheetAus],["Laufende Kosten",sheetLfd]].forEach(([n,a])=>{ const ws=X.utils.aoa_to_sheet(a); ws["!cols"]=a[0].map(h=>({wch:Math.max(10,String(h).length+2)})); X.utils.book_append_sheet(wb,ws,n); });
     const buf=X.write(wb,{bookType:"xlsx",type:"array"}); return {blob:new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),ext:"xlsx"}; }
-  const csv=[["ÜBERSICHT"],...sheetUeb,[],["EINNAHMEN"],...sheetEin,[],["AUSGABEN"],...sheetAus].map(r=>r.map(v=>{ const t=typeof v==="number"?String(v).replace(".",","):String(v??""); return /[;"\n]/.test(t)?`"${t.replace(/"/g,'""')}"`:t; }).join(";")).join("\r\n");
+  const csv=[["ÜBERSICHT"],...sheetUeb,[],["EINNAHMEN"],...sheetEin,[],["AUSGABEN"],...sheetAus,[],["LAUFENDE KOSTEN"],...sheetLfd].map(r=>r.map(v=>{ const t=typeof v==="number"?String(v).replace(".",","):String(v??""); return /[;"\n]/.test(t)?`"${t.replace(/"/g,'""')}"`:t; }).join(";")).join("\r\n");
   return {blob:new Blob(["﻿"+csv],{type:"text/csv"}),ext:"csv"};
 }
 function openStb(preOid){
@@ -2342,17 +2354,25 @@ async function fixZuordnen(oid,pre,f){ const kand=list("fixkosten").filter(x=>x.
   toast(Object.keys(abw).length?`Dokument zu „${alt.kategorie}“ gelegt – Zahlen weichen ab, siehe „Heute“`:`✓ Dokument zu „${alt.kategorie}“ gelegt – alles stimmt${Object.keys(upd).length?", fehlende Angaben ergänzt":""}`); render(); return alt.id; }
 let FIX_GELESEN=null;
 /* Kreditvertrag / Darlehensunterlagen: feste Regeln statt KI (Sekunden, Lüfter bleibt ruhig) – 14.12. */
-function kreditRegeln(txt){ const t=String(txt||"").replace(/\s+/g," "), z=x=>{ if(x==null) return null; const n=Number(String(x).replace(/\./g,"").replace(",",".")); return isNaN(n)?null:n; }, d=x=>{ const m=String(x||"").match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/); return m?`${m[3]}-${String(m[2]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}`:""; };
-  const B="(\\d{1,3}(?:\\.\\d{3})*,\\d{2})", f=(re)=>{ const m=t.match(re); return m?m[m.length-1]:null; };
+function kreditRegeln(txt){ const t=String(txt||"").replace(/\s+/g," ").replace(/(\d)\s(\d{3})(?=[,.\s]|$)/g,"$1.$2"),
+    z=x=>{ if(x==null) return null; let q=String(x).replace(/\s/g,"").replace(/,-+$/,""); q=q.includes(",")?q.replace(/\./g,"").replace(",","."):q.replace(/\./g,""); const n=Number(q); return isNaN(n)?null:n; },
+    d=x=>{ const m=String(x||"").match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})/); if(!m) return ""; const y=m[3].length===2?"20"+m[3]:m[3]; return `${y}-${String(m[2]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}`; };
+  /* Betrag: 1.250,00 · 1.250,- · 1250,00 · 250.000 · EUR davor oder danach */
+  const B="(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2}|,-)?|\\d+(?:,\\d{1,2}|,-))", f=re=>{ const m=t.match(re); return m?m[m.length-1]:null; };
   const v={};
-  const dar=f(new RegExp("(?:Nettodarlehensbetrag|Darlehensnennbetrag|Darlehensbetrag|Darlehenssumme|Kreditbetrag|Nennbetrag)[^0-9]{0,60}?"+B,"i")); if(dar) v.darlehen=z(dar);
-  const rest=f(new RegExp("(?:Restschuld|Darlehensstand|Saldo)[^0-9]{0,40}?"+B,"i")); if(!v.darlehen&&rest) v.darlehen=z(rest);
-  const zs=t.match(/Sollzins(?:satz)?(?![^%]{0,40}effektiv)[^0-9%]{0,60}?(\d{1,2},\d{1,3})\s*%/i)||t.match(/(?:gebundener|fester)\s+Sollzins[^0-9%]{0,40}?(\d{1,2},\d{1,3})\s*%/i)||t.match(/Zinssatz[^0-9%]{0,40}?(\d{1,2},\d{1,3})\s*%/i); if(zs) v.zinssatz=z(zs[1]);
-  const rate=f(new RegExp("(?:monatliche[nr]?\\s+)?(?:Rate|Annuit(?:ä|ae)t|Teilzahlung|Leistungsrate|Darlehensrate|Kreditrate)[^0-9]{0,50}?"+B,"i")); if(rate) v.betrag=z(rate);
-  const zb=t.match(/(?:Sollzinsbindung|Zinsbindung|Zinsfestschreibung|Festschreibung|fest\s*bis|gebunden\s*bis)[^0-9]{0,50}?(\d{1,2}\.\d{1,2}\.\d{4})/i); if(zb) v.zinsbindung=d(zb[1]);
-  const ab=t.match(/(?:erste Rate|Ratenbeginn|zahlbar ab|ab dem|beginnend am|Auszahlung(?:sdatum)?)[^0-9]{0,30}?(\d{1,2}\.\d{1,2}\.\d{4})/i); if(ab) v.seit=d(ab[1]);
-  const bank=t.match(/(Sparkasse(?:\s+[A-ZÄÖÜ][\wäöüß\-]+){1,2}|Volksbank[\wäöüß\s\-]{0,25}?(?=\s{1}[a-z]|\s+eG|$)|Raiffeisenbank[\wäöüß\s\-]{0,20}|Commerzbank|Deutsche Bank|Postbank|ING(?:-DiBa)?|DKB|Targobank|Santander|Hypovereinsbank|Bausparkasse\s+\w+|LBS\s*\w*|Wüstenrot|Schwäbisch Hall|BHW|Debeka|Allianz|Interhyp)/); if(bank) v.anbieter=bank[1].trim();
-  if(v.betrag!=null&&(v.darlehen!=null||v.zinssatz!=null)){ v.kategorie="Kreditrate Bank"; v.intervall="monatlich"; }
+  const dar=f(new RegExp("(?:Nettodarlehensbetrag|Darlehensnennbetrag|Nennbetrag|Darlehensbetrag|Darlehenssumme|Kreditbetrag|Finanzierungsbetrag|Darlehen (?:in Höhe )?von|Darlehen über)[^0-9]{0,60}?"+B,"i")); if(dar) v.darlehen=z(dar);
+  const rest=f(new RegExp("(?:Restschuld|Darlehensstand|Kapitalsaldo|Saldo)(?:[^0-9]{0,25}\\d{1,2}\\.\\d{1,2}\\.\\d{2,4})?[^0-9]{0,40}?"+B,"i")); if(!v.darlehen&&rest) v.darlehen=z(rest);
+  const zs=t.match(/Sollzins(?:satz)?(?![^%]{0,40}effektiv)[^0-9%]{0,60}?(\d{1,2}[,.]\d{1,3})\s*%/i)||t.match(/(?:gebundener|fester|Nominal)\s*(?:Soll)?zins(?:satz)?[^0-9%]{0,40}?(\d{1,2}[,.]\d{1,3})\s*%/i)||t.match(/(?<!effektiver\s(?:Jahres)?)Zinssatz[^0-9%]{0,40}?(\d{1,2}[,.]\d{1,3})\s*%/i); if(zs) v.zinssatz=Number(zs[1].replace(",","."));
+  const rate=f(new RegExp("(?:monatliche[nr]?\\s+)?(?:Monatsrate|Rate|Annuit(?:ä|ae)t|Teilzahlung|Leistungsrate|Darlehensrate|Kreditrate|Zins-?\\s*und\\s*Tilgungsrate|monatliche Leistung|Rate in Höhe von)[^0-9]{0,50}?"+B,"i")); if(rate){ const r=z(rate); if(r&&(!v.darlehen||r<v.darlehen/20)) v.betrag=r; }
+  const tilg=t.match(/(?:anfängliche|anfaengliche)?\s*Tilgung(?:ssatz)?[^0-9%]{0,30}?(\d{1,2}(?:[,.]\d{1,3})?)\s*%/i);
+  if(v.betrag==null&&v.darlehen&&v.zinssatz!=null&&tilg){ v.betrag=Math.round(v.darlehen*(v.zinssatz+Number(tilg[1].replace(",",".")))/1200*100)/100; v.rateBerechnet=true; }
+  const zb=t.match(/(?:Sollzinsbindung|Zinsbindung|Zinsfestschreibung|Festschreibung|fest\s*bis|gebunden\s*bis|Zinsbindungsende)[^0-9]{0,50}?(\d{1,2}\.\d{1,2}\.\d{2,4})/i); if(zb) v.zinsbindung=d(zb[1]);
+  const ab=t.match(/(?:erste Rate|Ratenbeginn|zahlbar ab|ab dem|beginnend am|fällig ab|faellig ab|erstmals am|Auszahlung(?:sdatum)?)[^0-9]{0,30}?(\d{1,2}\.\d{1,2}\.\d{2,4})/i); if(ab) v.seit=d(ab[1]);
+  const bank=t.match(/(Sparkasse(?:\s+(?!Darlehen|Kredit|Zins|Bau|Konto)[A-ZÄÖÜ][\wäöüß\-]+){1,2}|Volksbank(?:\s+[A-ZÄÖÜ][\wäöüß\-]+){0,2}|Raiffeisenbank(?:\s+[A-ZÄÖÜ][\wäöüß\-]+){0,2}|Commerzbank|Deutsche Bank|Postbank|ING(?:-DiBa)?|DKB|Targobank|Santander|Hypo ?Vereinsbank|Bausparkasse\s+\w+|LBS(?:\s+\w+)?|Wüstenrot|Schwäbisch Hall|BHW|Debeka|Allianz|KfW|Interhyp|Sparda-Bank(?:\s+\w+)?|PSD Bank(?:\s+\w+)?|1822direkt|Comdirect|Consorsbank)/); if(bank) v.anbieter=bank[1].trim();
+  /* Zinsbescheinigung: gezahlte Zinsen im Jahr (für den Steuerberater) */
+  const zj=t.match(/(?:gezahlte|gezahlten|entrichtete|belastete|Summe der)\s*(?:Soll)?zinsen[^0-9]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2})/i), jj=t.match(/(?:Zinsbescheinigung|Jahreskontoauszug|Jahresauszug)[^0-9]{0,20}(20\d{2})/i)||t.match(/\b(?:31\.12\.|Jahr\s)(20\d{2})/);
+  if(zj){ v.zinsenJahr=z(zj[1]); if(jj) v.zinsJahr=jj[1]; }
+  if(v.betrag!=null&&(v.darlehen!=null||v.zinssatz!=null||/darlehen|kredit|finanzierung/i.test(t))){ v.kategorie="Kreditrate Bank"; v.intervall="monatlich"; }
   return v; }
 function fixGelesenHtml(){ const g=FIX_GELESEN; if(!g) return ""; FIX_GELESEN=null; const v=g.v||{}; const zeile=(l,x)=>x==null||x===""?"":`<div>${l}: <b>${esc(String(x))}</b></div>`;
   return `<details class="small" style="margin:4px 0 8px"><summary>Was die KI gelesen hat (${esc(g.quelle)}, ${g.seiten} Seite${g.seiten>1?"n":""})</summary><div style="margin-top:6px">${g.fehler?`<div class="note">${esc(g.fehler)}</div>`:""}
@@ -2370,7 +2390,7 @@ async function fixScan(oid){
     let f=fs.length===1&&fs[0].type==="application/pdf"?fs[0]:new File([await imagesToPdf(pages)],"Dokument.pdf",{type:"application/pdf"});
     let img=pages[0]?await compress(pages[0]):null; stEl.textContent=`${pages.length} Seite(n) bereit`;
     let v={}, kiFehler=""; const KR=kreditRegeln(txt);
-    if(KR.betrag!=null&&(KR.darlehen!=null||KR.zinssatz!=null)){ v=KR; stEl.textContent="Schnell gelesen (ohne KI)"; }
+    if(KR.betrag!=null&&KR.kategorie){ v=KR; stEl.textContent="Schnell gelesen (ohne KI)"; }
     else if(img&&st.sample){ stEl.textContent="Claude liest die Kosten aus … (höchstens 3 Minuten)"; const mitText=txt.length>200; const r=await Promise.race([new Promise(ok=>setTimeout(()=>ok({err:"Die KI braucht zu lange – bitte die Felder prüfen und ergänzen (das Gelesene steht unten)."}),180000)),aiJson(`Das Dokument ist eine Rechnung, ein Bescheid, ein Abschlagsplan oder ein Kreditvertrag zu laufenden Kosten eines Mietshauses in Deutschland. Antworte nur mit JSON:
 {"anbieter":"Firma/Behörde","kategorie":"genau einer aus ${JSON.stringify(FIXKAT)}","betrag":regelmäßiger Betrag in Euro als Zahl (Abschlag bzw. Rate, nicht Jahressumme, außer es gibt nur eine Jahressumme),"intervall":"genau einer aus ${JSON.stringify(Object.keys(FIXINT))}","seit":"YYYY-MM-DD oder null","bis":"YYYY-MM-DD oder null","umlage":true wenn nach Betriebskostenverordnung auf Mieter umlegbar (z. B. Wasser, Müll, Grundsteuer, Versicherung, Reinigung), sonst false,"notiz":"kurz, z. B. Vertrags- oder Kundennummer"}
 Bei einer Kreditrate: monatliche Rate (Zins + Tilgung). Bei Kreditvertrag oder Tilgungsplan zusätzlich: "darlehen":Darlehensbetrag bzw. Restschuld zum Datum "seit" als Zahl,"zinssatz":Sollzins in Prozent pro Jahr als Zahl,"zinsbindung":Ende der Sollzinsbindung YYYY-MM-DD oder null.
@@ -2455,7 +2475,7 @@ function grenze15(oid){
 function steuerSatz(){ const s=num(st.cfg?.steuersatz); return s!=null&&s>0?s:null; }
 function steuerCalc(oid,y,nur){
   const o=st.data.objekte[oid]; const b=kaufBasis(o); y=String(y); const ty=today().slice(0,4);
-  let ein=list("zahlungen").filter(z=>String(z.monat).startsWith(y)&&wohn(z.wohnungId)?.objektId===oid).reduce((s,z)=>s+(Number(z.bezahlt)||0),0), einGesch=false;
+  let ein=list("zahlungen").filter(z=>String(z.monat).startsWith(y)&&wohn(z.wohnungId)?.objektId===oid&&zahlungIstMiete(z)).reduce((s,z)=>s+(Number(z.bezahlt)||0),0), einGesch=false;
   if(!ein){
     const soll=list("wohnungen").filter(w=>w.objektId===oid&&mieterOf(w.id)).reduce((s,w)=>s+sollOf(w.id),0);
     let m=y<ty?12:(y===ty?Number(today().slice(5,7)):0);
@@ -2463,7 +2483,8 @@ function steuerCalc(oid,y,nur){
     ein=soll*m; einGesch=ein>0;
   }
   const as=list("ausgaben").filter(a=>a.objektId===oid&&String(a.datum||"").startsWith(y));
-  const vm=as.filter(a=>!isMK(a)), k=sumB(vm), u=sumB(vm.filter(a=>a.umlage)), nu=k-u, er=sumB(as.filter(a=>isMK(a)&&a.erstattet));
+  const vm=as.filter(a=>!isMK(a)), lfdL=laufendJahr(oid,y,new Set(vm.map(a=>a.kategorie||""))); /* laufende Kosten wie im Steuerberater-PDF (14.12.) */
+  const k=sumB(vm)+lfdL.reduce((s,x)=>s+x.betrag,0), u=sumB(vm.filter(a=>a.umlage))+lfdL.filter(x=>x.umlage).reduce((s,x)=>s+x.betrag,0), nu=k-u, er=sumB(as.filter(a=>isMK(a)&&a.erstattet));
   const afa=afaJahr(b,y), zinsM=num(o?.kauf?.zinsen?.[y]), zins=zinsM!=null?zinsM:(window.kreditZinsenJahr?kreditZinsenJahr(oid,y):null), z=zins||0;
   const abz=afa+z+nu, erg=ein+er-k-afa-z;
   if(nur) return {erg};

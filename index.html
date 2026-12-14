@@ -2114,7 +2114,7 @@ function stbData(y,oid){
   const pro=os.map(o=>{ const e=ein.filter(x=>x.objekt===o.name).reduce((s,x)=>s+x.bezahlt,0); const k=aus.filter(x=>x.objekt===o.name&&x.traeger!=="Mieter (verursacht)"); const kat={}; k.forEach(x=>kat[x.kategorie]=(kat[x.kategorie]||0)+x.betrag); let kos=k.reduce((s,x)=>s+x.betrag,0); const er=aus.filter(x=>x.objekt===o.name&&x.traeger==="Mieter (verursacht)"&&x.erstattet==="ja").reduce((s,x)=>s+x.betrag,0);
     /* Steuerberater (14.12.): eingetragene laufende Kosten (Stadtwerke, Wasser, Grundsteuer, Versicherung …) als Werbungskosten mit Jahresbetrag –
        nur wenn dafür keine Belege derselben Art im Jahr da sind (sonst doppelt). Kreditrate nicht: davon zählen nur die Schuldzinsen (unten). */
-    list("fixkosten").filter(f=>f.objektId===o.id&&f.kategorie!=="Kreditrate Bank").forEach(f=>{ const kn=(window.FIX2KAT&&window.FIX2KAT[f.kategorie])||f.kategorie; const b=window.fixJahr?window.fixJahr(f,y):0; if(!b||kat[kn]!=null) return; const key=kn+" (laufend, "+(f.anbieter||"eingetragen")+")"; kat[key]=(kat[key]||0)+b; kos+=b; });
+    list("fixkosten").filter(f=>f.objektId===o.id&&!istKredit(f)).forEach(f=>{ const kn=(window.FIX2KAT&&window.FIX2KAT[f.kategorie])||f.kategorie; const b=window.fixJahr?window.fixJahr(f,y):0; if(!b||kat[kn]!=null) return; const key=kn+" (laufend, "+(f.anbieter||"eingetragen")+")"; kat[key]=(kat[key]||0)+b; kos+=b; });
     return {o,ein:e,kat,kos,er,erg:e+er-kos}; }).filter(r=>r.ein||r.kos||r.er);
   return {ein,aus,pro};
 }
@@ -2200,6 +2200,8 @@ function openStb(preOid){
   bind();
 }
 /* ---------- Fixkosten & Cashflow je Objekt ---------- */
+/* Kredit erkennen – auch wenn die Art anders heißt (Darlehen, Finanzierung …) (14.12.) */
+const istKredit=f=>!!f&&(f.kategorie==="Kreditrate Bank"||/kredit|darlehen|annuit|tilgung|finanzierung|baufinanz/i.test(String(f.kategorie||"")));
 const FIXKAT=["Kreditrate Bank","Stadtwerke (Strom/Gas)","Wasser / Abwasser","Müllabfuhr","Reinigung / Hausmeister","Grundsteuer","Versicherung","Heizung / Brennstoff","Internet / TV","Hausgeld / Rücklage","Sonstiges"];
 const FIXINT={"monatlich":1,"vierteljährlich":3,"halbjährlich":6,"jährlich":12};
 const fixMonat=f=>(Number(f.betrag)||0)/(FIXINT[f.intervall]||1);
@@ -2232,7 +2234,7 @@ function cashflowCard(oid){
 function quellenListe(q,oids,von,bis,f){ const inO=o=>!oids.length||oids.includes(o), inZ=ym=>(!von||ym>=von)&&(!bis||ym<=bis);
   if(q==="ein") return list("zahlungen").filter(z=>inO(wohn(z.wohnungId)?.objektId)&&inZ(z.monat)).sort((a,b)=>b.monat.localeCompare(a.monat)).map(z=>({id:z.id,col:"zahlungen",t:`${fmtYm(z.monat)} · ${mieterOf(z.wohnungId)?.name||einhName(wohn(z.wohnungId)||{})}`,s:`${einhName(wohn(z.wohnungId)||{})} · Soll ${eur(Number(z.soll)||0)} · ${zStatus(z)}${z.eingang?" am "+fmtDate(z.eingang):""}`,b:Number(z.bezahlt)||0}));
   if(q==="aus") return list("ausgaben").filter(a=>inO(a.objektId)&&inZ(String(a.datum||"").slice(0,7))&&(f==="umlage"?a.umlage&&!isMK(a):f==="nu"?!a.umlage&&!isMK(a):f==="alle"?true:!isMK(a))).sort((a,b)=>String(b.datum).localeCompare(String(a.datum))).map(a=>({id:a.id,col:"ausgaben",t:a.haendler||a.beschreibung||a.kategorie||"Beleg",s:`${fmtDate(a.datum)} · ${objName(a.objektId)} · ${a.kategorie||""}${a.umlage?" · umlagefähig":""}${isMK(a)?" · trägt Mieter":""}`,b:-(Number(a.betrag)||0)}));
-  const fx=list("fixkosten").filter(x=>inO(x.objektId)&&(q==="bank"?x.kategorie==="Kreditrate Bank":x.kategorie!=="Kreditrate Bank")&&(!x.bis||!von||x.bis>=von+"-01")&&(!x.seit||!bis||x.seit<=bis+"-31"));
+  const fx=list("fixkosten").filter(x=>inO(x.objektId)&&(q==="bank"?istKredit(x):!istKredit(x))&&(!x.bis||!von||x.bis>=von+"-01")&&(!x.seit||!bis||x.seit<=bis+"-31"));
   return fx.map(x=>({id:x.id,col:"fixkosten",t:`${x.kategorie}${x.anbieter?" – "+x.anbieter:""}`,s:`${objName(x.objektId)} · ${eur(Number(x.betrag)||0)} ${x.intervall||"monatlich"}${x.seit?" · seit "+fmtDate(x.seit):""}`,b:-fixMonat(x),proMonat:1})); }
 const Q_TITEL={ein:"Mieteingänge",aus:"Belege / Ausgaben",lfd:"Laufende Kosten",bank:"Kreditrate Bank"};
 function qOpen(d){ const oids=String(d.o||"").split(",").filter(Boolean), L=quellenListe(d.q,oids,d.von||"",d.bis||"",d.f||""), sum=L.reduce((x,r)=>x+r.b,0);
@@ -2269,8 +2271,8 @@ function cfIstMonat(oid,ym){
     if(m&&ym>=ab){ const t=mieteTeile(w.id,m); erw+=t.kalt+t.nk+t.extra+einhPlus(w.id); } });
   const ein=gebucht+erw;
   const an=f=>f.objektId===oid&&(!f.seit||f.seit<=ym+"-31")&&(!f.bis||f.bis>=ym+"-01");
-  const fx=list("fixkosten").filter(an), bankF=fx.filter(f=>f.kategorie==="Kreditrate Bank");
-  const bank=bankF.reduce((a,f)=>a+fixMonat(f),0), lfd=fx.filter(f=>f.kategorie!=="Kreditrate Bank").reduce((a,f)=>a+fixMonat(f),0);
+  const fx=list("fixkosten").filter(an), bankF=fx.filter(f=>istKredit(f));
+  const bank=bankF.reduce((a,f)=>a+fixMonat(f),0), lfd=fx.filter(f=>!istKredit(f)).reduce((a,f)=>a+fixMonat(f),0);
   const zins=window.kreditZinsMonat?kreditZinsMonat(oid,ym):null;
   const ausL=list("ausgaben").filter(a=>a.objektId===oid&&!isMK(a)&&String(a.datum||"").startsWith(ym));
   const ausD=ausL.filter(a=>!fixDeckt(a,fx)), aus=ausD.reduce((a,x)=>a+(Number(x.betrag)||0),0);
@@ -2405,7 +2407,7 @@ function openFix(oid,id,pre={},file=null){
    <div class="field full"><label for="fx_n">Notiz</label><input id="fx_n" type="text" value="${esc(x.notiz||"")}"></div></div>
   ${x.dokAsset?`<a class="btn sm" href="${esc(assetUrl(x.dokAsset))}" target="_blank" rel="noopener">Dokument öffnen</a>`:""}
   <div class="small" id="fx_m"></div>
-  <div class="row end">${id&&x.kategorie==="Kreditrate Bank"&&x.darlehen?`<button class="btn" data-act="kreditPlan" data-id="${esc(id)}">Tilgungsplan</button>`:""}${id?`<button class="btn danger" id="fxDel">Löschen</button>`:""}<button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="fxSave">Speichern</button></div>`);
+  <div class="row end">${id&&istKredit(x)&&x.darlehen?`<button class="btn" data-act="kreditPlan" data-id="${esc(id)}">Tilgungsplan</button>`:""}${id?`<button class="btn danger" id="fxDel">Löschen</button>`:""}<button class="btn" data-act="close">Abbrechen</button><button class="btn pri" id="fxSave">Speichern</button></div>`);
   const upd=()=>{ const b=Number(String($("#fx_b").value).replace(",","."))||0; $("#fx_m").textContent=b?`= ${eur(b/(FIXINT[$("#fx_i").value]||1))} pro Monat`:""; }; $("#fx_b").oninput=upd; $("#fx_i").onchange=upd; upd();
   const kr=()=>document.querySelectorAll("[data-kr]").forEach(e=>e.style.display=$("#fx_k").value==="Kreditrate Bank"?"":"none"); $("#fx_k").addEventListener("change",kr); kr();
   $("#fxSave").onclick=async()=>{ const betrag=Number(String($("#fx_b").value).replace(",",".")); if(!betrag){ toast("Bitte Betrag eintragen"); return; }
@@ -4554,7 +4556,12 @@ function plusSheet(items,titel){
   openSheet(`<div class="spread"><h2>${esc(titel)}</h2><button class="btn sm ghost" data-act="close">Schließen</button></div><div class="card mehrg">${items.map((x,i)=>`<button class="mehr-row" data-act="plusGo" data-i="${i}"><span><b>${esc(x[0])}</b>${x[1]?`<small>${esc(x[1])}</small>`:""}</span><span class="chev">›</span></button>`).join("")}</div>`);
   window.__plusItems=items;
 }
-const ACT={ quellen:d=>qOpen(d), quelleAuf:d=>qAuf(d), quelleWeg:d=>qWeg(d),
+const ACT={ kreditAusDok:async d=>{ const doc=st.data.dokumente?.[d.id]; if(!doc) return; toast("Kreditvertrag wird gelesen …");
+    try{ const r=await fetch(assetUrl(doc.asset)); const b=await r.blob(); const f=new File([b],(doc.titel||"Kreditvertrag")+".pdf",{type:"application/pdf"});
+      const txt=(await pdfZeilen(f)).join("\n"), KR=kreditRegeln(txt);
+      FIX_GELESEN={v:KR,txt:txt.slice(0,2500),seiten:1,fehler:KR.betrag==null?"Rate nicht gefunden – bitte eintippen.":"",quelle:"aus dem hochgeladenen Dokument, ohne KI"};
+      openFix(doc.objektId,null,{...KR,kategorie:"Kreditrate Bank",intervall:KR.intervall||"monatlich"},f); }catch(e){ toast("Dokument konnte nicht gelesen werden – bitte Kreditrate eintippen"); openFix(doc.objektId,null,{kategorie:"Kreditrate Bank"}); } },
+  quellen:d=>qOpen(d), quelleAuf:d=>qAuf(d), quelleWeg:d=>qWeg(d),
   mehrGo:d=>{ const f=MEHR[+d.g]?.[1]?.[+d.i]; if(f){ closeSheet(); f[2](); } },
   einstellungen:()=>plusSheet(einstellItems(),"Einstellungen"),
   profi:()=>{ const an=!PROFI(); try{ localStorage.setItem("jh_profi",an?"1":"0"); }catch(e){} closeSheet(); render(); toast(an?"Alle Funktionen werden gezeigt":"Einfache Ansicht – weniger Knöpfe"); },
@@ -4623,7 +4630,7 @@ const ACT={ quellen:d=>qOpen(d), quelleAuf:d=>qAuf(d), quelleWeg:d=>qWeg(d),
   edit:d=>openForm(d.col,d.id),
   openObjekt:d=>{ closeSheet(); st.tab="haeuser"; st.mieter=null; st.objekt=d.id; st.osub="uebersicht"; render(); window.scrollTo(0,0); },
   noop:()=>{}, objToggle:d=>{ st.objOpen=null; st.objekt=d.id; st.osub="uebersicht"; render(); window.scrollTo(0,0); }, /* Antippen = direkt ins Haus (13.12.2026) */
-  fixScan:d=>fixScan(d.o||d.id), fixNew:d=>openFix(d.o), fixOpen:d=>openFix(null,d.id),
+  fixScan:d=>fixScan(d.o||d.id), fixNew:d=>openFix(d.o,null,d.k?{kategorie:d.k}:{}), fixOpen:d=>openFix(null,d.id),
   osubGo:d=>{ st.objekt=d.id; st.osub=d.v; render(); window.scrollTo(0,0); },
   osub:d=>{ st.osub=d.v; render(); }, voice:()=>openVoice(),
   spdNetz:d=>{ if(SPD.run) return; SPD.netz=d.v; SPD.netzManuell=true; try{ localStorage.setItem("hv_netz",d.v); }catch(e){} spdPaint(); },

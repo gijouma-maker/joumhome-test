@@ -18,7 +18,7 @@ function plan(f){
   }
   return {monate:out,rate:r2(rate),ende:out.length?out[out.length-1].ym:null};
 }
-function kredite(oid){ return (typeof list==="function"?list("fixkosten"):[]).filter(f=>f.objektId===oid&&f.kategorie==="Kreditrate Bank"&&Number(f.darlehen)&&Number(String(f.zinssatz??"").replace(",","."))); }
+function kredite(oid){ return (typeof list==="function"?list("fixkosten"):[]).filter(f=>f.objektId===oid&&(typeof istKredit==="function"?istKredit(f):f.kategorie==="Kreditrate Bank")&&Number(f.darlehen)&&Number(String(f.zinssatz??"").replace(",","."))); }
 window.kreditPlan=plan;
 window.kreditZinsenJahr=function(oid,y){ let s=0,hat=false; for(const f of kredite(oid)){ const pl=plan(f); if(!pl) continue; hat=true; pl.monate.forEach(x=>{ if(x.ym.startsWith(String(y))) s+=x.zins; }); } return hat?r2(s):null; };
 window.kreditZinsMonat=function(oid,ym){ let s=0,hat=false; for(const f of kredite(oid)){ const pl=plan(f); if(!pl) continue; const x=pl.monate.find(v=>v.ym===ym); if(x){ hat=true; s+=x.zins; } } return hat?r2(s):null; };

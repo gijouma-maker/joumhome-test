@@ -61,6 +61,13 @@
     if(list("dokumente").some(d=>d.objektId===oid&&((g.fp&&d.fp===g.fp)||(tk.length>80&&d.kat===kat&&d.textKopf===tk)))){ toast(`„${kat}“ gibt es schon – nicht doppelt gespeichert`); return 0; }
     const blob=g.pdf||await imagesToPdf(g.pages), up=await st.assets.upload(blob), dat=datumVon(g.text);
     await st.db.collection("dokumente").doc(newId("dok")).set({objektId:oid,wohnungId:"",kat,titel:`${kat}${dat?" "+fmtDate(dat):""}`,datum:dat,gueltigBis:"",asset:up.id,mime:"application/pdf",erstellt:new Date().toISOString(),auto:true,gerichtet:new Date().toISOString(),gerichtetBeimHochladen:!!g.gerichtet,fp:g.fp||"",textKopf:tk});
+    /* Kreditvertrag / Darlehen (14.12.): nicht nur ablegen – Rate, Darlehen, Zins sofort als „Kreditrate Bank“ eintragen (ohne KI, aus dem Text) */
+    if(kat==="Finanzierung & Kredit"&&typeof kreditRegeln==="function"){ const KR=kreditRegeln(g.text);
+      if(KR.betrag!=null||KR.darlehen!=null||KR.zinssatz!=null||/kreditvertrag|darlehensvertrag/i.test(String(g.text||""))){
+        const pre={...KR,kategorie:"Kreditrate Bank",intervall:KR.intervall||"monatlich"};
+        FIX_GELESEN={v:KR,txt:String(g.text||"").slice(0,2500),seiten:g.pages.length,fehler:"",quelle:"schnell, ohne KI – aus dem Text"};
+        let zid=null; if(KR.betrag!=null){ try{ zid=await fixZuordnen(oid,pre,blob); }catch(e){} }
+        setTimeout(()=>{ if(zid) openFix(oid,zid); else openFix(oid,null,pre,blob); },900); } }
     return 1; }
   function fenster(G,vorHaus){ if(!G.length){ closeSheet(); return; }
     const H=objs(); G.forEach(g=>{ if(!g.haus&&(vorHaus||H.length===1)) g.haus=vorHaus||H[0].id; });

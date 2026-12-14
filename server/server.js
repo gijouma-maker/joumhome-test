@@ -215,6 +215,11 @@ function darf(u, col, id, art) {
 }
 const istOwner = u => u.rolle === "owner";
 const istTeam = u => u.rolle === "owner" || u.rolle === "admin";
+/* XSS-Schutz: in Texten von Mietern/Handwerkern/Kunden werden < > zu ‹ › (sieht gleich aus, kann aber keinen Code mehr starten) */
+function ohneHtml(v, t = 0) { if (t > 20) return v; if (typeof v === "string") return v.replace(/</g, "‹").replace(/>/g, "›"); if (Array.isArray(v)) return v.map(x => ohneHtml(x, t + 1)); if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v)) { if (k === "__proto__" || k === "constructor" || k === "prototype") continue; o[k] = ohneHtml(v[k], t + 1); } return o; } return v; }
+/* Hochgeladene Dateien nur als sichere Typen ausliefern; alles andere als Download (kein HTML/SVG im Browser) */
+const SICHERER_TYP = /^(image\/(jpeg|png|webp|gif|heic|heif|avif)|application\/pdf|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|webm|ogg|wav|x-m4a)|text\/(plain|csv))$/i;
+const sichererTyp = t => SICHERER_TYP.test(String(t || "").split(";")[0].trim()) ? String(t).split(";")[0].trim() : "application/octet-stream";
 
 /* ---------- Passwörter & Sitzungen ---------- */
 function hashPw(pw) { const salt = crypto.randomBytes(16); const h = crypto.scryptSync(String(pw), salt, 64); return salt.toString("hex") + ":" + h.toString("hex"); }
@@ -876,6 +881,7 @@ async function api(req, res, url) {
     if (req.method === "DELETE") { Q.docDel.run(MC(u.m, col), id); melde(u.m, col, id, null); return json(res, 200, { ok: true }); }
     const d = await bodyJson(req, 8e6);
     let neu = d.data && typeof d.data === "object" ? d.data : {};
+    if (!istTeam(u) && u.rolle !== "master") neu = ohneHtml(neu); // Sicherheits-Check 14.12.: Texte von außen ohne < >
     if (req.method === "PATCH") { const alt = Q.docGet.get(MC(u.m, col), id); neu = mergeTief(alt ? JSON.parse(alt.data) : {}, neu); }
     Q.docSet.run(MC(u.m, col), id, JSON.stringify(neu), jetzt(), u.id); melde(u.m, col, id, neu);
     return json(res, 200, { ok: true });
@@ -910,7 +916,7 @@ async function api(req, res, url) {
     }
     if (req.method === "GET" && p[1]) {
       const f = DATEI_OK.test(p[1]) && Q.fGet.get(p[1]); if (!f || (f.mandant || "") !== u.m) return json(res, 404, { fehler: "Nicht gefunden" });
-      return datei(res, path.join(CFG.daten, "dateien", f.id), { "Content-Type": f.typ, "Cache-Control": "private, max-age=31536000, immutable" });
+      { const ty = sichererTyp(f.typ); return datei(res, path.join(CFG.daten, "dateien", f.id), { "Content-Type": ty, "Cache-Control": "private, max-age=31536000, immutable", ...(ty === "application/octet-stream" ? { "Content-Disposition": "attachment" } : {}) }); }
     }
   }
 
@@ -1063,6 +1069,10 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "same-origin");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), interest-cohort=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  if (!res.hasHeader("Content-Security-Policy")) res.setHeader("Content-Security-Policy", "object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'");
+  if (CFG.https) res.setHeader("Strict-Transport-Security", "max-age=31536000");
   try {
     const url = new URL(req.url, "http://x");
     if (url.pathname.startsWith("/dl/") && (req.method === "GET" || req.method === "HEAD")) { /* HEAD + Range: der Download-Manager von Android/Samsung fragt erst nach und lädt oft in Stücken (Download-Booster) */
@@ -1070,7 +1080,7 @@ const server = http.createServer(async (req, res) => {
       const merk = st => { if (f) { f.hits = f.hits || []; if (f.hits.length < 20) f.hits.push({ m: req.method, st, r: rg.slice(0, 30), ua: String(req.headers["user-agent"] || "").replace(/^Mozilla\/5\.0 /, "").slice(0, 60), t: Date.now() }); } };
       if (!f || Date.now() - f.t > 15 * 60e3) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("Download abgelaufen – bitte in der App nochmal tippen."); }
       const n = f.b.length, name = f.name, ascii = name.replace(/[^\x20-\x7e]/g, c => ({ "ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss" }[c] || "_")).replace(/"/g, "");
-      const h = { "Content-Type": f.typ, "Cache-Control": "no-store", "Accept-Ranges": "bytes", "Content-Disposition": (url.searchParams.get("inline") ? "inline" : "attachment") + '; filename="' + ascii + "\"; filename*=UTF-8''" + encodeURIComponent(name) };
+      const h = { "Content-Type": sichererTyp(f.typ), "Cache-Control": "no-store", "Accept-Ranges": "bytes", "Content-Disposition": (url.searchParams.get("inline") ? "inline" : "attachment") + '; filename="' + ascii + "\"; filename*=UTF-8''" + encodeURIComponent(name) };
       const m = rg.match(/^bytes=(\d*)-(\d*)$/);
       if (m && (m[1] || m[2])) { let von = m[1] ? +m[1] : Math.max(0, n - +m[2]), bis = m[1] && m[2] ? Math.min(+m[2], n - 1) : n - 1;
         if (von >= n || von > bis) { merk(416); res.writeHead(416, { "Content-Range": "bytes */" + n }); return res.end(); }

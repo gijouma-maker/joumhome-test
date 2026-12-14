@@ -968,7 +968,7 @@ const SCH = {
   mieter:{t:"Mieter", f:[
     {k:"name",l:"Name",t:"text",req:1,full:1},{k:"mitmieter",l:"Mitmieter (2. Person im Vertrag)",t:"text",full:1},{k:"wohnungId",l:"Wohnung",t:"wohnung",req:1,full:1},
     {k:"telefon",l:"Telefon (WhatsApp)",t:"tel"},{k:"sprache",l:"Sprache des Mieters",t:"selectkv",o:LANGS},{k:"email",l:"E-Mail",t:"email"},
-    {k:"beginn",l:"Mietbeginn",t:"date"},{k:"personen",l:"Personen",t:"number"},
+    {k:"beginn",l:"Mietbeginn (Einzug)",t:"date",req:1},{k:"personen",l:"Personen",t:"number"},
     {k:"mietart",l:"Mietart",t:"select",o:["Standard","Index","Staffel"]},{k:"letzteErhoehung",l:"Letzte Mieterhöhung am",t:"date"},{k:"vpiBasis",l:"Index-Stand bei letzter Anpassung (nur Indexmiete)",t:"number"},{k:"auszug",l:"Auszug am (falls bekannt)",t:"date"},
     {k:"kalt",l:"Kaltmiete laut Vertrag €",t:"number"},{k:"nk",l:"Nebenkosten-Vorauszahlung € (NK)",t:"number"},{k:"kaution",l:"Kaution €",t:"number"},
     {k:"kautionGezahlt",l:"Kaution bezahlt €",t:"number"},{k:"vertragAsset",l:"Mietvertrag (PDF)",t:"pdf",full:1},
@@ -1239,7 +1239,9 @@ function bankResult(tx){
   BANK=inc.map((t,i)=>{ const k=txKey(t), mt=used.has(k)?null:matchTx(t), monat=monthFromTx(t);
     /* schon von Hand als bezahlt eingetragen (ohne Bankabgleich)? → gilt als erfasst, nicht doppelt buchen (14.12.) */
     let hand=false; if(mt&&!used.has(k)){ const z=st.data.zahlungen[`zah-${mt.m.wohnungId}-${monat}`]; if(z&&!(z.txIds||[]).length&&(+z.bezahlt||0)>=(+z.soll||sollOf(mt.m.wohnungId))-0.01) hand=true; }
-    return {i,t,k,dup:used.has(k)||hand,m:mt?.m||null,why:mt?.why||"",monat,on:!!mt&&!used.has(k)&&!hand}; });
+    /* Kaution oder Zahlung vor Mietbeginn ist keine Monatsmiete (14.12.) */
+    const kaution=/kaution|mietsicherheit|sicherheitsleistung/i.test((t.zweck||"")+" "+(t.name||"")), vor=mt&&mt.m.beginn&&monat<String(mt.m.beginn).slice(0,7);
+    return {i,t,k,dup:used.has(k)||hand,m:mt?.m||null,why:kaution?"Kaution – nicht als Miete":vor?`vor Mietbeginn (${fmtDate(mt.m.beginn)}) – Kaution oder Vorauszahlung?`:(mt?.why||""),monat:vor?String(mt.m.beginn).slice(0,7):monat,on:!!mt&&!used.has(k)&&!hand&&!kaution&&!vor}; });
   const n=BANK.filter(b=>b.m&&!b.dup).length;
   $("#bankOut").innerHTML=`<div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><div class="v">${inc.length}</div><div class="l">Eingänge</div></div><div class="kpi"><div class="v">${n}</div><div class="l">zugeordnet</div></div><div class="kpi"><div class="v">${BANK.filter(b=>b.dup).length}</div><div class="l">schon erfasst</div></div></div>
   <div class="list">${BANK.filter(b=>!b.dup).map(b=>`<div class="item"><div class="head"><div style="min-width:0"><b class="num">${eur(b.t.betrag)}</b> <span class="small">${esc(fmtDate(b.t.datum))}</span><div class="meta">${esc(b.t.name||"–")}</div><div class="meta">${esc((b.t.zweck||"").slice(0,90))}</div></div><input type="checkbox" data-bi="${b.i}"${b.on?" checked":""} style="width:22px;height:22px;accent-color:var(--hi)" aria-label="Übernehmen"></div>
@@ -2253,13 +2255,17 @@ function fixDeckt(a,fx){ const h=fixKurz(a.haendler||a.beschreibung), b=Math.abs
 /* gleiche laufende Kosten doppelt eingetragen? (gleiches Haus, gleiche Art, gleicher Anbieter, beide aktiv) */
 function fixDoppelt(oid){ const fx=list("fixkosten").filter(f=>f.objektId===oid&&fixAktiv(f)), out=[];
   fx.forEach((f,i)=>fx.slice(i+1).forEach(g=>{ if(f.kategorie===g.kategorie&&(!f.anbieter||!g.anbieter||fixKurz(f.anbieter)===fixKurz(g.anbieter))) out.push([f,g]); })); return out; }
+/* Wer wohnte in diesem Monat in der Wohnung? (Mietbeginn/Auszug) */
+function mieterImMonat(wid,ym){ return list("mieter").filter(x=>x.wohnungId===wid&&(!x.beginn||String(x.beginn).slice(0,7)<=ym)&&(!x.auszug||String(x.auszug).slice(0,7)>=ym)&&(x.aktiv!==false||x.auszug)).sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||"")))[0]||null; }
 function cfIstMonat(oid,ym){
-  const zm=list("zahlungen").filter(z=>z.monat===ym&&wohn(z.wohnungId)?.objektId===oid);
+  const zm0=list("zahlungen").filter(z=>z.monat===ym&&wohn(z.wohnungId)?.objektId===oid);
+  /* Zahlung in einem Monat, in dem dort noch niemand wohnte (z. B. Kaution oder Vorauszahlung vor Einzug) → keine Miete dieses Monats (14.12.) */
+  const vorEinzug=zm0.filter(z=>Number(z.bezahlt)>0&&!mieterImMonat(z.wohnungId,ym)), zm=zm0.filter(z=>!vorEinzug.includes(z));
   const gebucht=zm.reduce((a,z)=>a+(Number(z.bezahlt)||0),0);
   /* Für Monate ohne gebuchten Mieteingang: Miete laut Vertrag als „erwartet“ mitrechnen (13.12.2026) */
   let erw=0; if(ym<=curYm()) list("wohnungen").filter(w=>w.objektId===oid).forEach(w=>{ if(zm.some(z=>z.wohnungId===w.id&&(Number(z.bezahlt)>0||ym<curYm()))) return; /* offener Datensatz im laufenden Monat → weiter „laut Vertrag“ (14.12.) */
-    const m=list("mieter").filter(x=>x.wohnungId===w.id&&(!x.beginn||String(x.beginn).slice(0,7)<=ym)&&(!x.auszug||String(x.auszug).slice(0,7)>=ym)&&(x.aktiv!==false||x.auszug)).sort((a,b)=>String(b.beginn||"").localeCompare(String(a.beginn||"")))[0];
-    const ab=m&&(m.beginn?String(m.beginn).slice(0,7):(list("zahlungen").filter(z=>z.wohnungId===w.id).map(z=>z.monat).sort()[0]||curYm())); /* ohne Mietbeginn nicht rückwirkend schätzen */
+    const m=mieterImMonat(w.id,ym);
+    const ab=m&&(m.beginn?String(m.beginn).slice(0,7):(list("zahlungen").filter(z=>z.wohnungId===w.id&&Number(z.bezahlt)>0).map(z=>z.monat).sort()[0]||curYm())); /* ohne Mietbeginn nicht rückwirkend schätzen (nur ab erster echter Zahlung) */
     if(m&&ym>=ab){ const t=mieteTeile(w.id,m); erw+=t.kalt+t.nk+t.extra+einhPlus(w.id); } });
   const ein=gebucht+erw;
   const an=f=>f.objektId===oid&&(!f.seit||f.seit<=ym+"-31")&&(!f.bis||f.bis>=ym+"-01");
@@ -2268,8 +2274,15 @@ function cfIstMonat(oid,ym){
   const zins=window.kreditZinsMonat?kreditZinsMonat(oid,ym):null;
   const ausL=list("ausgaben").filter(a=>a.objektId===oid&&!isMK(a)&&String(a.datum||"").startsWith(ym));
   const ausD=ausL.filter(a=>!fixDeckt(a,fx)), aus=ausD.reduce((a,x)=>a+(Number(x.betrag)||0),0);
-  return {ym,ein,gebucht,erw,bank,zins,lfd,aus,erg:ein-bank-lfd-aus,fx,ausD,ausDoppelt:ausL.filter(a=>fixDeckt(a,fx))};
+  return {ym,ein,gebucht,erw,bank,zins,lfd,aus,erg:ein-bank-lfd-aus,fx,ausD,ausDoppelt:ausL.filter(a=>fixDeckt(a,fx)),vorEinzug};
 }
+/* Plausibilitäts-Check für die Bank-Übersicht (14.12.): was die Rechnung verfälschen kann */
+function mietCheck(oids,von,bis){ const W=[];
+  list("mieter").filter(m=>m.aktiv!==false&&!m.auszug&&oids.includes(wohn(m.wohnungId)?.objektId)).forEach(m=>{ if(!m.beginn) W.push({t:`Mietbeginn fehlt: ${m.name} (${einhName(wohn(m.wohnungId)||{})})`,s:"Ohne Mietbeginn weiß die App nicht, ab wann die Miete zählt.",col:"mieter",id:m.id}); });
+  for(let ym=von;ym<=bis;ym=ymAdd(ym,1)) oids.forEach(o=>{ const x=cfIstMonat(o,ym);
+    x.vorEinzug.forEach(z=>W.push({t:`${fmtYm(ym)}: ${eur(Number(z.bezahlt)||0)} bei ${einhName(wohn(z.wohnungId)||{})} – dort wohnte noch niemand`,s:"Nicht als Miete gezählt (Kaution oder Vorauszahlung?). Antippen und Monat korrigieren oder löschen.",col:"zahlungen",id:z.id}));
+    list("zahlungen").filter(z=>z.monat===ym&&wohn(z.wohnungId)?.objektId===o&&Number(z.bezahlt)>0).forEach(z=>{ const soll=Number(z.soll)||sollOf(z.wohnungId); if(soll&&Number(z.bezahlt)>soll*1.5+1) W.push({t:`${fmtYm(ym)}: ${einhName(wohn(z.wohnungId)||{})} ${eur(Number(z.bezahlt))} statt ${eur(soll)}`,s:"Mehr als die Miete gebucht – evtl. zwei Monate oder Kaution in einem Monat. Antippen und prüfen.",col:"zahlungen",id:z.id}); }); });
+  return W; }
 function cfIst(oids,ymVon,ymBis){ const M=[]; for(let m=ymVon;m<=ymBis;m=ymAdd(m,1)){ const r={ym:m,ein:0,gebucht:0,erw:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; oids.forEach(o=>{ const x=cfIstMonat(o,m); ["ein","gebucht","erw","bank","lfd","aus","erg"].forEach(k=>r[k]+=x[k]); r.zins+=x.zins||0; }); M.push(r); if(M.length>480) break; } const S={ein:0,gebucht:0,erw:0,bank:0,zins:0,lfd:0,aus:0,erg:0}; M.forEach(r=>Object.keys(S).forEach(k=>S[k]+=r[k])); return {M,S}; }
 function cfStart(oids){ let s=""; oids.forEach(o=>{ const b=kaufBasis(st.data.objekte[o]); const k=b?.start?String(b.start).slice(0,7):""; const z=list("zahlungen").filter(x=>wohn(x.wohnungId)?.objektId===o).map(x=>x.monat).sort()[0]||""; const v=[k,z].filter(Boolean).sort()[0]||""; if(v&&(!s||v<s)) s=v; }); return s; }
 function cfIstCard(oids,titel){
@@ -2781,6 +2794,7 @@ const finObjs=()=>list("objekte").filter(o=>inMyObj(o.id)).sort((a,b)=>a.id.loca
 function finBack(sub){ const par=["jahr","nk","anlv","steuer","export"].includes(sub)?"steuerall":"hub"; return `<div class="spread"><button class="back" data-act="finSub" data-v="${par}">‹ ${par==="hub"?"Geld":"Steuer"}</button><span class="small">${esc(FIN_SUB[sub]||"")}</span></div>`; }
 function finAtt(y){
   const att=[];
+  list("mieter").filter(m=>m.aktiv!==false&&!m.auszug&&!m.beginn&&wohn(m.wohnungId)).forEach(m=>att.push({c:"warn",kat:"geld",t:"Mietbeginn fehlt",s:`${m.name} · ${einhName(wohn(m.wohnungId))} – sonst rechnen Cashflow und Bank-PDF die Miete für falsche Monate`,a:`<button class="btn sm" data-act="edit" data-col="mieter" data-id="${esc(m.id)}">Eintragen</button>`}));
   finObjs().forEach(o=>{ const d=fixDoppelt(o.id); if(d.length) att.push({c:"warn",t:"Laufende Kosten doppelt eingetragen",s:`${o.name} · ${d.map(p=>p[0].kategorie+(p[0].anbieter?" ("+p[0].anbieter+")":"")).join(", ")}`,a:`<button class="btn sm" data-act="fixOpen" data-id="${esc(d[0][1].id)}">Doppelten ansehen</button>`}); });
   if(!hat("afa")) return att;
   finObjs().forEach(o=>{ const g=grenze15(o.id); if(g&&g.aktiv&&g.r>=0.8) att.push({c:g.r>1?"bad":"warn",t:g.r>1?"15-%-Grenze überschritten":"15-%-Grenze fast erreicht",s:`${o.name} · ${eur(g.netto)} von ${eur(g.lim)} netto bis ${fmtDate(g.ende)}`,a:`<button class="btn sm" data-act="finHaus" data-o="${esc(o.id)}">Ansehen</button>`}); });
